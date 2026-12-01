@@ -193,7 +193,7 @@ export function Modal({ children, onClose, label }: { children: ReactNode; onClo
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-indigo/30 p-5 backdrop-blur-[2px]" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl bg-card p-6 text-center shadow-float">{children}</div>
+        className="relative w-full max-w-sm rounded-3xl bg-card p-6 text-center shadow-float">{children}</div>
     </div>
   );
 }

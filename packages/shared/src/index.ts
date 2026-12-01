@@ -519,6 +519,8 @@ export interface SurveySummary {
 }
 
 export interface SurveyDetail extends SurveySummary {
+  /** ใช้เปิดแชทกับผู้โพสต์ */
+  ownerId: string;
   targetPool: number;
   postFee: number;
   escrowBalance: number;
@@ -710,6 +712,8 @@ export interface EventSummary {
 export interface EventDetail extends EventSummary {
   description: string;
   registrationUrl: string | null;
+  /** ใช้เปิดแชทกับผู้จัด */
+  organizerId: string;
   organizerVerified: boolean;
   checkedInCount: number;
   waitlistCount: number;
@@ -781,13 +785,14 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
 // ───────────────────────── กระเป๋า Coin ─────────────────────────
 
 export type TxType = 'SIGNUP_BONUS' | 'ADMIN_ADJUST' | 'POST_FEE' | 'ESCROW_FUND' | 'SUBSIDY' | 'SURVEY_REWARD' | 'ESCROW_REFUND' | 'EVENT_REWARD'
-  | 'REWARD_REDEEM' | 'REWARD_REFUND';
+  | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD';
 export const TX_LABEL: Record<TxType, string> = {
   SIGNUP_BONUS: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'), ADMIN_ADJUST: bi('Admin adjustment', 'ปรับยอดโดยแอดมิน'),
   POST_FEE: bi('Posting fee', 'ค่าโพสต์'), ESCROW_FUND: bi('Reward funding', 'ลงเหรียญรางวัล'), SUBSIDY: bi('Launch subsidy', 'ระบบสมทบ'),
   SURVEY_REWARD: bi('Survey reward', 'รางวัลตอบแบบสอบถาม'), ESCROW_REFUND: bi('Coin refund', 'คืนเหรียญ'),
   EVENT_REWARD: bi('Event check-in reward', 'รางวัลเช็กอินกิจกรรม'), REWARD_REDEEM: bi('Reward redemption', 'แลกของรางวัล'),
   REWARD_REFUND: bi('Redemption refund', 'คืนเหรียญจากการแลกของรางวัล'),
+  QUEST_REWARD: bi('Quest reward', 'รางวัลภารกิจ'),
 };
 export interface WalletEntry { id: string; delta: number; type: TxType; memo: string | null; createdAt: string }
 export interface WalletResponse { balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null }
@@ -797,7 +802,8 @@ export interface WalletResponse { balance: number; earned: number; spent: number
 export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANCELLED' | 'WAITLIST_PROMOTED'
   | 'SUBSIDY_APPROVED' | 'SUBSIDY_REJECTED' | 'SURVEY_SPONSORED' | 'SURVEY_CLOSED'
   | 'REWARD_FULFILLED' | 'REWARD_CANCELLED' | 'SURVEY_REWARDED' | 'SURVEY_PRIZE_WON' | 'SURVEY_CONNECTED'
-  | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED';
+  | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
+  | 'QUEST_COMPLETED' | 'CHAT_REQUEST' | 'CHAT_ACCEPTED' | 'CHAT_MESSAGE';
 export interface NotificationItem { id: string; type: NotificationType; title: string; body: string; link: string | null; read: boolean; createdAt: string }
 export interface NotificationList { items: NotificationItem[]; unread: number; nextBefore: string | null }
 
@@ -885,3 +891,138 @@ export const saveDraftSchema = z.object({
 export type SaveDraftInput = z.input<typeof saveDraftSchema>;
 export interface DraftSummary { id: string; title: string; stepsDone: number; updatedAt: string }
 export interface DraftDetail extends DraftSummary { data: Record<string, unknown> }
+
+// ───────────────────────── ภารกิจ (Quest / Gamification) ─────────────────────────
+// ภารกิจทั้งหมดกำหนดในโค้ด ระบบนับความคืบหน้าจากข้อมูลจริง (ตอบแบบสอบถาม เช็กอิน ฯลฯ) ภายในรอบนั้น
+// ผู้ใช้กด "รับรางวัล" เมื่อทำครบ → ได้เหรียญ (สร้างใหม่จาก SYSTEM_MINT) 1 ครั้งต่อภารกิจต่อรอบ
+// รายวัน/รายสัปดาห์ทำได้อิสระ ส่วนภารกิจภาคการศึกษาเป็น "แผนที่" ต้องรับรางวัลด่านก่อนหน้าก่อนจึงปลดล็อกด่านถัดไป
+
+export const QUEST_PERIODS = ['DAILY', 'WEEKLY', 'SEMESTER'] as const;
+export type QuestPeriod = (typeof QUEST_PERIODS)[number];
+export const QUEST_METRICS = [
+  'ACTIVE_TODAY', 'ACTIVE_DAYS', 'SURVEY_ANSWERED', 'EVENT_REGISTERED', 'EVENT_ATTENDED', 'PROFILE_DONE',
+  'CHAT_CONNECTED', 'POSTED', 'RESPONSES_RECEIVED', 'SAVED',
+] as const;
+export type QuestMetric = (typeof QUEST_METRICS)[number];
+export interface QuestDef { id: string; period: QuestPeriod; metric: QuestMetric; target: number; reward: number; title: string; description: string; link: string }
+
+export const QUESTS: QuestDef[] = [
+  { id: 'd-visit', period: 'DAILY', metric: 'ACTIVE_TODAY', target: 1, reward: 1, link: '/feed', title: bi('Make today count', 'เข้ามาวันนี้'), description: bi('Open TEMBO today', 'เปิด TEMBO วันนี้') },
+  { id: 'd-survey', period: 'DAILY', metric: 'SURVEY_ANSWERED', target: 1, reward: 2, link: '/surveys', title: bi('Answer a survey', 'ตอบแบบสอบถาม 1 แบบ'), description: bi('Help a researcher today', 'ช่วยงานวิจัยของเพื่อนวันนี้') },
+  { id: 'd-save', period: 'DAILY', metric: 'SAVED', target: 1, reward: 1, link: '/events', title: bi('Find something you like', 'เก็บสิ่งที่สนใจ'), description: bi('Save a survey or an event', 'บันทึกแบบสอบถามหรือกิจกรรม 1 อย่าง') },
+  { id: 'w-streak', period: 'WEEKLY', metric: 'ACTIVE_DAYS', target: 5, reward: 5, link: '/feed', title: bi('5-day streak', 'เข้าแอป 5 วัน'), description: bi('Open TEMBO on 5 days this week', 'เปิด TEMBO 5 วันในสัปดาห์นี้') },
+  { id: 'w-survey', period: 'WEEKLY', metric: 'SURVEY_ANSWERED', target: 3, reward: 5, link: '/surveys', title: bi('Answer 3 surveys', 'ตอบแบบสอบถาม 3 แบบ'), description: bi('Any survey counts', 'แบบไหนก็นับ') },
+  { id: 'w-event', period: 'WEEKLY', metric: 'EVENT_ATTENDED', target: 1, reward: 5, link: '/events', title: bi('Attend an event', 'เข้าร่วมกิจกรรม 1 งาน'), description: bi('Check in at any campus event', 'เช็กอินที่กิจกรรมไหนก็ได้') },
+  // แผนที่ภาคการศึกษา (เรียงตามลำดับด่าน)
+  { id: 's1-profile', period: 'SEMESTER', metric: 'PROFILE_DONE', target: 1, reward: 5, link: '/me', title: bi('Set up your profile', 'ตั้งค่าโปรไฟล์'), description: bi('Verify your CMU email and pick interests', 'ยืนยันอีเมล มช. และเลือกความสนใจ') },
+  { id: 's2-survey5', period: 'SEMESTER', metric: 'SURVEY_ANSWERED', target: 5, reward: 10, link: '/surveys', title: bi('Answer 5 surveys', 'ตอบแบบสอบถาม 5 แบบ'), description: bi('Help 5 research projects', 'ช่วยงานวิจัย 5 ชิ้น') },
+  { id: 's3-register', period: 'SEMESTER', metric: 'EVENT_REGISTERED', target: 1, reward: 5, link: '/events', title: bi('Join a campus event', 'ลงทะเบียนกิจกรรม'), description: bi('Register for any event', 'ลงทะเบียนกิจกรรมไหนก็ได้') },
+  { id: 's4-attend2', period: 'SEMESTER', metric: 'EVENT_ATTENDED', target: 2, reward: 10, link: '/events', title: bi('Attend 2 events', 'เข้าร่วมกิจกรรม 2 งาน'), description: bi('Check in at 2 events', 'เช็กอินที่กิจกรรม 2 งาน') },
+  { id: 's5-chat', period: 'SEMESTER', metric: 'CHAT_CONNECTED', target: 1, reward: 5, link: '/chat', title: bi('Connect with a classmate', 'ทักทายเพื่อนใหม่'), description: bi('Start a chat that gets accepted', 'เริ่มแชทกับเพื่อน 1 คน') },
+  { id: 's6-post', period: 'SEMESTER', metric: 'POSTED', target: 1, reward: 10, link: '/surveys/new', title: bi('Post your first activity', 'โพสต์กิจกรรมแรก'), description: bi('Post a survey or an event', 'โพสต์แบบสอบถามหรือกิจกรรม') },
+  { id: 's7-survey15', period: 'SEMESTER', metric: 'SURVEY_ANSWERED', target: 15, reward: 15, link: '/surveys', title: bi('Answer 15 surveys', 'ตอบแบบสอบถาม 15 แบบ'), description: bi('Keep helping researchers', 'ช่วยงานวิจัยต่อเนื่อง') },
+  { id: 's8-attend5', period: 'SEMESTER', metric: 'EVENT_ATTENDED', target: 5, reward: 20, link: '/events', title: bi('Attend 5 events', 'เข้าร่วมกิจกรรม 5 งาน'), description: bi('Be part of campus life', 'ออกไปใช้ชีวิตในมหาวิทยาลัย') },
+  { id: 's9-responses', period: 'SEMESTER', metric: 'RESPONSES_RECEIVED', target: 10, reward: 20, link: '/surveys?tab=mine', title: bi('Get 10 responses', 'มีคนตอบแบบสอบถามของคุณ 10 คน'), description: bi('Responses to surveys you posted', 'นับคนตอบแบบสอบถามที่คุณโพสต์') },
+  { id: 's10-survey30', period: 'SEMESTER', metric: 'SURVEY_ANSWERED', target: 30, reward: 30, link: '/surveys', title: bi('Answer 30 surveys', 'ตอบแบบสอบถาม 30 แบบ'), description: bi('Semester champion', 'แชมป์ประจำเทอม') },
+];
+export const QUEST_RULES = {
+  /** เป้าภารกิจทั้งเทอม (รวมทุกประเภท) ใช้แสดงแถบ "x / 20 ภารกิจ" */
+  SEMESTER_GOAL: 20,
+} as const;
+/** ระดับตามจำนวนภารกิจที่สำเร็จทั้งหมด */
+export const QUEST_LEVELS = [
+  { at: 0, name: bi('Newcomer', 'มือใหม่') }, { at: 1, name: bi('Starter', 'เริ่มต้น') }, { at: 3, name: bi('Regular', 'ขาประจำ') },
+  { at: 6, name: bi('Explorer', 'นักสำรวจ') }, { at: 10, name: bi('Achiever', 'นักล่าภารกิจ') }, { at: 15, name: bi('Champion', 'แชมป์') },
+  { at: 21, name: bi('Legend', 'ตำนาน') },
+] as const;
+export function levelOf(totalClaimed: number) {
+  let i = 0;
+  while (i + 1 < QUEST_LEVELS.length && totalClaimed >= QUEST_LEVELS[i + 1].at) i++;
+  const next = QUEST_LEVELS[i + 1];
+  return { level: i + 1, name: QUEST_LEVELS[i].name as string, nextLevelAt: next ? next.at : null };
+}
+
+const BKK_OFFSET = 7 * 3_600_000;
+/** วันที่ตามเวลาไทย YYYY-MM-DD */
+export const bkkDay = (d: Date = new Date()) => new Date(d.getTime() + BKK_OFFSET).toISOString().slice(0, 10);
+const bkkStart = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d) - BKK_OFFSET);
+/** รอบของภารกิจ: key + ช่วงเวลา [start, end) ตามเวลาไทย
+ *  ภาคการศึกษา (ตามปฏิทิน มช. โดยประมาณ): ภาค 1 มิ.ย.–ต.ค. · ภาค 2 พ.ย.–มี.ค. · ภาคฤดูร้อน เม.ย.–พ.ค. */
+export function questWindow(period: QuestPeriod, now: Date = new Date()) {
+  const b = new Date(now.getTime() + BKK_OFFSET);
+  const y = b.getUTCFullYear(); const m = b.getUTCMonth(); const d = b.getUTCDate();
+  if (period === 'DAILY') return { key: bkkDay(now), start: bkkStart(y, m, d), end: bkkStart(y, m, d + 1) };
+  if (period === 'WEEKLY') {
+    const dow = (b.getUTCDay() + 6) % 7; // จันทร์ = 0
+    const start = bkkStart(y, m, d - dow);
+    return { key: `W${bkkDay(start)}`, start, end: bkkStart(y, m, d - dow + 7) };
+  }
+  if (m >= 5 && m <= 9) return { key: `${y + 543}-1`, start: bkkStart(y, 5, 1), end: bkkStart(y, 10, 1) };
+  if (m >= 10) return { key: `${y + 543}-2`, start: bkkStart(y, 10, 1), end: bkkStart(y + 1, 3, 1) };
+  if (m <= 2) return { key: `${y - 1 + 543}-2`, start: bkkStart(y - 1, 10, 1), end: bkkStart(y, 3, 1) };
+  return { key: `${y - 1 + 543}-S`, start: bkkStart(y, 3, 1), end: bkkStart(y, 5, 1) };
+}
+export const semesterLabel = (key: string) => {
+  const [yr, t] = key.split('-');
+  return t === 'S' ? bi(`Summer ${yr}`, `ภาคฤดูร้อน ${yr}`) : bi(`Semester ${t}/${yr}`, `ภาคเรียนที่ ${t}/${yr}`);
+};
+
+export type QuestStatus = 'LOCKED' | 'IN_PROGRESS' | 'READY' | 'CLAIMED';
+export interface QuestView {
+  id: string; period: QuestPeriod; title: string; description: string; link: string;
+  target: number; progress: number; reward: number; status: QuestStatus;
+  /** ลำดับด่าน (เฉพาะภาคการศึกษา เริ่ม 1) */
+  stage: number | null; endsAt: string; claimedAt: string | null;
+}
+export interface QuestOverview {
+  streak: number; activeToday: boolean;
+  level: number; levelName: string; nextLevelAt: number | null; totalClaimed: number;
+  semester: { key: string; label: string; claimed: number; goal: number };
+  quests: QuestView[];
+  /** ภารกิจที่รับรางวัลได้ (ใช้แสดงจุดแดงที่เมนู) */
+  ready: number;
+}
+export interface QuestClaimResult { quest: QuestView; reward: number; balance: number; overview: QuestOverview }
+export interface QuestHistoryItem { id: string; questId: string; title: string; period: QuestPeriod; periodKey: string; reward: number; createdAt: string }
+
+// ───────────────────────── แชท ─────────────────────────
+// แชท 1:1 ต้องส่งคำขอและให้อีกฝ่ายรับก่อนจึงส่งข้อความได้ บล็อกแล้วส่งไม่ได้ทั้ง 2 ทาง
+
+export const CHAT_RULES = { MAX_BODY: 2000, MAX_INTRO: 200, PAGE: 50, ONLINE_MINUTES: 5 } as const;
+export const CHAT_SHARE_TYPES = ['SURVEY', 'EVENT'] as const;
+export type ChatShareType = (typeof CHAT_SHARE_TYPES)[number];
+export const REPORT_REASONS = ['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'SCAM', 'OTHER'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export const REPORT_REASON_LABEL: Record<ReportReason, string> = {
+  SPAM: bi('Spam', 'สแปม'), HARASSMENT: bi('Harassment or bullying', 'คุกคามหรือกลั่นแกล้ง'), INAPPROPRIATE: bi('Inappropriate content', 'เนื้อหาไม่เหมาะสม'),
+  SCAM: bi('Scam or fraud', 'หลอกลวง'), OTHER: bi('Something else', 'อื่น ๆ'),
+};
+
+export const chatRequestSchema = z.object({ userId: z.string().min(1), intro: z.string().trim().max(CHAT_RULES.MAX_INTRO).optional().default('') });
+export type ChatRequestInput = z.input<typeof chatRequestSchema>;
+export const sendMessageSchema = z.object({
+  body: z.string().trim().max(CHAT_RULES.MAX_BODY).default(''),
+  share: z.object({ type: z.enum(CHAT_SHARE_TYPES), id: z.string().min(1) }).optional(),
+  clientId: z.string().min(8).max(64),
+}).refine((m) => m.body.length > 0 || !!m.share, { message: bi('Type a message', 'พิมพ์ข้อความก่อนส่ง'), path: ['body'] });
+export type SendMessageInput = z.input<typeof sendMessageSchema>;
+export const reportUserSchema = z.object({ reason: z.enum(REPORT_REASONS), detail: z.string().trim().max(500).optional().default(''), conversationId: z.string().optional() });
+export type ReportUserInput = z.input<typeof reportUserSchema>;
+
+export interface ChatUser { id: string; name: string; faculty: string | null; studyYear: number | null; verified: boolean; online: boolean }
+export interface ChatProfile extends ChatUser {
+  sharedInterests: string[];
+  conversation: { id: string; status: 'PENDING' | 'ACCEPTED' | 'DECLINED'; requestedByMe: boolean } | null;
+  blockedByMe: boolean;
+}
+export interface SharedCard { type: ChatShareType; id: string; title: string; meta: string; available: boolean }
+export interface ChatMessageItem { id: string; body: string; mine: boolean; createdAt: string; read: boolean; share: SharedCard | null; clientId: string | null }
+export interface ConversationSummary {
+  id: string; other: ChatUser; status: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  /** คำขอที่ส่งมาหาฉัน (รอฉันตอบ) */
+  incoming: boolean; intro: string | null;
+  last: { body: string; mine: boolean; at: string; share: ChatShareType | null } | null;
+  unread: number; lastMessageAt: string;
+}
+export interface ConversationDetail extends ConversationSummary { blockedByMe: boolean; blockedMe: boolean; messages: ChatMessageItem[]; hasMore: boolean }
+export interface AdminReportItem { id: string; reporter: ChatUser; reported: ChatUser; reason: ReportReason; detail: string | null; conversationId: string | null; createdAt: string; resolved: boolean }

@@ -23,6 +23,8 @@ import { AdminRewardsController, RewardsController, RewardsService } from './rew
 import { AdminCoinsController, AdminCoinsService } from './users/admin-coins';
 import { UsersController } from './users/users.controller';
 import { UsersService } from './users/users.service';
+import { QuestsController, QuestsService } from './quests/quests';
+import { AdminReportsController, ChatController, ChatService } from './chat/chat';
 
 @Controller('health')
 class HealthController {
@@ -35,12 +37,12 @@ class HealthController {
     JwtModule.registerAsync({ global: true, useFactory: () => ({ secret: config.jwtSecret }) }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
   ],
-  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController],
+  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, QuestsController, ChatController, AdminReportsController],
   providers: [
     { provide: APP_GUARD, useClass: ClientThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: LangInterceptor },
     { provide: APP_FILTER, useClass: LangExceptionFilter },
-    AuthGuard, RolesGuard, AuthService, OtpService, UsersService, LedgerService, MailService, SurveysService, EventsService, FeedService, NotificationsService, RewardsService, AdminCoinsService, DraftsService,
+    AuthGuard, RolesGuard, AuthService, OtpService, UsersService, LedgerService, MailService, SurveysService, EventsService, FeedService, NotificationsService, RewardsService, AdminCoinsService, DraftsService, QuestsService, ChatService,
   ],
 })
 export class AppModule {}

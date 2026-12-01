@@ -654,6 +654,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
       externalUrl: isOwner || start ? s.externalUrl : null,
       completionCode: isOwner ? s.completionCode : null,
       myStart: start ? this.startInfo(s, viewerId, start) : null,
+      ownerId: s.ownerId,
       targetPool: s.targetPool,
       postFee: s.postFee,
       escrowBalance: s.escrowWallet.balance,

@@ -6,14 +6,17 @@ import {
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
 import { UsersService } from './users.service';
+import { QuestsService } from '../quests/quests';
 
 @Controller('me')
 @UseGuards(AuthGuard)
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(private readonly users: UsersService, private readonly quests: QuestsService) {}
 
   @Get()
-  me(@CurrentUser() u: AuthUser) {
+  async me(@CurrentUser() u: AuthUser) {
+    // นับวันที่เข้าแอป (streak / ภารกิจรายวัน) + สถานะออนไลน์ในแชท — ล้มเหลวก็ไม่กระทบหน้าเว็บ
+    await this.quests.touch(u.id).catch(() => undefined);
     return this.users.me(u.id);
   }
 

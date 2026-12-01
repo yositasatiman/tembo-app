@@ -42,6 +42,8 @@ enum TxType {
   REWARD_REDEEM
   /// คืน Coin เมื่อยกเลิกการแลก
   REWARD_REFUND
+  /// รางวัลภารกิจ (Quest)
+  QUEST_REWARD
 }
 
 enum SurveyStatus {
@@ -113,6 +115,10 @@ enum NotificationType {
   EVENT_REGISTERED
   EVENT_REMINDER
   EVENT_UPDATED
+  QUEST_COMPLETED
+  CHAT_REQUEST
+  CHAT_ACCEPTED
+  CHAT_MESSAGE
 }
 
 enum QuestionType {
@@ -163,6 +169,17 @@ model User {
   surveyDrafts  SurveyDraft[]
   eventSaves    EventSave[]
   savedSurveys  SurveySave[]
+  /// เวลาที่ใช้งานแอปล่าสุด (ใช้แสดง "ออนไลน์" ในแชท) — อัปเดตไม่เกินนาทีละครั้ง
+  lastSeenAt    DateTime?
+  activeDays    UserActiveDay[]
+  questClaims   QuestClaim[]
+  chatsA        Conversation[]       @relation("ChatA")
+  chatsB        Conversation[]       @relation("ChatB")
+  messages      ChatMessage[]
+  blocks        UserBlock[]          @relation("Blocker")
+  blockedBy     UserBlock[]          @relation("Blocked")
+  reportsMade   UserReport[]         @relation("Reporter")
+  reportsGot    UserReport[]         @relation("Reported")
 }
 
 model EmailOtp {
@@ -555,4 +572,98 @@ model SurveyDraft {
   updatedAt DateTime @updatedAt
 
   @@index([ownerId, kind, updatedAt])
+}
+
+/// วันที่ผู้ใช้เปิดแอป (วันตามเวลาไทย YYYY-MM-DD) — ใช้นับ streak และภารกิจรายวัน
+model UserActiveDay {
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day    String
+
+  @@id([userId, day])
+}
+
+/// รับรางวัลภารกิจแล้ว — 1 ครั้งต่อภารกิจต่อรอบ (periodKey เช่น 2026-12-01, 2026-W49, 2569-2)
+model QuestClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questId   String
+  periodKey String
+  reward    Int
+  createdAt DateTime @default(now())
+
+  @@unique([userId, questId, periodKey])
+  @@index([userId, createdAt])
+}
+
+enum ChatStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+/// ห้องแชท 1:1 — aId < bId เสมอ (คู่ละห้องเดียว) ต้องให้อีกฝ่ายรับคำขอก่อนจึงคุยได้
+model Conversation {
+  id            String        @id @default(cuid())
+  aId           String
+  a             User          @relation("ChatA", fields: [aId], references: [id], onDelete: Cascade)
+  bId           String
+  b             User          @relation("ChatB", fields: [bId], references: [id], onDelete: Cascade)
+  requestedById String
+  status        ChatStatus    @default(PENDING)
+  /// ข้อความแนะนำตัวตอนส่งคำขอ
+  intro         String?
+  aReadAt       DateTime?
+  bReadAt       DateTime?
+  lastMessageAt DateTime      @default(now())
+  createdAt     DateTime      @default(now())
+  messages      ChatMessage[]
+
+  @@unique([aId, bId])
+  @@index([aId, lastMessageAt])
+  @@index([bId, lastMessageAt])
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  body           String
+  /// แชร์กิจกรรม: SURVEY | EVENT + id
+  shareType      String?
+  shareId        String?
+  /// รหัสจากฝั่งผู้ส่ง กันส่งซ้ำตอนกดส่งใหม่หลังเน็ตหลุด
+  clientId       String?
+  createdAt      DateTime     @default(now())
+
+  @@unique([senderId, clientId])
+  @@index([conversationId, createdAt])
+}
+
+model UserBlock {
+  blockerId String
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+}
+
+model UserReport {
+  id             String    @id @default(cuid())
+  reporterId     String
+  reporter       User      @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedId     String
+  reported       User      @relation("Reported", fields: [reportedId], references: [id], onDelete: Cascade)
+  conversationId String?
+  reason         String
+  detail         String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([resolvedAt, createdAt])
 }

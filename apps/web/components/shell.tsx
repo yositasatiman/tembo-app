@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   BadgeCheck, Bell, CalendarDays, Check, ChevronRight, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search,
-  ShieldAlert, ShieldCheck, Ticket, UserRound,
+  MessageCircle, ShieldAlert, ShieldCheck, Ticket, Trophy, UserRound,
 } from 'lucide-react';
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
@@ -51,6 +51,8 @@ const MAIN_NAV = [
   { href: '/feed', en: 'Feed', th: 'ฟีด', icon: Home, match: (p: string) => p === '/feed' },
   { href: '/surveys', en: 'Surveys', th: 'แบบสอบถาม', icon: FileText, match: (p: string) => p.startsWith('/surveys') },
   { href: '/events', en: 'Events', th: 'กิจกรรม', icon: CalendarDays, match: (p: string) => p.startsWith('/events') },
+  { href: '/quests', en: 'Quests', th: 'ภารกิจ', icon: Trophy, match: (p: string) => p.startsWith('/quests') },
+  { href: '/chat', en: 'Chat', th: 'แชท', icon: MessageCircle, match: (p: string) => p.startsWith('/chat') },
 ];
 const MORE_NAV = [
   { href: '/notifications', en: 'Notifications', th: 'แจ้งเตือน', icon: Bell, match: (p: string) => p.startsWith('/notifications') },
@@ -157,6 +159,7 @@ function AccountMenu({ me }: { me: MeResponse }) {
           <MenuItem href="/coin" label={`Coin · ${me.balance.toLocaleString()}`} icon={Coins} />
           <MenuItem href="/surveys?filter=mine" label={t('My surveys', 'แบบสอบถามของฉัน')} icon={ClipboardList} />
           <MenuItem href="/events?filter=mine" label={t('My events', 'กิจกรรมของฉัน')} icon={Ticket} />
+          <MenuItem href="/quests" label={t('Quest progress', 'ความคืบหน้าภารกิจ')} icon={Trophy} />
           {me.role === 'ADMIN' && <MenuItem href="/admin" label={t('Admin', 'แอดมิน')} icon={ShieldCheck} />}
           <hr className="mx-2 my-1.5 border-border" />
           <MenuItem label={t('Log out', 'ออกจากระบบ')} icon={LogOut} onClick={logout} />
@@ -185,6 +188,7 @@ function Header({ me }: { me: MeResponse }) {
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search', 'ค้นหา')}
             className="h-[34px] w-full rounded-2xl border border-border/50 bg-[#e8e3f2]/50 pr-3 pl-9 text-[15px] outline-none placeholder:text-muted-foreground focus:border-primary focus:bg-card" />
         </form>
+        <ChatButton />
         <NotificationBell />
         <AccountMenu me={me} />
       </div>
@@ -214,6 +218,30 @@ function NotificationBell() {
     </Link>
   );
 }
+
+/** ไอคอนแชท + จำนวนข้อความที่ยังไม่อ่าน/คำขอที่รอตอบ — โหลดใหม่ทุก 30 วินาทีและเมื่อเปลี่ยนหน้า */
+function ChatButton() {
+  const path = usePathname();
+  const { t } = useT();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api<{ unread: number; requests: number }>('/chat/unread').then((r) => alive && setN(r.unread + r.requests)).catch(() => undefined);
+    load();
+    const t = setInterval(load, 30_000);
+    const onRead = () => load();
+    window.addEventListener('tembo:chat', onRead);
+    return () => { alive = false; clearInterval(t); window.removeEventListener('tembo:chat', onRead); };
+  }, [path]);
+  return (
+    <Link href="/chat" aria-label={n ? t(`Chat, ${n} new`, `แชท มีใหม่ ${n}`) : t('Chat', 'แชท')}
+      className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-xl text-indigo hover:bg-lavender-soft', path.startsWith('/chat') && 'bg-lavender-soft')}>
+      <MessageCircle className="size-5" />
+      {n > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-extrabold text-white">{n > 99 ? '99+' : n}</span>}
+    </Link>
+  );
+}
+export const announceChat = () => window.dispatchEvent(new Event('tembo:chat'));
 
 /** แจ้งให้กระดิ่งอัปเดตจำนวนที่ยังไม่อ่าน */
 export const announceUnread = (n: number) => window.dispatchEvent(new CustomEvent('tembo:unread', { detail: n }));

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, ShieldCheck, ShieldX } from 'lucide-react';
+import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, MessageCircle, MessageCircleHeart, ShieldCheck, ShieldX, UserPlus } from 'lucide-react';
 import type { NotificationItem, NotificationList, NotificationType } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { announceUnread, AppShell } from '@/components/shell';
@@ -25,6 +25,10 @@ const ICON: Record<NotificationType, [React.ReactNode, string]> = {
   EVENT_REGISTERED: [<Ticket key="i" />, 'bg-success-soft text-success'],
   EVENT_REMINDER: [<AlarmClock key="i" />, 'bg-coin-soft text-warning-foreground'],
   EVENT_UPDATED: [<CalendarClock key="i" />, 'bg-lavender-soft text-primary'],
+  QUEST_COMPLETED: [<Trophy key="i" />, 'bg-coin-soft text-warning-foreground'],
+  CHAT_REQUEST: [<UserPlus key="i" />, 'bg-lavender-soft text-primary'],
+  CHAT_ACCEPTED: [<MessageCircleHeart key="i" />, 'bg-success-soft text-success'],
+  CHAT_MESSAGE: [<MessageCircle key="i" />, 'bg-lavender-soft text-primary'],
 };
 
 function ago(iso: string, t: TFn) {

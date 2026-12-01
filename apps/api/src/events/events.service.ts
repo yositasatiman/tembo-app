@@ -554,6 +554,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       ...this.summary(e, viewer.id),
       description: e.description,
       registrationUrl: e.registrationUrl,
+      organizerId: e.organizerId,
       organizerVerified: !!e.organizer.cmuVerifiedAt,
       checkedInCount: e.checkedInCount,
       waitlistCount,

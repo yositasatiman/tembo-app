@@ -1,7 +1,7 @@
 'use client';
 import { FormEvent, use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, BarChart3, CalendarDays, CheckCircle2, Clock3, Coins, Eye, Gift, HandCoins, ListChecks, Lock, Pencil, Shapes, Trophy, UserCheck, Users } from 'lucide-react';
+import { ArrowLeft, BarChart3, CalendarDays, CheckCircle2, Clock3, Coins, Eye, Gift, HandCoins, ListChecks, Lock, Pencil, Shapes, Trophy, UserCheck, Users, MessageCircle } from 'lucide-react';
 import { estMinutesLabel, facultyLabel, SURVEY_CATEGORIES, type SurveyDetail } from '@tembo/shared';
 import { useT, CoinWord } from '@/lib/i18n';
 import { api, ApiError, post } from '@/lib/api';
@@ -54,7 +54,7 @@ function SurveyView({ id }: { id: string }) {
           <div className="min-w-0 flex-1">
             <div className="mb-2 flex gap-1.5"><StatusBadge status={s.status} />{s.isOwner && <Badge tone="outline">{t('Yours', 'ของคุณ')}</Badge>}</div>
             <h1 className="text-xl leading-snug font-extrabold">{s.title}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{s.ownerName ?? t('Anonymous', 'ไม่ระบุชื่อ')}{s.ownerFaculty && (lang === 'th' ? ` · คณะ${s.ownerFaculty}` : ` · ${p(facultyLabel(s.ownerFaculty))}`)}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"><span>{s.ownerName ?? t('Anonymous', 'ไม่ระบุชื่อ')}{s.ownerFaculty && (lang === 'th' ? ` · คณะ${s.ownerFaculty}` : ` · ${p(facultyLabel(s.ownerFaculty))}`)}</span>{!s.isOwner && <Link href={`/chat/u/${s.ownerId}`} className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"><MessageCircle className="size-3.5" />{t('Message', 'ทักแชท')}</Link>}</p>
           </div>
           <Badge tone="solid" className="px-3 py-1 text-sm">{s.rewardMode === 'DRAW' ? <><Gift />{t(`Win up to ${s.rewardPerResponse} Coin`, `ลุ้นสูงสุด ${s.rewardPerResponse} เหรียญ`)}</> : <><Coins />{t(`${s.rewardPerResponse} Coin / person`, `${s.rewardPerResponse} เหรียญ / คน`)}</>}</Badge>
         </div>
