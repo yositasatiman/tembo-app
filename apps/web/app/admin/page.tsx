@@ -10,6 +10,7 @@ import { eventTimeShort } from '@/components/event/util';
 import { AdminRewards } from './rewards';
 import { GrantCoins } from './grant-coins';
 import { AdminReports } from './reports';
+import { AdminDisputes } from './disputes';
 
 interface Pending {
   id: string; title: string; description: string | null; questionCount: number; rewardPerResponse: number;
@@ -37,6 +38,7 @@ export default function AdminPage() {
         <Admin />
         <AdminRewards />
         <GrantCoins />
+        <AdminDisputes />
         <AdminReports />
       </div>
     </AppShell>

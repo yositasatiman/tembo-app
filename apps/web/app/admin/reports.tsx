@@ -29,6 +29,13 @@ export function AdminReports() {
           </div>
           <p className="text-xs">{t('Reported', 'ถูกรายงาน')}: <b>{r.reported.name}</b> · {t('by', 'โดย')} {r.reporter.name}</p>
           {r.detail && <p className="rounded-xl bg-lavender-soft p-2.5 text-sm whitespace-pre-line">{r.detail}</p>}
+          {r.review && (
+            <div className="space-y-1 rounded-xl border border-border p-2.5 text-xs">
+              <p className="font-bold">{t('Reported review', 'รีวิวที่ถูกรายงาน')} · {r.review.rating}★ {r.review.hidden && <span className="text-muted-foreground">({t('hidden', 'ซ่อนแล้ว')})</span>}</p>
+              <p className="text-muted-foreground">“{r.review.comment || '—'}”</p>
+              {!r.review.hidden && <Button size="sm" variant="danger" onClick={async () => { try { await post(`/admin/tutor/reviews/${r.review!.id}/hide`); load(); } catch (e) { setError((e as Error).message); } }}>{t('Hide review', 'ซ่อนรีวิว')}</Button>}
+            </div>
+          )}
           {r.resolved ? <p className="text-xs font-bold text-success">{t('Handled', 'จัดการแล้ว')}</p>
             : <Button size="sm" variant="outline" onClick={() => resolve(r.id)}>{t('Mark handled', 'จัดการแล้ว')}</Button>}
         </Card>

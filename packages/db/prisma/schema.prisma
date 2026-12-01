@@ -44,6 +44,14 @@ enum TxType {
   REWARD_REFUND
   /// รางวัลภารกิจ (Quest)
   QUEST_REWARD
+  /// มัดจำจองติวเตอร์ (ผู้เรียน → Escrow ของการจอง)
+  TUTOR_DEPOSIT
+  /// คืนมัดจำติวเตอร์ (Escrow → ผู้เรียน)
+  TUTOR_REFUND
+  /// มัดจำถูกริบ (ผู้เรียนไม่มา / ยกเลิกกระชั้นชิด) Escrow → SYSTEM_BURN
+  TUTOR_FORFEIT
+  /// รางวัลเขียนรีวิว
+  REVIEW_REWARD
 }
 
 enum SurveyStatus {
@@ -119,6 +127,12 @@ enum NotificationType {
   CHAT_REQUEST
   CHAT_ACCEPTED
   CHAT_MESSAGE
+  TUTOR_BOOKED
+  TUTOR_CANCELLED
+  TUTOR_REMINDER
+  TUTOR_ENDED
+  TUTOR_SETTLED
+  TUTOR_REVIEWED
 }
 
 enum QuestionType {
@@ -180,6 +194,10 @@ model User {
   blockedBy     UserBlock[]          @relation("Blocked")
   reportsMade   UserReport[]         @relation("Reporter")
   reportsGot    UserReport[]         @relation("Reported")
+  tutorPosts    TutorPost[]
+  tutorBookings TutorBooking[]       @relation("TutorSide")
+  learnBookings TutorBooking[]       @relation("LearnerSide")
+  tutorReviews  TutorReview[]        @relation("ReviewAuthor")
 }
 
 model EmailOtp {
@@ -213,16 +231,17 @@ model Session {
 }
 
 model Wallet {
-  id        String        @id @default(cuid())
-  kind      WalletKind
-  userId    String?       @unique
-  user      User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id           String        @id @default(cuid())
+  kind         WalletKind
+  userId       String?       @unique
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
   /// ยอดคงเหลือ (cache ของผลรวม LedgerEntry.delta) — อัปเดตในธุรกรรมเดียวกับ entry เสมอ
-  balance   Int           @default(0)
-  createdAt DateTime      @default(now())
-  entries   LedgerEntry[]
-  survey    Survey?
-  event     Event?
+  balance      Int           @default(0)
+  createdAt    DateTime      @default(now())
+  entries      LedgerEntry[]
+  survey       Survey?
+  event        Event?
+  tutorBooking TutorBooking?
 }
 
 /// ธุรกรรม 1 รายการ = ชุดของ entry ที่ผลรวม delta เป็น 0 (double-entry)
@@ -660,10 +679,125 @@ model UserReport {
   reportedId     String
   reported       User      @relation("Reported", fields: [reportedId], references: [id], onDelete: Cascade)
   conversationId String?
+  /// รายงานรีวิวติวเตอร์ (ถ้ามี)
+  reviewId       String?
   reason         String
   detail         String?
   resolvedAt     DateTime?
   createdAt      DateTime  @default(now())
 
   @@index([resolvedAt, createdAt])
+}
+
+enum TutorMode {
+  ONLINE
+  ONSITE
+  BOTH
+}
+
+/// โพสต์รับสอน — 1 คนมีได้หลายโพสต์ (หลายวิชา)
+model TutorPost {
+  id           String         @id @default(cuid())
+  tutorId      String
+  tutor        User           @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  subject      String
+  topic        String
+  description  String
+  experience   String
+  /// ค่าเรียนต่อชั่วโมง (บาท) — จ่ายกันเองนอกแอป TEMBO เก็บแค่มัดจำเป็นเหรียญ
+  pricePerHour Int
+  mode         TutorMode
+  /// สถานที่สอน (กรณี On-site)
+  place        String?
+  tags         String[]       @default([])
+  coverUrl     String?
+  /// ความยาวคาบที่รับ (นาที)
+  durations    Int[]          @default([60])
+  /// เวลาว่างประจำสัปดาห์ [{ day: 0-6 (อา.=0), start: "16:00", end: "20:00" }] ตามเวลาไทย
+  availability Json           @default("[]")
+  /// เปิดรับจองอยู่หรือไม่
+  open         Boolean        @default(true)
+  /// ลบแล้ว (ซ่อน แต่เก็บประวัติการจอง)
+  archivedAt   DateTime?
+  ratingSum    Int            @default(0)
+  ratingCount  Int            @default(0)
+  bookingCount Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  bookings     TutorBooking[]
+  reviews      TutorReview[]
+
+  @@index([archivedAt, open, createdAt])
+  @@index([tutorId])
+}
+
+enum TutorBookingStatus {
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  REFUNDED
+  DISPUTED
+}
+
+/// การจองคาบเรียน — มัดจำเหรียญพักใน Escrow ของการจอง จนกว่าจะเรียนเสร็จ/ยกเลิก/ตัดสิน
+model TutorBooking {
+  id             String             @id @default(cuid())
+  /// รหัสที่แสดงให้ผู้ใช้ เช่น TB-1026-1842
+  code           String             @unique
+  postId         String
+  post           TutorPost          @relation(fields: [postId], references: [id], onDelete: Restrict)
+  tutorId        String
+  tutor          User               @relation("TutorSide", fields: [tutorId], references: [id], onDelete: Restrict)
+  learnerId      String
+  learner        User               @relation("LearnerSide", fields: [learnerId], references: [id], onDelete: Restrict)
+  startsAt       DateTime
+  endsAt         DateTime
+  minutes        Int
+  /// ค่าเรียนรวม (บาท) ณ ตอนจอง
+  price          Int
+  mode           TutorMode
+  deposit        Int
+  escrowWalletId String             @unique
+  escrowWallet   Wallet             @relation(fields: [escrowWalletId], references: [id])
+  status         TutorBookingStatus @default(CONFIRMED)
+  note           String?
+  /// HAPPENED | TUTOR_NO_SHOW
+  learnerReport  String?
+  learnerAt      DateTime?
+  /// HAPPENED | LEARNER_NO_SHOW | TUTOR_NO_SHOW (ติวเตอร์ยอมรับว่าไม่ได้มา)
+  tutorReport    String?
+  tutorAt        DateTime?
+  cancelledById  String?
+  cancelReason   String?
+  /// เหรียญที่คืนผู้เรียน / ที่ถูกริบ
+  refunded       Int                @default(0)
+  forfeited      Int                @default(0)
+  remindedAt     DateTime?
+  endedNoticeAt  DateTime?
+  settledAt      DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  review         TutorReview?
+
+  @@index([tutorId, startsAt])
+  @@index([learnerId, startsAt])
+  @@index([status, endsAt])
+}
+
+model TutorReview {
+  id        String       @id @default(cuid())
+  bookingId String       @unique
+  booking   TutorBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  postId    String
+  post      TutorPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User         @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  rating    Int
+  tags      String[]     @default([])
+  comment   String
+  hiddenAt  DateTime?
+  createdAt DateTime     @default(now())
+
+  @@index([postId, createdAt])
 }

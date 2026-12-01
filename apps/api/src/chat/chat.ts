@@ -10,6 +10,7 @@ import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/a
 import { ZodPipe } from '../common/zod.pipe';
 import { NotificationsService } from '../notifications/notifications';
 import { PrismaService } from '../prisma/prisma.service';
+import { TutorsService } from '../tutors/tutors.service';
 
 type UserRow = { id: string; displayName: string | null; faculty: string | null; studyYear: number | null; cmuVerifiedAt: Date | null; lastSeenAt: Date | null; interests?: string[] };
 type ConvRow = Prisma.ConversationGetPayload<{ include: { a: true; b: true } }>;
@@ -25,7 +26,7 @@ const NOT_FOUND = bi('Conversation not found', 'ไม่พบห้องแ�
  */
 @Injectable()
 export class ChatService {
-  constructor(private readonly prisma: PrismaService, private readonly notifications: NotificationsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly notifications: NotificationsService, private readonly tutors: TutorsService) {}
 
   private chatUser(u: UserRow, now = new Date()): ChatUser {
     return {
@@ -211,8 +212,10 @@ export class ChatService {
       sIds.length ? this.prisma.survey.findMany({ where: { id: { in: sIds } }, select: { id: true, title: true, status: true, estMinutes: true, rewardPerResponse: true, closesAt: true } }) : [],
       eIds.length ? this.prisma.event.findMany({ where: { id: { in: eIds } }, select: { id: true, title: true, status: true, startsAt: true, endsAt: true, location: true } }) : [],
     ]);
+    const tIds = rows.filter((r) => r.shareType === 'TUTOR' && r.shareId).map((r) => r.shareId!);
     const now = new Date();
     const out = new Map<string, SharedCard>();
+    for (const c of await this.tutors.cards(tIds)) out.set(`TUTOR:${c.id}`, c);
     for (const s of surveys) {
       out.set(`SURVEY:${s.id}`, {
         type: 'SURVEY', id: s.id, title: s.title, available: s.status === 'OPEN' && s.closesAt > now,
@@ -272,7 +275,9 @@ export class ChatService {
     if (m.share) {
       const ok = m.share.type === 'SURVEY'
         ? await this.prisma.survey.count({ where: { id: m.share.id } })
-        : await this.prisma.event.count({ where: { id: m.share.id, status: { in: ['PUBLISHED', 'ENDED'] } } });
+        : m.share.type === 'TUTOR'
+          ? await this.prisma.tutorPost.count({ where: { id: m.share.id, archivedAt: null } })
+          : await this.prisma.event.count({ where: { id: m.share.id, status: { in: ['PUBLISHED', 'ENDED'] } } });
       if (!ok) throw new BadRequestException(bi('That activity can’t be shared', 'แชร์กิจกรรมนี้ไม่ได้'));
     }
     const now = new Date();
@@ -313,10 +318,16 @@ export class ChatService {
       include: { reporter: { select: userSelect }, reported: { select: userSelect } },
       orderBy: [{ resolvedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'desc' }], take: 100,
     });
-    return rows.map((r) => ({
-      id: r.id, reporter: this.chatUser(r.reporter), reported: this.chatUser(r.reported), reason: r.reason as ReportReason,
-      detail: r.detail, conversationId: r.conversationId, createdAt: r.createdAt.toISOString(), resolved: !!r.resolvedAt,
-    }));
+    const revIds = rows.map((r) => r.reviewId).filter((x): x is string => !!x);
+    const reviews = revIds.length ? await this.prisma.tutorReview.findMany({ where: { id: { in: revIds } } }) : [];
+    return rows.map((r) => {
+      const rv = reviews.find((x) => x.id === r.reviewId);
+      return {
+        id: r.id, reporter: this.chatUser(r.reporter), reported: this.chatUser(r.reported), reason: r.reason as ReportReason,
+        detail: r.detail, conversationId: r.conversationId, createdAt: r.createdAt.toISOString(), resolved: !!r.resolvedAt,
+        review: rv ? { id: rv.id, postId: rv.postId, comment: rv.comment, rating: rv.rating, hidden: !!rv.hiddenAt } : null,
+      };
+    });
   }
 
   async resolveReport(id: string) {

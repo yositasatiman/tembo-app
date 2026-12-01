@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import {
   CHAT_RULES, REPORT_REASON_LABEL, REPORT_REASONS, type ChatMessageItem, type ChatShareType, type ConversationDetail, type EventSummary,
-  type ReportReason, type SurveySummary,
+  type ReportReason, type SurveySummary, type TutorPostSummary,
 } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { announceChat, AppShell } from '@/components/shell';
@@ -251,18 +251,20 @@ function ShareModal({ onClose, onPick }: { onClose: () => void; onPick: (s: { ty
     if (!kind) return;
     setRows(null);
     if (kind === 'SURVEY') api<SurveySummary[]>('/surveys').then((r) => setRows(r.map((s) => ({ id: s.id, title: s.title, meta: s.ownerName ?? '' })))).catch(() => setRows([]));
+    else if (kind === 'TUTOR') api<TutorPostSummary[]>('/tutors').then((r) => setRows(r.map((x) => ({ id: x.id, title: x.topic, meta: `${x.tutor.name} · ฿${x.pricePerHour}` })))).catch(() => setRows([]));
     else api<EventSummary[]>('/events').then((r) => setRows(r.map((e) => ({ id: e.id, title: e.title, meta: `${new Date(e.startsAt).toLocaleDateString()} · ${e.location}` })))).catch(() => setRows([]));
   }, [kind]);
   const opts = [
     { k: 'SURVEY' as const, icon: ClipboardList, label: t('Share Survey', 'แชร์แบบสอบถาม'), desc: t('Send a survey from TEMBO', 'ส่งแบบสอบถามจาก TEMBO') },
     { k: 'EVENT' as const, icon: CalendarDays, label: t('Share Event', 'แชร์กิจกรรม'), desc: t('Invite them to a campus event', 'ชวนไปกิจกรรมในมหาวิทยาลัย') },
+    { k: 'TUTOR' as const, icon: GraduationCap, label: t('Share Tutor', 'แชร์ติวเตอร์'), desc: t('Recommend a tutor profile', 'แนะนำติวเตอร์') },
   ];
   return (
     <Modal label={t('Share an activity', 'แชร์กิจกรรม')} onClose={onClose}>
       <button type="button" onClick={onClose} aria-label={t('Close', 'ปิด')} className="absolute top-3 right-3 rounded-full p-1 text-muted-foreground hover:bg-lavender-soft"><X className="size-5" /></button>
       <div className="text-left">
         {kind && <button type="button" onClick={() => setKind(null)} className="mb-1 inline-flex items-center gap-1 text-xs font-bold text-primary"><ArrowLeft className="size-3.5" />{t('Back', 'กลับ')}</button>}
-        <p className="text-lg font-extrabold">{kind === 'SURVEY' ? t('Pick a survey', 'เลือกแบบสอบถาม') : kind === 'EVENT' ? t('Pick an event', 'เลือกกิจกรรม') : t('Share an activity', 'แชร์กิจกรรม')}</p>
+        <p className="text-lg font-extrabold">{kind === 'SURVEY' ? t('Pick a survey', 'เลือกแบบสอบถาม') : kind === 'EVENT' ? t('Pick an event', 'เลือกกิจกรรม') : kind === 'TUTOR' ? t('Pick a tutor', 'เลือกติวเตอร์') : t('Share an activity', 'แชร์กิจกรรม')}</p>
         {!kind && <p className="text-xs text-muted-foreground">{t('Choose something helpful from TEMBO', 'เลือกสิ่งที่น่าสนใจจาก TEMBO')}</p>}
       </div>
       <div className="mt-3 max-h-[50vh] space-y-2 overflow-y-auto text-left">
@@ -275,10 +277,6 @@ function ShareModal({ onClose, onPick }: { onClose: () => void; onPick: (s: { ty
                 <ChevronRight className="size-4 text-primary" />
               </button>
             ))}
-            <div className="flex w-full items-center gap-3 rounded-2xl bg-muted/60 p-3 text-left opacity-60" aria-disabled>
-              <span className="flex size-9 items-center justify-center rounded-xl bg-card text-muted-foreground"><GraduationCap className="size-4" /></span>
-              <span className="min-w-0 flex-1"><span className="block text-sm font-extrabold">{t('Share Tutor', 'แชร์ติวเตอร์')}</span><span className="block text-[11px] text-muted-foreground">{t('Coming soon', 'เร็ว ๆ นี้')}</span></span>
-            </div>
           </>
         ) : rows === null ? <Spinner /> : !rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">{t('Nothing open right now', 'ยังไม่มีที่เปิดอยู่ตอนนี้')}</p> : rows.map((r) => (
           <button key={r.id} type="button" onClick={() => onPick({ type: kind, id: r.id, title: r.title })} className="flex w-full items-center gap-3 rounded-2xl border border-border/60 p-3 text-left hover:bg-lavender-soft">

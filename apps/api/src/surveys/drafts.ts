@@ -104,3 +104,26 @@ export class EventDraftsController {
   @HttpCode(200)
   remove(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.drafts.remove(u.id, id, 'EVENT'); }
 }
+
+/** ฉบับร่างโพสต์ติวเตอร์ — แสดงใน "บอร์ดของฉัน" */
+@Controller('tutor-drafts')
+@UseGuards(AuthGuard)
+export class TutorDraftsController {
+  constructor(private readonly drafts: DraftsService) {}
+
+  @Get()
+  list(@CurrentUser() u: AuthUser) { return this.drafts.list(u.id, 'TUTOR'); }
+
+  @Get(':id')
+  get(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.drafts.get(u.id, id, 'TUTOR'); }
+
+  @Post()
+  create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(saveDraftSchema)) body: DraftInput) { return this.drafts.create(u.id, body, 'TUTOR'); }
+
+  @Put(':id')
+  update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(saveDraftSchema)) body: DraftInput) { return this.drafts.update(u.id, id, body, 'TUTOR'); }
+
+  @Delete(':id')
+  @HttpCode(200)
+  remove(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.drafts.remove(u.id, id, 'TUTOR'); }
+}

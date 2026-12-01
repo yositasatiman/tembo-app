@@ -68,7 +68,7 @@ function Row({ c }: { c: ConversationSummary }) {
     ? (c.intro || t('Wants to chat with you', 'อยากคุยกับคุณ'))
     : c.status === 'PENDING' ? t('Request sent · waiting for response', 'ส่งคำขอแล้ว · รอตอบรับ')
       : c.status === 'DECLINED' ? t('Request not accepted', 'คำขอยังไม่ได้รับการตอบรับ')
-        : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || (c.last.share === 'EVENT' ? t('Shared an event', 'แชร์กิจกรรม') : t('Shared a survey', 'แชร์แบบสอบถาม'))}`
+        : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || (c.last.share === 'EVENT' ? t('Shared an event', 'แชร์กิจกรรม') : c.last.share === 'TUTOR' ? t('Shared a tutor', 'แชร์ติวเตอร์') : t('Shared a survey', 'แชร์แบบสอบถาม'))}`
           : t('Say hi!', 'ทักทายกันได้เลย!');
   const unread = c.unread > 0 || c.incoming;
   return (

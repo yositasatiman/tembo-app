@@ -785,7 +785,7 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
 // ───────────────────────── กระเป๋า Coin ─────────────────────────
 
 export type TxType = 'SIGNUP_BONUS' | 'ADMIN_ADJUST' | 'POST_FEE' | 'ESCROW_FUND' | 'SUBSIDY' | 'SURVEY_REWARD' | 'ESCROW_REFUND' | 'EVENT_REWARD'
-  | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD';
+  | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD' | 'TUTOR_DEPOSIT' | 'TUTOR_REFUND' | 'TUTOR_FORFEIT' | 'REVIEW_REWARD';
 export const TX_LABEL: Record<TxType, string> = {
   SIGNUP_BONUS: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'), ADMIN_ADJUST: bi('Admin adjustment', 'ปรับยอดโดยแอดมิน'),
   POST_FEE: bi('Posting fee', 'ค่าโพสต์'), ESCROW_FUND: bi('Reward funding', 'ลงเหรียญรางวัล'), SUBSIDY: bi('Launch subsidy', 'ระบบสมทบ'),
@@ -793,6 +793,8 @@ export const TX_LABEL: Record<TxType, string> = {
   EVENT_REWARD: bi('Event check-in reward', 'รางวัลเช็กอินกิจกรรม'), REWARD_REDEEM: bi('Reward redemption', 'แลกของรางวัล'),
   REWARD_REFUND: bi('Redemption refund', 'คืนเหรียญจากการแลกของรางวัล'),
   QUEST_REWARD: bi('Quest reward', 'รางวัลภารกิจ'),
+  TUTOR_DEPOSIT: bi('Tutor booking deposit', 'มัดจำจองติวเตอร์'), TUTOR_REFUND: bi('Tutor deposit returned', 'คืนมัดจำติวเตอร์'),
+  TUTOR_FORFEIT: bi('Tutor deposit forfeited', 'มัดจำติวเตอร์ถูกริบ'), REVIEW_REWARD: bi('Review reward', 'รางวัลเขียนรีวิว'),
 };
 export interface WalletEntry { id: string; delta: number; type: TxType; memo: string | null; createdAt: string }
 export interface WalletResponse { balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null }
@@ -803,7 +805,8 @@ export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANC
   | 'SUBSIDY_APPROVED' | 'SUBSIDY_REJECTED' | 'SURVEY_SPONSORED' | 'SURVEY_CLOSED'
   | 'REWARD_FULFILLED' | 'REWARD_CANCELLED' | 'SURVEY_REWARDED' | 'SURVEY_PRIZE_WON' | 'SURVEY_CONNECTED'
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
-  | 'QUEST_COMPLETED' | 'CHAT_REQUEST' | 'CHAT_ACCEPTED' | 'CHAT_MESSAGE';
+  | 'QUEST_COMPLETED' | 'CHAT_REQUEST' | 'CHAT_ACCEPTED' | 'CHAT_MESSAGE'
+  | 'TUTOR_BOOKED' | 'TUTOR_CANCELLED' | 'TUTOR_REMINDER' | 'TUTOR_ENDED' | 'TUTOR_SETTLED' | 'TUTOR_REVIEWED';
 export interface NotificationItem { id: string; type: NotificationType; title: string; body: string; link: string | null; read: boolean; createdAt: string }
 export interface NotificationList { items: NotificationItem[]; unread: number; nextBefore: string | null }
 
@@ -880,7 +883,7 @@ export type FormHookInput = z.infer<typeof formHookSchema>;
 
 // ───────────────────────── ฉบับร่างแบบสอบถาม ─────────────────────────
 export const DRAFT_RULES = { MAX_PER_USER: 20, MAX_BYTES: 20_000 } as const;
-export const DRAFT_KINDS = ['SURVEY', 'EVENT'] as const;
+export const DRAFT_KINDS = ['SURVEY', 'EVENT', 'TUTOR'] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 export const saveDraftSchema = z.object({
   title: z.string().trim().max(150).default(''),
@@ -989,7 +992,7 @@ export interface QuestHistoryItem { id: string; questId: string; title: string; 
 // แชท 1:1 ต้องส่งคำขอและให้อีกฝ่ายรับก่อนจึงส่งข้อความได้ บล็อกแล้วส่งไม่ได้ทั้ง 2 ทาง
 
 export const CHAT_RULES = { MAX_BODY: 2000, MAX_INTRO: 200, PAGE: 50, ONLINE_MINUTES: 5 } as const;
-export const CHAT_SHARE_TYPES = ['SURVEY', 'EVENT'] as const;
+export const CHAT_SHARE_TYPES = ['SURVEY', 'EVENT', 'TUTOR'] as const;
 export type ChatShareType = (typeof CHAT_SHARE_TYPES)[number];
 export const REPORT_REASONS = ['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'SCAM', 'OTHER'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
@@ -1025,4 +1028,136 @@ export interface ConversationSummary {
   unread: number; lastMessageAt: string;
 }
 export interface ConversationDetail extends ConversationSummary { blockedByMe: boolean; blockedMe: boolean; messages: ChatMessageItem[]; hasMore: boolean }
-export interface AdminReportItem { id: string; reporter: ChatUser; reported: ChatUser; reason: ReportReason; detail: string | null; conversationId: string | null; createdAt: string; resolved: boolean }
+export interface AdminReportItem {
+  id: string; reporter: ChatUser; reported: ChatUser; reason: ReportReason; detail: string | null; conversationId: string | null; createdAt: string; resolved: boolean;
+  /** รายงานรีวิวติวเตอร์ */
+  review: { id: string; postId: string; comment: string; rating: number; hidden: boolean } | null;
+}
+
+// ───────────────────────── ติวเตอร์ (Tutor) ─────────────────────────
+// ค่าเรียนเป็นเงินบาท จ่ายกันเองนอกแอป — TEMBO เก็บ "มัดจำ" เป็นเหรียญไว้ใน Escrow ของการจองเพื่อกันการเบี้ยวนัด
+// เรียนเสร็จ (ทั้ง 2 ฝ่ายยืนยัน หรือไม่มีใครแจ้งปัญหาภายใน 48 ชม.) → คืนมัดจำผู้เรียนเต็มจำนวน
+// ติวเตอร์ไม่มา/ยกเลิก → คืนเต็ม · ผู้เรียนไม่มา → มัดจำถูกริบ (ออกจากระบบ ไม่โอนให้ติวเตอร์ กันการโอนเหรียญหากัน)
+// ผู้เรียนยกเลิกก่อนเริ่ม ≥ 24 ชม. คืนเต็ม / น้อยกว่านั้นคืนครึ่งเดียว · ทั้ง 2 ฝ่ายแจ้งไม่ตรงกัน → แอดมินตัดสิน
+
+export const TUTOR_RULES = {
+  DEPOSIT_PER_HOUR: 50,
+  DURATIONS: [60, 90, 120] as readonly number[],
+  SLOT_STEP_MINUTES: 30,
+  MIN_LEAD_HOURS: 2,
+  MAX_DAYS_AHEAD: 30,
+  FREE_CANCEL_HOURS: 24,
+  LATE_CANCEL_REFUND_PERCENT: 50,
+  SETTLE_AFTER_HOURS: 48,
+  REMIND_BEFORE_MINUTES: 60,
+  REVIEW_REWARD: 10,
+  REVIEW_MAX: 500,
+  MAX_PRICE: 5000,
+  MAX_TAGS: 6,
+} as const;
+export const tutorDeposit = (minutes: number) => Math.ceil((minutes / 60) * TUTOR_RULES.DEPOSIT_PER_HOUR);
+export const tutorPrice = (pricePerHour: number, minutes: number) => Math.round((pricePerHour * minutes) / 60);
+
+export const TUTOR_SUBJECTS = ['PROGRAMMING', 'MATH', 'SCIENCE', 'ENGINEERING', 'LANGUAGE', 'BUSINESS', 'DESIGN', 'EXAM', 'OTHER'] as const;
+export type TutorSubject = (typeof TUTOR_SUBJECTS)[number];
+export const TUTOR_SUBJECT_LABEL: Record<TutorSubject, string> = {
+  PROGRAMMING: bi('Programming', 'เขียนโปรแกรม'), MATH: bi('Mathematics', 'คณิตศาสตร์'), SCIENCE: bi('Science', 'วิทยาศาสตร์'),
+  ENGINEERING: bi('Engineering', 'วิศวกรรม'), LANGUAGE: bi('Languages', 'ภาษา'), BUSINESS: bi('Business & Economics', 'ธุรกิจและเศรษฐศาสตร์'),
+  DESIGN: bi('Design & Arts', 'ออกแบบและศิลปะ'), EXAM: bi('Exam prep', 'เตรียมสอบ'), OTHER: bi('Other', 'อื่น ๆ'),
+};
+export const TUTOR_MODES = ['ONLINE', 'ONSITE', 'BOTH'] as const;
+export type TutorMode = (typeof TUTOR_MODES)[number];
+export const TUTOR_MODE_LABEL: Record<TutorMode, string> = { ONLINE: bi('Online', 'ออนไลน์'), ONSITE: bi('On-site', 'เจอตัว'), BOTH: bi('Online / On-site', 'ออนไลน์ / เจอตัว') };
+export const REVIEW_TAGS = ['CLEAR', 'PATIENT', 'PREPARED', 'EXAMPLES', 'ON_TIME', 'FRIENDLY'] as const;
+export type ReviewTag = (typeof REVIEW_TAGS)[number];
+export const REVIEW_TAG_LABEL: Record<ReviewTag, string> = {
+  CLEAR: bi('Clear explanations', 'อธิบายเข้าใจง่าย'), PATIENT: bi('Patient', 'ใจเย็น'), PREPARED: bi('Well prepared', 'เตรียมตัวมาดี'),
+  EXAMPLES: bi('Great examples', 'ยกตัวอย่างดี'), ON_TIME: bi('On time', 'ตรงเวลา'), FRIENDLY: bi('Friendly', 'เป็นกันเอง'),
+};
+export const WEEKDAY_LABEL = [bi('Sun', 'อา.'), bi('Mon', 'จ.'), bi('Tue', 'อ.'), bi('Wed', 'พ.'), bi('Thu', 'พฤ.'), bi('Fri', 'ศ.'), bi('Sat', 'ส.')];
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, bi('Use HH:MM', 'ใช้รูปแบบ HH:MM'));
+export const availabilitySchema = z.array(z.object({ day: z.number().int().min(0).max(6), start: hhmm, end: hhmm })
+  .refine((w) => w.start < w.end, { message: bi('End after start', 'เวลาจบต้องหลังเวลาเริ่ม'), path: ['end'] })).max(21);
+export type Availability = z.infer<typeof availabilitySchema>;
+
+const tutorFields = {
+  subject: z.enum(TUTOR_SUBJECTS),
+  topic: z.string().trim().min(3, bi('Add a topic', 'กรอกหัวข้อที่สอน')).max(80),
+  description: z.string().trim().min(20, bi('Tell students a bit more (at least 20 characters)', 'เล่ารายละเอียดอย่างน้อย 20 ตัวอักษร')).max(1500),
+  experience: z.string().trim().min(2, bi('Add your experience', 'กรอกประสบการณ์')).max(300),
+  pricePerHour: z.number().int().min(0).max(TUTOR_RULES.MAX_PRICE),
+  mode: z.enum(TUTOR_MODES),
+  place: z.string().trim().max(150).optional().default(''),
+  tags: z.array(z.string().trim().min(1).max(24)).max(TUTOR_RULES.MAX_TAGS).default([]),
+  coverUrl: z.string().trim().max(500).refine((u) => u === '' || /^https:\/\/\S+$/.test(u), bi('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://')).optional().default(''),
+  durations: z.array(z.number().int().refine((n) => TUTOR_RULES.DURATIONS.includes(n))).min(1, bi('Pick at least one lesson length', 'เลือกความยาวคาบอย่างน้อย 1 แบบ')).default([60]),
+  availability: availabilitySchema.min(1, bi('Add at least one available time', 'เพิ่มเวลาว่างอย่างน้อย 1 ช่วง')),
+};
+export const createTutorPostSchema = z.object(tutorFields).refine((t) => t.mode === 'ONLINE' || (t.place ?? '').length >= 2, { message: bi('Where do you meet students?', 'กรอกสถานที่สอน'), path: ['place'] });
+export type CreateTutorPostInput = z.input<typeof createTutorPostSchema>;
+export const updateTutorPostSchema = z.object(tutorFields).partial().extend({ open: z.boolean().optional() });
+export type UpdateTutorPostInput = z.input<typeof updateTutorPostSchema>;
+
+export interface TutorPerson { id: string; name: string; faculty: string | null; studyYear: number | null; verified: boolean }
+export interface TutorPostSummary {
+  id: string; tutor: TutorPerson; subject: TutorSubject; topic: string; description: string; tags: string[];
+  pricePerHour: number; mode: TutorMode; place: string | null; coverUrl: string | null; durations: number[];
+  rating: number | null; ratingCount: number; bookingCount: number; open: boolean;
+  /** เวลาว่างใกล้ที่สุดที่จองได้ (ไม่มี = null) */
+  nextSlot: string | null; isMine: boolean; createdAt: string;
+}
+export interface TutorReviewItem { id: string; author: string; rating: number; tags: ReviewTag[]; comment: string; createdAt: string; mine: boolean }
+export interface TutorPostDetail extends TutorPostSummary {
+  experience: string; availability: Availability; nextSlots: string[];
+  reviews: TutorReviewItem[]; tagCounts: { tag: ReviewTag; count: number }[];
+  /** เหตุผลที่จองไม่ได้ (null = จองได้) */
+  bookBlocked: string | null;
+}
+export interface TutorSlot { startsAt: string; available: boolean }
+export const TUTOR_FILTERS = ['all', 'class', 'booked', 'mytutor', 'board'] as const;
+export type TutorFilter = (typeof TUTOR_FILTERS)[number];
+
+export const createBookingSchema = z.object({
+  startsAt: z.coerce.date(),
+  minutes: z.number().int().refine((n) => TUTOR_RULES.DURATIONS.includes(n), bi('Pick a lesson length', 'เลือกความยาวคาบ')),
+  note: z.string().trim().max(300).optional().default(''),
+});
+export type CreateBookingInput = z.input<typeof createBookingSchema>;
+export const BOOKING_OUTCOMES = ['HAPPENED', 'OTHER_NO_SHOW', 'MY_NO_SHOW'] as const;
+export const bookingOutcomeSchema = z.object({ outcome: z.enum(BOOKING_OUTCOMES) });
+export type BookingOutcome = (typeof BOOKING_OUTCOMES)[number];
+export const cancelBookingSchema = z.object({ reason: z.string().trim().max(200).optional().default('') });
+export const tutorReviewSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  tags: z.array(z.enum(REVIEW_TAGS)).max(REVIEW_TAGS.length).default([]),
+  comment: z.string().trim().max(TUTOR_RULES.REVIEW_MAX).default(''),
+});
+export type TutorReviewInput = z.input<typeof tutorReviewSchema>;
+export const reportReviewSchema = z.object({ reason: z.enum(REPORT_REASONS), detail: z.string().trim().max(500).optional().default('') });
+export const RESOLVE_OUTCOMES = ['COMPLETED', 'REFUNDED', 'NO_SHOW'] as const;
+export const resolveBookingSchema = z.object({ outcome: z.enum(RESOLVE_OUTCOMES), note: z.string().trim().max(300).optional().default('') });
+
+export type TutorBookingStatus = 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | 'REFUNDED' | 'DISPUTED';
+/** ช่วงของการจองที่หน้าเว็บใช้เลือกปุ่ม */
+export type BookingPhase = 'UPCOMING' | 'IN_PROGRESS' | 'AWAITING' | 'SETTLED' | 'CANCELLED' | 'DISPUTED';
+export interface TutorBookingItem {
+  id: string; code: string; role: 'LEARNER' | 'TUTOR';
+  post: { id: string; topic: string; subject: TutorSubject };
+  tutor: TutorPerson; learner: TutorPerson;
+  startsAt: string; endsAt: string; minutes: number; price: number; mode: TutorMode; place: string | null;
+  deposit: number; refunded: number; forfeited: number;
+  status: TutorBookingStatus; phase: BookingPhase;
+  note: string | null; cancelReason: string | null; cancelledByMe: boolean;
+  myReport: string | null; otherReport: string | null; myReportAt: string | null;
+  /** ยกเลิกตอนนี้จะได้คืนกี่เหรียญ (null = ยกเลิกไม่ได้) */
+  cancelRefund: number | null;
+  canReport: boolean; canReview: boolean; reviewed: boolean;
+  /** เวลาที่ระบบจะสรุปผลอัตโนมัติ (กรณีอีกฝ่ายยังไม่ตอบ) */
+  autoSettleAt: string; settledAt: string | null; createdAt: string;
+}
+export interface TutorBoard {
+  posts: TutorPostSummary[];
+  stats: { upcoming: number; completed: number; students: number; earnedBaht: number; rating: number | null; ratingCount: number };
+}
+export interface AdminDisputeItem extends TutorBookingItem { learnerReport: string | null; tutorReport: string | null }

@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { CalendarDays, ClipboardList } from 'lucide-react';
+import { CalendarDays, ClipboardList, GraduationCap } from 'lucide-react';
 import { facultyLabel, type ChatUser, type SharedCard } from '@tembo/shared';
 import { cx, yearLabel } from '@/components/ui';
 import { useT, type TFn } from '@/lib/i18n';
@@ -43,19 +43,20 @@ export const clockTime = (iso: string) => new Date(iso).toLocaleTimeString('en-G
 export function SharedActivityCard({ card, mine }: { card: SharedCard; mine: boolean }) {
   const { t } = useT();
   const survey = card.type === 'SURVEY';
+  const tutor = card.type === 'TUTOR';
   return (
     <div className={cx('w-[260px] max-w-full overflow-hidden rounded-2xl bg-card shadow-card', mine && 'ml-auto')}>
       <div className="flex items-center gap-2.5 bg-lavender px-3 py-2.5">
-        <span className="flex size-8 items-center justify-center rounded-lg bg-card text-primary">{survey ? <ClipboardList className="size-4" /> : <CalendarDays className="size-4" />}</span>
+        <span className="flex size-8 items-center justify-center rounded-lg bg-card text-primary">{survey ? <ClipboardList className="size-4" /> : tutor ? <GraduationCap className="size-4" /> : <CalendarDays className="size-4" />}</span>
         <div className="min-w-0">
-          <p className="text-[10px] font-extrabold tracking-wide text-primary uppercase">{survey ? t('Survey', 'แบบสอบถาม') : t('Event', 'กิจกรรม')}</p>
+          <p className="text-[10px] font-extrabold tracking-wide text-primary uppercase">{survey ? t('Survey', 'แบบสอบถาม') : tutor ? t('Tutor', 'ติวเตอร์') : t('Event', 'กิจกรรม')}</p>
           {card.meta && <p className="truncate text-[11px] font-bold text-indigo">{card.meta}</p>}
         </div>
       </div>
       <div className="space-y-2 p-3 text-left">
         <p className="line-clamp-2 text-sm leading-snug font-extrabold">{card.title}</p>
         {card.available
-          ? <Link href={survey ? `/surveys/${card.id}` : `/events/${card.id}`} className="flex h-9 items-center justify-center rounded-xl bg-primary text-xs font-bold text-white">{survey ? t('View Survey', 'ดูแบบสอบถาม') : t('View Event', 'ดูกิจกรรม')}</Link>
+          ? <Link href={survey ? `/surveys/${card.id}` : tutor ? `/tutors/${card.id}` : `/events/${card.id}`} className="flex h-9 items-center justify-center rounded-xl bg-primary text-xs font-bold text-white">{survey ? t('View Survey', 'ดูแบบสอบถาม') : tutor ? t('View Tutor', 'ดูติวเตอร์') : t('View Event', 'ดูกิจกรรม')}</Link>
           : <p className="rounded-xl bg-muted py-2 text-center text-xs font-bold text-muted-foreground">{t('No longer open', 'ปิดรับแล้ว')}</p>}
       </div>
     </div>

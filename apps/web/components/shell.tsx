@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   BadgeCheck, Bell, CalendarDays, Check, ChevronRight, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search,
-  MessageCircle, ShieldAlert, ShieldCheck, Ticket, Trophy, UserRound,
+  GraduationCap, MessageCircle, ShieldAlert, ShieldCheck, Ticket, Trophy, UserRound,
 } from 'lucide-react';
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
@@ -51,6 +51,7 @@ const MAIN_NAV = [
   { href: '/feed', en: 'Feed', th: 'ฟีด', icon: Home, match: (p: string) => p === '/feed' },
   { href: '/surveys', en: 'Surveys', th: 'แบบสอบถาม', icon: FileText, match: (p: string) => p.startsWith('/surveys') },
   { href: '/events', en: 'Events', th: 'กิจกรรม', icon: CalendarDays, match: (p: string) => p.startsWith('/events') },
+  { href: '/tutors', en: 'Tutors', th: 'ติวเตอร์', icon: GraduationCap, match: (p: string) => p.startsWith('/tutors') || p.startsWith('/bookings') },
   { href: '/quests', en: 'Quests', th: 'ภารกิจ', icon: Trophy, match: (p: string) => p.startsWith('/quests') },
   { href: '/chat', en: 'Chat', th: 'แชท', icon: MessageCircle, match: (p: string) => p.startsWith('/chat') },
 ];
@@ -159,6 +160,7 @@ function AccountMenu({ me }: { me: MeResponse }) {
           <MenuItem href="/coin" label={`Coin · ${me.balance.toLocaleString()}`} icon={Coins} />
           <MenuItem href="/surveys?filter=mine" label={t('My surveys', 'แบบสอบถามของฉัน')} icon={ClipboardList} />
           <MenuItem href="/events?filter=mine" label={t('My events', 'กิจกรรมของฉัน')} icon={Ticket} />
+          <MenuItem href="/tutors?filter=booked" label={t('My bookings', 'การจองของฉัน')} icon={GraduationCap} />
           <MenuItem href="/quests" label={t('Quest progress', 'ความคืบหน้าภารกิจ')} icon={Trophy} />
           {me.role === 'ADMIN' && <MenuItem href="/admin" label={t('Admin', 'แอดมิน')} icon={ShieldCheck} />}
           <hr className="mx-2 my-1.5 border-border" />
@@ -253,6 +255,7 @@ const FEED_TABS = [
   { key: 'foryou', en: 'Your Feed', th: 'ฟีดของคุณ', href: '/feed?tab=foryou' },
   { key: 'survey', en: 'Survey', th: 'แบบสอบถาม', href: '/surveys' },
   { key: 'event', en: 'Event', th: 'กิจกรรม', href: '/events' },
+  { key: 'tutor', en: 'Tutor', th: 'ติวเตอร์', href: '/tutors' },
 ] as const;
 
 /** Figma: Feed tabs — แท็บที่เลือกพื้นน้ำเงินเข้ม */

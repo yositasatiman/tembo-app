@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, MessageCircle, MessageCircleHeart, ShieldCheck, ShieldX, UserPlus } from 'lucide-react';
+import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, MessageCircle, MessageCircleHeart, ShieldCheck, ShieldX, UserPlus, GraduationCap, CalendarX2, Star, RotateCcw } from 'lucide-react';
 import type { NotificationItem, NotificationList, NotificationType } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { announceUnread, AppShell } from '@/components/shell';
@@ -29,6 +29,12 @@ const ICON: Record<NotificationType, [React.ReactNode, string]> = {
   CHAT_REQUEST: [<UserPlus key="i" />, 'bg-lavender-soft text-primary'],
   CHAT_ACCEPTED: [<MessageCircleHeart key="i" />, 'bg-success-soft text-success'],
   CHAT_MESSAGE: [<MessageCircle key="i" />, 'bg-lavender-soft text-primary'],
+  TUTOR_BOOKED: [<GraduationCap key="i" />, 'bg-success-soft text-success'],
+  TUTOR_CANCELLED: [<CalendarX2 key="i" />, 'bg-destructive/10 text-destructive'],
+  TUTOR_REMINDER: [<AlarmClock key="i" />, 'bg-coin-soft text-warning-foreground'],
+  TUTOR_ENDED: [<CheckCheck key="i" />, 'bg-lavender-soft text-primary'],
+  TUTOR_SETTLED: [<RotateCcw key="i" />, 'bg-success-soft text-success'],
+  TUTOR_REVIEWED: [<Star key="i" />, 'bg-coin-soft text-warning-foreground'],
 };
 
 function ago(iso: string, t: TFn) {
