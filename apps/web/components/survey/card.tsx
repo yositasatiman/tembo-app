@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Bookmark, Clock, Link2, Share2, Sparkles, Users } from 'lucide-react';
 import { api, post } from '@/lib/api';
-import type { SurveySummary } from '@tembo/shared';
+import { estMinutesLabel, type SurveySummary } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
 import { cx, fmtDate } from '../ui';
 import { shareLink } from '../event/util';
@@ -16,8 +16,9 @@ const STATUS: Record<string, [string, string, string]> = {
 
 /** การ์ดแบบสอบถาม ตาม Figma "SURVEY / discovery" */
 export function SurveyCard({ s, reason, onToast }: { s: SurveySummary; reason?: string; onToast?: (m: string) => void }) {
-  const { t } = useT();
+  const { t, p } = useT();
   const href = `/surveys/${s.id}`;
+  const est = estMinutesLabel(s.estMinutes);
   const [saved, setSaved] = useState(s.saved);
   async function toggleSave() {
     const next = !saved;
@@ -32,6 +33,7 @@ export function SurveyCard({ s, reason, onToast }: { s: SurveySummary; reason?: 
   const label = t(en, th);
   return (
     <article className="space-y-2 rounded-2xl bg-card p-3.5 shadow-card">
+      {s.coverUrl && <SurveyCover url={s.coverUrl} href={href} />}
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wide text-primary">
           {t('SURVEY', 'แบบสอบถาม')}{s.mode === 'EXTERNAL' && <span className="flex items-center gap-0.5 font-bold text-muted-foreground"><Link2 className="size-3" />{t('External form', 'ฟอร์มภายนอก')}</span>}
@@ -43,7 +45,7 @@ export function SurveyCard({ s, reason, onToast }: { s: SurveySummary; reason?: 
       {s.description && <p className="line-clamp-2 text-[13px] text-muted-foreground">{s.description}</p>}
       <div className="flex flex-wrap gap-1.5 pt-0.5 text-xs">
         <span className="rounded-xl bg-coin-soft px-2.5 py-1.5 font-extrabold">{s.rewardMode === 'DRAW' ? t(`Win ${s.rewardPerResponse} Coins`, `ลุ้น ${s.rewardPerResponse} เหรียญ`) : t(`+ ${s.rewardPerResponse} Coins`, `+ ${s.rewardPerResponse} เหรียญ`)}</span>
-        <span className="flex items-center gap-1 rounded-xl bg-lavender-soft px-2.5 py-1.5 text-muted-foreground"><Clock className="size-3.5" />{t(`${s.questionCount} questions`, `${s.questionCount} ข้อ`)}</span>
+        <span className="flex items-center gap-1 rounded-xl bg-lavender-soft px-2.5 py-1.5 text-muted-foreground"><Clock className="size-3.5" />{est ? p(est) : t(`${s.questionCount} questions`, `${s.questionCount} ข้อ`)}</span>
         <span className="flex items-center gap-1 rounded-xl bg-lavender-soft px-2.5 py-1.5 text-muted-foreground"><Users className="size-3.5" />{t(`${s.payableResponses} slots left`, `เหลือ ${s.payableResponses} ที่`)}</span>
       </div>
       <p className="text-xs text-muted-foreground">{t('Expires', 'ปิดรับ')} {fmtDate(s.closesAt)}{s.isMine && t(` · ${s.responsesCount}/${s.quota} responses`, ` · ตอบแล้ว ${s.responsesCount}/${s.quota}`)}</p>
@@ -61,4 +63,13 @@ export function SurveyCard({ s, reason, onToast }: { s: SurveySummary; reason?: 
       </div>
     </article>
   );
+}
+
+/** รูปปกแบบสอบถาม — ลิงก์เสียก็ซ่อนไป ไม่ให้การ์ดมีกรอบรูปว่าง */
+export function SurveyCover({ url, href, className }: { url: string; href?: string; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return null;
+  // eslint-disable-next-line @next/next/no-img-element
+  const img = <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className={cx('aspect-[16/6] w-full rounded-xl bg-lavender-soft object-cover', className)} />;
+  return href ? <Link href={href} tabIndex={-1} aria-hidden="true" className="block">{img}</Link> : img;
 }

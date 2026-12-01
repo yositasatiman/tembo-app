@@ -384,6 +384,8 @@ export const createSurveySchema = z.object({
   prizes: z.array(z.number().int().min(1).max(DRAW_RULES.MAX_PRIZE)).max(DRAW_RULES.MAX_PRIZES, bi(`Up to ${DRAW_RULES.MAX_PRIZES} prizes`, `ไม่เกิน ${DRAW_RULES.MAX_PRIZES} รางวัล`)).default([]),
   /** EXTERNAL: วิธีตรวจการส่ง */
   externalVerify: z.enum(EXTERNAL_VERIFY).default('CODE'),
+  /** รูปปก (ลิงก์ https) — ไม่บังคับ */
+  coverUrl: z.union([httpsUrlSchema, z.literal('').transform(() => undefined)]).optional(),
 }).superRefine((v, ctx) => {
   if (v.mode === 'EXTERNAL' && v.externalVerify === 'SCRIPT' && v.externalUrl && !isGoogleFormUrl(v.externalUrl)) {
     ctx.addIssue({ code: 'custom', path: ['externalUrl'], message: bi('Please enter your Google Form link', 'กรุณากรอกลิงก์ Google Form ของคุณ') });
@@ -436,6 +438,48 @@ export const sponsorSurveySchema = z.object({ amount: coin(100_000) });
 export const reviewSubsidySchema = z.object({ approve: z.boolean(), note: z.string().trim().max(500).optional() });
 
 export type CreateSurveyInput = z.infer<typeof createSurveySchema>;
+
+/**
+ * แก้ไขแบบสอบถามหลังเผยแพร่ (เจ้าของเท่านั้น ก่อนปิดรับ)
+ * - แก้ไม่ได้: รางวัลต่อคน / รางวัลแต่ละอันดับ / ลิงก์ฟอร์ม / คำถาม (ผู้ตอบตอบไปแล้วตามเงื่อนไขเดิม)
+ * - จำนวนผู้ตอบเพิ่มได้อย่างเดียว: แบบแจกเท่ากันต้องลงเหรียญเพิ่ม = รางวัลต่อคน × จำนวนที่เพิ่ม
+ */
+export const SURVEY_EDIT_RULES = { MAX_DURATION_DAYS: SURVEY_RULES.MAX_DURATION_DAYS } as const;
+export const updateSurveySchema = z.object({
+  title: z.string().trim().min(3, bi('Title needs at least 3 characters', 'ชื่ออย่างน้อย 3 ตัวอักษร')).max(150).optional(),
+  description: z.string().trim().max(2000).optional(),
+  category: z.enum(CATEGORY_KEYS).optional(),
+  tags: z.array(z.enum(INTERESTS)).max(5, bi('Choose up to 5 tags', 'เลือกได้ไม่เกิน 5 หัวข้อ')).optional(),
+  estMinutes: z.number().int().refine((m) => EST_MINUTES.some((e) => e.value === m), bi('Choose a completion time from the list', 'เลือกเวลาทำจากรายการ')).optional(),
+  closesAt: z.coerce.date().optional(),
+  eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).optional(),
+  eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).optional(),
+  quota: coin(SURVEY_RULES.MAX_QUOTA).optional(),
+  /** '' = ลบรูปปก */
+  coverUrl: z.union([httpsUrlSchema, z.literal('')]).optional(),
+});
+export type UpdateSurveyInput = z.infer<typeof updateSurveySchema>;
+
+/** ประวัติการตอบแบบสอบถามของผู้ใช้ */
+export const SURVEY_HISTORY_STATES = ['REWARDED', 'AWAITING_DRAW', 'WON', 'NOT_WON', 'SUBMITTED', 'STARTED'] as const;
+export type SurveyHistoryState = (typeof SURVEY_HISTORY_STATES)[number];
+export const SURVEY_HISTORY_LABEL: Record<SurveyHistoryState, string> = {
+  REWARDED: bi('Coin received', 'ได้รับเหรียญแล้ว'),
+  AWAITING_DRAW: bi('Waiting for the draw', 'รอจับรางวัล'),
+  WON: bi('Won a prize', 'ได้รางวัล'),
+  NOT_WON: bi('Not drawn this time', 'ไม่ได้รับรางวัลครั้งนี้'),
+  SUBMITTED: bi('Submitted, checking', 'ส่งแล้ว กำลังตรวจ'),
+  STARTED: bi('Not submitted yet', 'ยังไม่ได้ส่ง'),
+};
+export interface SurveyHistoryItem {
+  survey: SurveySummary;
+  state: SurveyHistoryState;
+  /** เหรียญที่ได้จากแบบสอบถามนี้ */
+  coins: number;
+  prizeRank: number | null;
+  /** เวลาที่ตอบ / เริ่มทำ */
+  at: string;
+}
 export type SponsorSurveyInput = z.infer<typeof sponsorSurveySchema>;
 export type ReviewSubsidyInput = z.infer<typeof reviewSubsidySchema>;
 
@@ -471,6 +515,7 @@ export interface SurveySummary {
   rewardMode: RewardMode;
   prizes: number[];
   externalVerify: ExternalVerify | null;
+  coverUrl: string | null;
 }
 
 export interface SurveyDetail extends SurveySummary {

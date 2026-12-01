@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
   Answers, CreateSurveyInput, EXTERNAL_SURVEY_RULES, ExternalStartResponse, FormHookInput, parseGoogleFormPrefill, Question, QuestionResult, quoteSurvey,
-  SURVEY_RULES, SurveyCategory, SurveyDetail, SurveyForm, SurveyQuoteResponse, SurveyResults, SurveySummary, surveyQuestionCount, TEMBO_CODE_RE, validateAnswers,
+  SURVEY_EDIT_RULES, SURVEY_RULES, SurveyCategory, SurveyDetail, SurveyForm, SurveyHistoryItem, SurveyHistoryState, UpdateSurveyInput, SurveyQuoteResponse, SurveyResults, SurveySummary, surveyQuestionCount, TEMBO_CODE_RE, validateAnswers,
   bi, FACULTY_EN, facultyLabel, fmtDMYTime, Lang, pick,
 } from '@tembo/shared';
 import { config } from '../config';
@@ -139,6 +139,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
           subsidyAmount: q.subsidyAmount,
           escrowWalletId: escrow.id,
           closesAt: input.closesAt,
+          coverUrl: input.coverUrl || null,
           questions: external ? undefined : {
             create: input.questions.map((qq, order) => ({
               order, type: qq.type, title: qq.title, required: qq.required,
@@ -514,6 +515,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
       eligibleFaculties: s.eligibleFaculties, eligibleYears: s.eligibleYears,
       rewardMode: s.rewardMode, prizes: s.prizes,
       externalVerify: s.mode !== 'EXTERNAL' ? null : s.webhookSecret ? 'SCRIPT' : 'CODE',
+      coverUrl: s.coverUrl,
     };
   }
 
@@ -542,6 +544,80 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
   async mine(userId: string): Promise<SurveySummary[]> {
     const rows = await this.prisma.survey.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' }, include: surveyInclude });
     return this.summaries(rows, userId);
+  }
+
+  /** ประวัติการตอบของผู้ใช้: ตอบแล้ว (ได้เหรียญ / รอจับรางวัล / ผลรางวัล) และที่เริ่มทำแต่ยังไม่ส่ง */
+  async history(userId: string): Promise<SurveyHistoryItem[]> {
+    const [responses, starts] = await Promise.all([
+      this.prisma.surveyResponse.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, include: { survey: { include: surveyInclude } } }),
+      this.prisma.surveyStart.findMany({ where: { userId }, orderBy: { startedAt: 'desc' }, include: { survey: { include: surveyInclude } } }),
+    ]);
+    const answered = new Set(responses.map((r) => r.surveyId));
+    const pending = starts.filter((st) => !answered.has(st.surveyId));
+    const saved = new Set((await this.prisma.surveySave.findMany({
+      where: { userId, surveyId: { in: [...responses.map((r) => r.surveyId), ...pending.map((p) => p.surveyId)] } }, select: { surveyId: true },
+    })).map((x) => x.surveyId));
+    const items: SurveyHistoryItem[] = [
+      ...responses.map((r): SurveyHistoryItem => {
+        const draw = r.survey.rewardMode === 'DRAW';
+        const state: SurveyHistoryState = !draw ? 'REWARDED' : !r.survey.drawnAt ? 'AWAITING_DRAW' : r.prizeRank ? 'WON' : 'NOT_WON';
+        return { survey: this.summary(r.survey, userId, true, saved.has(r.surveyId)), state, coins: r.reward, prizeRank: r.prizeRank, at: r.createdAt.toISOString() };
+      }),
+      ...pending.map((st): SurveyHistoryItem => ({
+        survey: this.summary(st.survey, userId, false, saved.has(st.surveyId)),
+        state: st.submittedAt ? 'SUBMITTED' : 'STARTED', coins: 0, prizeRank: null, at: (st.submittedAt ?? st.startedAt).toISOString(),
+      })),
+    ];
+    return items.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  /**
+   * แก้ไขแบบสอบถามหลังเผยแพร่ (เจ้าของ ก่อนปิดรับ)
+   * เพิ่มจำนวนผู้ตอบแบบแจกเท่ากัน = ลงเหรียญเพิ่มทันที (รางวัลต่อคน × จำนวนที่เพิ่ม) เพื่อให้ทุกคนที่ตอบได้รับครบ
+   */
+  async update(userId: string, id: string, input: UpdateSurveyInput): Promise<SurveyDetail> {
+    await this.prisma.$transaction(async (tx) => {
+      const s = await this.lock(tx, id);
+      if (s.ownerId !== userId) throw new ForbiddenException(bi('Only the owner can edit this survey', 'แก้ไขได้เฉพาะเจ้าของแบบสอบถาม'));
+      if (s.status === 'CLOSED' || s.closesAt <= new Date()) throw new BadRequestException(bi('This survey is closed and can no longer be edited', 'แบบสอบถามนี้ปิดรับแล้ว แก้ไขไม่ได้'));
+      if (input.closesAt) {
+        const t = input.closesAt.getTime();
+        if (t < Date.now() + 60 * 60_000) throw new BadRequestException(bi('The closing date must be at least 1 hour from now', 'วันปิดรับต้องอยู่ในอนาคตอย่างน้อย 1 ชั่วโมง'));
+        if (t > s.createdAt.getTime() + SURVEY_EDIT_RULES.MAX_DURATION_DAYS * 86_400_000) {
+          throw new BadRequestException(bi(`Surveys can stay open for up to ${SURVEY_EDIT_RULES.MAX_DURATION_DAYS} days after posting`, `เปิดรับได้ไม่เกิน ${SURVEY_EDIT_RULES.MAX_DURATION_DAYS} วันนับจากวันโพสต์`));
+        }
+      }
+      let extra = 0;
+      if (input.quota !== undefined && input.quota !== s.quota) {
+        if (input.quota < s.quota) throw new BadRequestException(bi('You can only increase the number of participants', 'เพิ่มจำนวนผู้ตอบได้อย่างเดียว ลดไม่ได้'));
+        extra = s.rewardMode === 'EQUAL' ? (input.quota - s.quota) * s.rewardPerResponse : 0;
+        if (extra > 0) {
+          const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
+          if (wallet.balance < extra) throw new BadRequestException(bi(`Adding participants needs ${extra} more Coin, but you have ${wallet.balance}`, `เพิ่มผู้ตอบต้องใช้อีก ${extra} เหรียญ แต่คุณมี ${wallet.balance}`));
+        }
+      }
+      await tx.survey.update({
+        where: { id },
+        data: {
+          title: input.title,
+          description: input.description === undefined ? undefined : input.description || null,
+          category: input.category,
+          tags: input.tags ? [...new Set(input.tags)] : undefined,
+          estMinutes: input.estMinutes,
+          closesAt: input.closesAt,
+          eligibleFaculties: input.eligibleFaculties ? [...new Set(input.eligibleFaculties)] : undefined,
+          eligibleYears: input.eligibleYears ? [...new Set(input.eligibleYears)].sort() : undefined,
+          coverUrl: input.coverUrl === undefined ? undefined : input.coverUrl || null,
+          quota: input.quota,
+          targetPool: extra > 0 ? { increment: extra } : undefined,
+        },
+      });
+      if (extra > 0) {
+        const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
+        await this.fund(tx, { ...s, title: input.title ?? s.title }, userId, wallet.id, extra, 'OWNER');
+      }
+    });
+    return this.detail(id, userId);
   }
 
   /** แบบสอบถามที่บันทึกไว้ (ล่าสุดก่อน) */

@@ -1,13 +1,14 @@
 'use client';
 import { FormEvent, use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, BarChart3, CalendarDays, CheckCircle2, Clock3, Coins, Eye, Gift, HandCoins, ListChecks, Lock, Shapes, Trophy, UserCheck, Users } from 'lucide-react';
+import { ArrowLeft, BarChart3, CalendarDays, CheckCircle2, Clock3, Coins, Eye, Gift, HandCoins, ListChecks, Lock, Pencil, Shapes, Trophy, UserCheck, Users } from 'lucide-react';
 import { estMinutesLabel, facultyLabel, SURVEY_CATEGORIES, type SurveyDetail } from '@tembo/shared';
 import { useT, CoinWord } from '@/lib/i18n';
 import { api, ApiError, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
 import { ExternalOwnerSetup, ExternalRespond } from '@/components/survey/external';
 import { ScriptOwnerSetup, ScriptRespond } from '@/components/survey/script';
+import { SurveyCover } from '@/components/survey/card';
 import { Badge, Button, buttonCls, Card, ErrorText, fmtDate, inputCls, Notice, Progress, Spinner, StatusBadge } from '@/components/ui';
 
 export default function SurveyPage({ params }: { params: Promise<{ id: string }> }) {
@@ -42,9 +43,13 @@ function SurveyView({ id }: { id: string }) {
 
   return (
     <div className="max-w-3xl space-y-4">
-      <Link href="/surveys" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />{t('Back to surveys', 'กลับไปหน้าแบบสอบถาม')}</Link>
+      <div className="flex items-center justify-between gap-2">
+        <Link href="/surveys" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />{t('Back to surveys', 'กลับไปหน้าแบบสอบถาม')}</Link>
+        {s.isOwner && s.status !== 'CLOSED' && <Link href={`/surveys/${s.id}/edit`} className={buttonCls('outline', 'sm')}><Pencil />{t('Edit survey', 'แก้ไขแบบสอบถาม')}</Link>}
+      </div>
 
       <Card className="space-y-4 p-6">
+        {s.coverUrl && <SurveyCover url={s.coverUrl} className="aspect-[16/6]" />}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="mb-2 flex gap-1.5"><StatusBadge status={s.status} />{s.isOwner && <Badge tone="outline">{t('Yours', 'ของคุณ')}</Badge>}</div>

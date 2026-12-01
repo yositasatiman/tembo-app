@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { langOf } from '../common/i18n';
 import {
   CreateSurveyInput, createSurveySchema, FormHookInput, formHookSchema, ReviewSubsidyInput, reviewSubsidySchema,
-  SponsorSurveyInput, sponsorSurveySchema, SubmitAnswersInput, submitAnswersSchema, VerifyExternalInput, verifyExternalSchema,
+  SponsorSurveyInput, sponsorSurveySchema, SubmitAnswersInput, submitAnswersSchema, UpdateSurveyInput, updateSurveySchema, VerifyExternalInput, verifyExternalSchema,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
@@ -24,6 +24,9 @@ export class SurveysController {
   @Get('mine')
   mine(@CurrentUser() u: AuthUser) { return this.surveys.mine(u.id); }
 
+  @Get('history')
+  history(@CurrentUser() u: AuthUser) { return this.surveys.history(u.id); }
+
   @Get('saved')
   saved(@CurrentUser() u: AuthUser) { return this.surveys.saved(u.id); }
 
@@ -40,6 +43,11 @@ export class SurveysController {
   @Post()
   create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createSurveySchema)) body: CreateSurveyInput) {
     return this.surveys.create(u.id, body);
+  }
+
+  @Patch(':id')
+  update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(updateSurveySchema)) body: UpdateSurveyInput) {
+    return this.surveys.update(u.id, id, body);
   }
 
   @Post(':id/sponsor')

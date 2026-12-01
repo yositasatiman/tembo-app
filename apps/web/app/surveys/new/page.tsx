@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight, Calendar, Check, CheckCircle2, Clock3, Coins, FilePen, Gift, Globe2, Link2, Minus, Plus, Send, Shapes,
-  ShieldCheck, Tag, UserCheck, Users,
+  ImageIcon, ShieldCheck, Tag, UserCheck, Users,
 } from 'lucide-react';
 import {
   DRAW_RULES, EST_MINUTES, estMinutesLabel, FACULTIES, facultyLabel, fmtDMY, INTERESTS, interestLabel, isGoogleFormUrl, quoteSurvey,
@@ -25,6 +25,8 @@ const STEPS = [{ en: 'Info', th: 'ข้อมูล' }, { en: 'Link', th: 'ล�
 
 interface Draft {
   title: string; description: string; category: SurveyCategory | ''; tags: string[]; estMinutes: number; closesOn: string;
+  /** รูปปก (ลิงก์ https) — ไม่บังคับ */
+  coverUrl: string;
   quota: number; rewardMode: RewardMode; reward: number; prizes: number[];
   formUrl: string; questionCount: number;
   limitFaculty: boolean; faculties: string[]; limitYear: boolean; years: number[];
@@ -35,7 +37,7 @@ interface Draft {
 
 const dateInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 const blank = (): Draft => ({
-  title: '', description: '', category: '', tags: [], estMinutes: 0, closesOn: dateInput(new Date(Date.now() + 14 * 86_400_000)),
+  title: '', description: '', category: '', tags: [], estMinutes: 0, closesOn: dateInput(new Date(Date.now() + 14 * 86_400_000)), coverUrl: '',
   quota: 50, rewardMode: 'EQUAL', reward: 5, prizes: [50, 30, 20],
   formUrl: '', questionCount: 10,
   limitFaculty: false, faculties: [], limitYear: false, years: [],
@@ -45,7 +47,7 @@ const blank = (): Draft => ({
 const closesAtOf = (d: Draft) => new Date(`${d.closesOn}T23:59:00`);
 const num = (n: number) => Number.isFinite(n);
 
-type FieldKey = 'title' | 'description' | 'category' | 'estMinutes' | 'closesOn' | 'quota' | 'reward' | 'prizes'
+type FieldKey = 'title' | 'description' | 'category' | 'estMinutes' | 'closesOn' | 'quota' | 'reward' | 'prizes' | 'coverUrl'
   | 'formUrl' | 'questionCount' | 'faculties' | 'years';
 type Issue = { field: FieldKey; message: string; missing?: string };
 
@@ -60,6 +62,7 @@ function issuesOf(step: number, d: Draft, t: TFn): Issue[] {
     if (d.title.trim().length > 0 && d.title.trim().length < 3) out.push({ field: 'title', message: t('Use at least 3 characters.', 'ชื่อต้องมีอย่างน้อย 3 ตัวอักษร') });
     need('description', d.description.trim().length > 0, t('Description', 'รายละเอียด'), t('Add a short description.', 'กรุณากรอกรายละเอียด'));
     need('category', !!d.category, t('Category', 'หมวดหมู่'), t('Select a category.', 'กรุณาเลือกหมวดหมู่'));
+    if (d.coverUrl.trim() && !/^https:\/\/\S+\.\S+/.test(d.coverUrl.trim())) out.push({ field: 'coverUrl', message: t('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://') });
     need('estMinutes', d.estMinutes > 0, t('Est. completion', 'เวลาทำโดยประมาณ'), t('Select the completion time.', 'กรุณาเลือกเวลาทำโดยประมาณ'));
     if (!d.closesOn) out.push({ field: 'closesOn', message: t('Enter a valid date (dd/mm/yyyy).', 'กรอกวันที่ให้ถูกต้อง (dd/mm/yyyy)'), missing: t('Expiration', 'วันปิดรับ') });
     else {
@@ -171,7 +174,7 @@ function CreateSurvey() {
       const s = await post<SurveyDetail>('/surveys', {
         title: d.title.trim(), description: d.description.trim(), mode: 'EXTERNAL', externalVerify: 'SCRIPT',
         externalUrl: d.formUrl.trim(), externalQuestionCount: d.questionCount, questions: [],
-        category: d.category, estMinutes: d.estMinutes, tags: d.tags,
+        category: d.category, estMinutes: d.estMinutes, tags: d.tags, coverUrl: d.coverUrl.trim(),
         closesAt: closesAtOf(d).toISOString(), quota: d.quota,
         rewardMode: d.rewardMode, rewardPerResponse: draw ? Math.max(...d.prizes) : d.reward, prizes: draw ? d.prizes : [],
         eligibleFaculties: d.limitFaculty ? d.faculties : [], eligibleYears: d.limitYear ? d.years : [],
@@ -362,6 +365,13 @@ function InfoStep({ d, set, band, errOf, done }: { d: Draft; set: SetFn; band: R
           </div>
         </div>
       )}
+      <F label={t('Cover image link (optional)', 'ลิงก์รูปปก (ไม่บังคับ)')} error={errOf('coverUrl')}>
+        <div className={fieldBox(!!errOf('coverUrl'))}>
+          <ImageIcon className="size-[17px] shrink-0 text-muted-foreground" />
+          <input type="url" inputMode="url" aria-label={t('Cover image link', 'ลิงก์รูปปก')} aria-invalid={!!errOf('coverUrl') || undefined} className={bareInput} maxLength={500}
+            value={d.coverUrl} onChange={(e) => set('coverUrl', e.target.value)} placeholder="https://…" />
+        </div>
+      </F>
       <div className="flex gap-2">
         <F label={t('Est. completion', 'เวลาทำโดยประมาณ')} required error={errOf('estMinutes')}>
           <Select label={t('Est. completion', 'เวลาทำโดยประมาณ')} icon={<Clock3 />} placeholder={t('Select', 'เลือก')} invalid={!!errOf('estMinutes')}

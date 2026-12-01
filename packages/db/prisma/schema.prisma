@@ -257,6 +257,8 @@ model Survey {
   /// DRAW: รางวัลอันดับ 1, 2, 3, … (Coin)
   prizes             Int[]            @default([])
   drawnAt            DateTime?
+  /// รูปปก (ลิงก์ https)
+  coverUrl           String?
   questionCount      Int
   rewardPerResponse  Int
   quota              Int
