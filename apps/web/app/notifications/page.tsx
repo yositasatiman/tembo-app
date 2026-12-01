@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Ban, Bell, CalendarCheck, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Trophy, HandCoins, Hourglass, ShieldCheck, ShieldX } from 'lucide-react';
+import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, ShieldCheck, ShieldX } from 'lucide-react';
 import type { NotificationItem, NotificationList, NotificationType } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { announceUnread, AppShell } from '@/components/shell';
@@ -22,6 +22,9 @@ const ICON: Record<NotificationType, [React.ReactNode, string]> = {
   SURVEY_REWARDED: [<Coins key="i" />, 'bg-coin-soft text-warning'],
   SURVEY_PRIZE_WON: [<Trophy key="i" />, 'bg-coin-soft text-warning'],
   SURVEY_CONNECTED: [<Plug key="i" />, 'bg-success-soft text-success'],
+  EVENT_REGISTERED: [<Ticket key="i" />, 'bg-success-soft text-success'],
+  EVENT_REMINDER: [<AlarmClock key="i" />, 'bg-coin-soft text-warning-foreground'],
+  EVENT_UPDATED: [<CalendarClock key="i" />, 'bg-lavender-soft text-primary'],
 };
 
 function ago(iso: string, t: TFn) {

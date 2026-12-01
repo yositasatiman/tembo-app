@@ -6,9 +6,9 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
   CheckInCodeResponse, CheckInResponse, CreateEventInput, EVENT_RULES, EventAttendee, EventDetail,
-  EventFilter, EventSummary, quoteEvent,
+  EventFilter, EventSummary, quoteEvent, UpdateEventInput,
 } from '@tembo/shared';
-import { bi, pick } from '@tembo/shared';
+import { bi, FACULTY_EN, fmtDMYTime, pick } from '@tembo/shared';
 import type { AuthUser } from '../common/auth';
 import { config } from '../config';
 import { LedgerService, Tx } from '../ledger/ledger.service';
@@ -22,7 +22,16 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const eventInclude = (viewerId: string) => ({
   escrowWallet: { select: { balance: true } },
   registrations: { where: { userId: viewerId }, select: { status: true, checkedInAt: true, reward: true, createdAt: true } },
+  saves: { where: { userId: viewerId }, select: { userId: true } },
 }) satisfies Prisma.EventInclude;
+type Viewer = { faculty: string | null; studyYear: number | null };
+/** ผู้ใช้อยู่ในกลุ่มที่กิจกรรมเปิดรับหรือไม่ (ว่าง = ทุกคน) */
+const eligible = (e: { eligibleFaculties: string[]; eligibleYears: number[] }, u: Viewer) =>
+  (!e.eligibleFaculties.length || (!!u.faculty && e.eligibleFaculties.includes(u.faculty)))
+  && (!e.eligibleYears.length || (!!u.studyYear && e.eligibleYears.includes(u.studyYear)));
+/** หมดเวลารับสมัคร: เลยวันปิดรับ หรือกิจกรรมเริ่มแล้ว */
+const registrationClosed = (e: { registrationClosesAt: Date | null; startsAt: Date }, now = new Date()) =>
+  (!!e.registrationClosesAt && e.registrationClosesAt <= now) || e.startsAt <= now;
 type EventRow = Prisma.EventGetPayload<{ include: ReturnType<typeof eventInclude> }>;
 
 const checkInWindow = (e: { startsAt: Date; endsAt: Date }) => ({
@@ -75,6 +84,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           endsAt: input.endsAt,
           capacity: input.capacity,
           registrationUrl: input.registrationUrl || null,
+          registrationClosesAt: input.registrationClosesAt,
+          eligibleFaculties: [...new Set(input.eligibleFaculties)],
+          eligibleYears: [...new Set(input.eligibleYears)].sort(),
           rewardPerCheckIn: input.rewardPerCheckIn,
           rewardSlots: input.rewardPerCheckIn > 0 ? input.rewardSlots : 0,
           postFee: q.postFee,
@@ -98,7 +110,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
 
   private async lock(tx: Tx, id: string) {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Event" WHERE id = ${id} FOR UPDATE`;
-    if (!rows.length) throw new NotFoundException(bi('Event not found', 'ไม่พบ กิจกรรม'));
+    if (!rows.length) throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
     return tx.event.findUniqueOrThrow({ where: { id }, include: { escrowWallet: { select: { balance: true } } } });
   }
 
@@ -136,7 +148,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (approve) {
         if (e.endsAt <= new Date()) throw new BadRequestException(bi('This event has already ended and cannot be approved', 'กิจกรรมนี้จบไปแล้ว อนุมัติไม่ได้'));
         await this.ledger.post(tx, {
-          type: 'POST_FEE', idempotencyKey: `event:${id}:fee`, memo: bi(`Posting fee for event "${e.title}"`, `ค่าโพสต์ กิจกรรม "${e.title}"`),
+          type: 'POST_FEE', idempotencyKey: `event:${id}:fee`, memo: bi(`Posting fee for event "${e.title}"`, `ค่าโพสต์กิจกรรม "${e.title}"`),
           entries: [{ walletId: e.escrowWalletId, delta: -e.postFee }, { walletId: SYSTEM_WALLETS.BURN, delta: e.postFee }],
         });
       } else {
@@ -158,7 +170,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   async cancelByOrganizer(userId: string, id: string) {
     await this.prisma.$transaction(async (tx) => {
       const e = await this.lock(tx, id);
-      if (e.organizerId !== userId) throw new ForbiddenException(bi('Only the organizer can cancel this event', 'เฉพาะผู้จัดที่ยกเลิก กิจกรรมได้'));
+      if (e.organizerId !== userId) throw new ForbiddenException(bi('Only the organizer can cancel this event', 'เฉพาะผู้จัดที่ยกเลิกกิจกรรมได้'));
       if (e.status !== 'PENDING_REVIEW' && e.status !== 'PUBLISHED') throw new BadRequestException(bi('This event can no longer be cancelled', 'กิจกรรมนี้ยกเลิกไม่ได้แล้ว'));
       // ยกเลิกก่อนแอดมินตรวจ = ค่าโพสต์ยังอยู่ใน Escrow → คืนทั้งหมด / หลังอนุมัติ ค่าโพสต์ไม่คืน
       await this.refundEscrow(tx, e, bi('cancelled by organizer', 'ผู้จัดยกเลิก'));
@@ -176,6 +188,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
    * - Event ที่ถึงเวลาเริ่มแต่แอดมินยังไม่ตรวจ → REJECTED + คืนทั้งหมด
    */
   async sweep(now = new Date()) {
+    await this.remind(now);
     const closeBefore = new Date(now.getTime() - EVENT_RULES.CHECKIN_CLOSES_AFTER_MIN * MIN);
     const due = await this.prisma.event.findMany({
       where: { OR: [{ status: 'PUBLISHED', endsAt: { lte: closeBefore } }, { status: 'PENDING_REVIEW', startsAt: { lte: now } }] },
@@ -198,25 +211,60 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return due.length;
   }
 
+  /** แจ้งเตือน "กิจกรรมใกล้เริ่ม" ให้ผู้ลงทะเบียน 1 ครั้ง ภายใน 24 ชม. ก่อนเริ่ม */
+  async remind(now = new Date()) {
+    const soon = await this.prisma.event.findMany({
+      where: { status: 'PUBLISHED', remindedAt: null, startsAt: { gt: now, lte: new Date(now.getTime() + EVENT_RULES.REMIND_BEFORE_HOURS * 3_600_000) } },
+      select: { id: true }, take: 100,
+    });
+    for (const { id } of soon) {
+      await this.prisma.$transaction(async (tx) => {
+        const e = await this.lock(tx, id);
+        if (e.remindedAt || e.status !== 'PUBLISHED') return;
+        await tx.event.update({ where: { id }, data: { remindedAt: now } });
+        const regs = await tx.eventRegistration.findMany({ where: { eventId: id, status: 'REGISTERED' }, select: { userId: true } });
+        await this.notifications.notify(tx, regs.map((r) => r.userId), {
+          type: 'EVENT_REMINDER', title: bi('Your event is coming up', 'กิจกรรมใกล้เริ่มแล้ว'),
+          body: bi(`"${e.title}" · ${fmtDMYTime(e.startsAt)} · ${e.location}`, `"${e.title}" · ${fmtDMYTime(e.startsAt)} · ${e.location}`), link: `/events/${id}`,
+        });
+      });
+    }
+    return soon.length;
+  }
+
   // ───────────── ลงทะเบียน ─────────────
 
-  private registerBlockedReason(e: { status: string; endsAt: Date; organizerId: string }, userId: string) {
-    if (e.organizerId === userId) return bi('You are the organizer of this event', 'คุณเป็นผู้จัด กิจกรรมนี้');
+  private registerBlockedReason(
+    e: { status: string; startsAt: Date; endsAt: Date; organizerId: string; registrationClosesAt: Date | null; eligibleFaculties: string[]; eligibleYears: number[] },
+    userId: string, user: Viewer,
+  ) {
+    if (e.organizerId === userId) return bi('You are the organizer of this event', 'คุณเป็นผู้จัดกิจกรรมนี้');
     if (e.status === 'PENDING_REVIEW') return bi('This event is waiting for admin review', 'กิจกรรมนี้ยังรอแอดมินตรวจ');
     if (e.status === 'CANCELLED') return bi('This event was cancelled', 'กิจกรรมนี้ถูกยกเลิกแล้ว');
     if (e.status !== 'PUBLISHED' || e.endsAt <= new Date()) return bi('This event has ended', 'กิจกรรมนี้จบไปแล้ว');
+    if (registrationClosed(e)) return bi('Registration has closed', 'ปิดรับสมัครแล้ว');
+    if (e.eligibleFaculties.length && !(user.faculty && e.eligibleFaculties.includes(user.faculty))) {
+      return bi(`Open only to the Faculty of ${e.eligibleFaculties.map((f) => FACULTY_EN[f as keyof typeof FACULTY_EN] ?? f).join(', ')}`, `เปิดให้เฉพาะคณะ${e.eligibleFaculties.join(', ')}`);
+    }
+    if (e.eligibleYears.length && !(user.studyYear && e.eligibleYears.includes(user.studyYear))) {
+      return bi(`Open only to year ${e.eligibleYears.join(', ')} students`, `เปิดให้เฉพาะชั้นปีที่ ${e.eligibleYears.join(', ')}`);
+    }
     return null;
+  }
+
+  private viewer(db: Tx | PrismaService, userId: string): Promise<Viewer> {
+    return db.user.findUniqueOrThrow({ where: { id: userId }, select: { faculty: true, studyYear: true } });
   }
 
   async register(userId: string, id: string) {
     await this.prisma.$transaction(async (tx) => {
       const e = await this.lock(tx, id);
       // Event ที่ยังไม่ผ่านการตรวจ คนอื่นมองไม่เห็น
-      if ((e.status === 'PENDING_REVIEW' || e.status === 'REJECTED') && e.organizerId !== userId) throw new NotFoundException(bi('Event not found', 'ไม่พบ กิจกรรม'));
-      const blocked = this.registerBlockedReason(e, userId);
-      if (blocked) throw new BadRequestException(blocked);
+      if ((e.status === 'PENDING_REVIEW' || e.status === 'REJECTED') && e.organizerId !== userId) throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
       const existing = await tx.eventRegistration.findUnique({ where: { eventId_userId: { eventId: id, userId } } });
-      if (existing && existing.status !== 'CANCELLED') throw new ConflictException(bi('You are already registered for this event', 'คุณลงทะเบียน กิจกรรมนี้แล้ว'));
+      if (existing && existing.status !== 'CANCELLED') throw new ConflictException(bi('You are already registered for this event', 'คุณลงทะเบียนกิจกรรมนี้แล้ว'));
+      const blocked = this.registerBlockedReason(e, userId, await this.viewer(tx, userId));
+      if (blocked) throw new BadRequestException(blocked);
       const full = e.capacity !== null && e.registeredCount >= e.capacity;
       const status = full ? 'WAITLISTED' : 'REGISTERED';
       if (existing) {
@@ -228,6 +276,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (!full) await tx.event.update({ where: { id }, data: { registeredCount: { increment: 1 } } });
       // ถ้าเคยซ่อนไว้ ให้กลับมาแสดง
       await tx.eventHide.deleteMany({ where: { eventId: id, userId } });
+      const when = fmtDMYTime(e.startsAt);
+      await this.notifications.notify(tx, [userId], full
+        ? { type: 'EVENT_REGISTERED', title: bi('You joined the waitlist', 'เข้าคิวรอแล้ว'), body: bi(`"${e.title}" is full. We will tell you if a spot opens.`, `"${e.title}" เต็มแล้ว ถ้ามีที่ว่างจะแจ้งให้ทราบ`), link: `/events/${id}` }
+        : { type: 'EVENT_REGISTERED', title: bi('You are registered', 'ลงทะเบียนสำเร็จ'), body: bi(`"${e.title}" · ${when}${e.registrationUrl ? ' · fill in the organizer’s form too' : ''}`, `"${e.title}" · ${when}${e.registrationUrl ? ' · อย่าลืมกรอกฟอร์มของผู้จัด' : ''}`), link: `/events/${id}` });
     });
     return this.detail(id, { id: userId, role: 'MEMBER' });
   }
@@ -236,7 +288,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.$transaction(async (tx) => {
       const e = await this.lock(tx, id);
       const reg = await tx.eventRegistration.findUnique({ where: { eventId_userId: { eventId: id, userId } } });
-      if (!reg || reg.status === 'CANCELLED') throw new BadRequestException(bi('You are not registered for this event', 'คุณยังไม่ได้ลงทะเบียน กิจกรรมนี้'));
+      if (!reg || reg.status === 'CANCELLED') throw new BadRequestException(bi('You are not registered for this event', 'คุณยังไม่ได้ลงทะเบียนกิจกรรมนี้'));
       if (reg.checkedInAt) throw new BadRequestException(bi('You have checked in, so you cannot cancel your registration', 'เช็กอินแล้ว ยกเลิกการลงทะเบียนไม่ได้'));
       await tx.eventRegistration.update({ where: { id: reg.id }, data: { status: 'CANCELLED' } });
       if (reg.status !== 'REGISTERED') return;
@@ -254,11 +306,88 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     return this.detail(id, { id: userId, role: 'MEMBER' });
   }
 
+  /** "สนใจ" — บันทึกไว้ดูทีหลัง (ใช้ช่วยแนะนำในฟีดด้วย) */
+  async save(userId: string, id: string, on: boolean) {
+    const e = await this.prisma.event.findUnique({ where: { id }, select: { status: true, organizerId: true } });
+    if (!e || ((e.status === 'PENDING_REVIEW' || e.status === 'REJECTED') && e.organizerId !== userId)) throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
+    if (on) {
+      await this.prisma.eventSave.upsert({ where: { eventId_userId: { eventId: id, userId } }, create: { eventId: id, userId }, update: {} });
+      await this.prisma.eventHide.deleteMany({ where: { eventId: id, userId } });
+    } else await this.prisma.eventSave.deleteMany({ where: { eventId: id, userId } });
+    return { saved: on };
+  }
+
+  /**
+   * แก้ไขกิจกรรม (ผู้จัด ก่อนกิจกรรมเริ่ม)
+   * - จำนวนที่รับต้องไม่น้อยกว่าคนที่ลงทะเบียนแล้ว (และไม่น้อยกว่าจำนวนคนที่ได้รางวัล); เพิ่มแล้วเลื่อนคิวรอขึ้นมา
+   * - เปลี่ยนวันเวลา/สถานที่หลังเผยแพร่ → แจ้งเตือนผู้ลงทะเบียนและคิวรอ และส่งแจ้งเตือนใกล้เริ่มใหม่ตามเวลาใหม่
+   */
+  async update(userId: string, id: string, input: UpdateEventInput): Promise<EventDetail> {
+    await this.prisma.$transaction(async (tx) => {
+      const e = await this.lock(tx, id);
+      if (e.organizerId !== userId) throw new ForbiddenException(bi('Only the organizer can edit this event', 'แก้ไขได้เฉพาะผู้จัด'));
+      if (e.status !== 'PENDING_REVIEW' && e.status !== 'PUBLISHED') throw new BadRequestException(bi('This event can no longer be edited', 'กิจกรรมนี้แก้ไขไม่ได้แล้ว'));
+      const now = Date.now();
+      if (e.startsAt.getTime() <= now) throw new BadRequestException(bi('The event has started, so it can no longer be edited', 'กิจกรรมเริ่มแล้ว แก้ไขไม่ได้'));
+      const startsAt = input.startsAt ?? e.startsAt;
+      const endsAt = input.endsAt ?? e.endsAt;
+      const timeChanged = startsAt.getTime() !== e.startsAt.getTime() || endsAt.getTime() !== e.endsAt.getTime();
+      if (input.startsAt && timeChanged) {
+        if (startsAt.getTime() < now + 60 * MIN) throw new BadRequestException(bi('The start time must be at least 1 hour from now', 'เวลาเริ่มต้องอยู่ในอนาคตอย่างน้อย 1 ชั่วโมง'));
+        if (startsAt.getTime() > now + EVENT_RULES.MAX_DAYS_AHEAD * 86_400_000) throw new BadRequestException(bi(`Events can be up to ${EVENT_RULES.MAX_DAYS_AHEAD} days ahead`, `ล่วงหน้าได้ไม่เกิน ${EVENT_RULES.MAX_DAYS_AHEAD} วัน`));
+      }
+      if (endsAt <= startsAt) throw new BadRequestException(bi('The end time must be after the start time', 'เวลาจบต้องหลังเวลาเริ่ม'));
+      if (endsAt.getTime() - startsAt.getTime() > EVENT_RULES.MAX_DURATION_HOURS * 3_600_000) throw new BadRequestException(bi(`Events can last up to ${EVENT_RULES.MAX_DURATION_HOURS} hours`, `งานยาวได้ไม่เกิน ${EVENT_RULES.MAX_DURATION_HOURS} ชั่วโมง`));
+      const closes = input.registrationClosesAt === undefined ? e.registrationClosesAt : input.registrationClosesAt;
+      if (closes && input.registrationClosesAt !== undefined && closes.getTime() <= now) throw new BadRequestException(bi('The registration deadline must be in the future', 'วันปิดรับสมัครต้องอยู่ในอนาคต'));
+      if (closes && closes > startsAt) throw new BadRequestException(bi('Registration must close before the event starts', 'ต้องปิดรับสมัครก่อนกิจกรรมเริ่ม'));
+      const capacity = input.capacity === undefined ? e.capacity : input.capacity;
+      if (capacity !== null) {
+        if (capacity < e.registeredCount) throw new BadRequestException(bi(`${e.registeredCount} people are already registered, so the capacity cannot be lower`, `มีผู้ลงทะเบียนแล้ว ${e.registeredCount} คน จำนวนที่รับต้องไม่น้อยกว่านี้`));
+        if (capacity < e.rewardSlots) throw new BadRequestException(bi(`Capacity cannot be lower than the ${e.rewardSlots} reward slots`, `จำนวนที่รับต้องไม่น้อยกว่าจำนวนคนที่ได้รางวัล (${e.rewardSlots} คน)`));
+      }
+      const placeChanged = input.location !== undefined && input.location !== e.location;
+      await tx.event.update({
+        where: { id },
+        data: {
+          title: input.title, description: input.description, hostName: input.hostName, category: input.category,
+          tags: input.tags ? [...new Set(input.tags)] : undefined,
+          coverUrl: input.coverUrl === undefined ? undefined : input.coverUrl || null,
+          location: input.location, startsAt: input.startsAt, endsAt: input.endsAt, capacity: input.capacity,
+          registrationUrl: input.registrationUrl === undefined ? undefined : input.registrationUrl || null,
+          registrationClosesAt: input.registrationClosesAt,
+          eligibleFaculties: input.eligibleFaculties ? [...new Set(input.eligibleFaculties)] : undefined,
+          eligibleYears: input.eligibleYears ? [...new Set(input.eligibleYears)].sort() : undefined,
+          // เวลาเปลี่ยน → ส่งแจ้งเตือนใกล้เริ่มใหม่
+          remindedAt: timeChanged ? null : undefined,
+        },
+      });
+      // ที่นั่งเพิ่ม → เลื่อนคิวรอขึ้นมาตามลำดับ
+      const free = capacity === null ? Infinity : capacity - e.registeredCount;
+      if (e.status === 'PUBLISHED' && free > 0) {
+        const next = await tx.eventRegistration.findMany({ where: { eventId: id, status: 'WAITLISTED' }, orderBy: { createdAt: 'asc' }, take: Number.isFinite(free) ? free : undefined });
+        if (next.length) {
+          await tx.eventRegistration.updateMany({ where: { id: { in: next.map((r) => r.id) } }, data: { status: 'REGISTERED' } });
+          await tx.event.update({ where: { id }, data: { registeredCount: { increment: next.length } } });
+          await this.notifications.notify(tx, next.map((r) => r.userId),
+            { type: 'WAITLIST_PROMOTED', title: bi('You got a spot!', 'ได้ที่นั่งแล้ว!'), body: bi(`You moved from the waitlist to registered for "${input.title ?? e.title}"`, `คุณเลื่อนจากคิวรอเป็นผู้ลงทะเบียน "${input.title ?? e.title}"`), link: `/events/${id}` });
+        }
+      }
+      if (e.status === 'PUBLISHED' && (timeChanged || placeChanged)) {
+        const regs = await tx.eventRegistration.findMany({ where: { eventId: id, status: { not: 'CANCELLED' } }, select: { userId: true } });
+        const what = [timeChanged ? fmtDMYTime(startsAt) : null, placeChanged ? input.location : null].filter(Boolean).join(' · ');
+        await this.notifications.notify(tx, regs.map((r) => r.userId),
+          { type: 'EVENT_UPDATED', title: bi('An event you joined was updated', 'กิจกรรมที่คุณลงทะเบียนมีการเปลี่ยนแปลง'), body: bi(`"${input.title ?? e.title}" · now ${what}`, `"${input.title ?? e.title}" · เปลี่ยนเป็น ${what}`), link: `/events/${id}` });
+      }
+    });
+    return this.detail(id, { id: userId, role: 'MEMBER' });
+  }
+
   async hide(userId: string, id: string) {
     const e = await this.prisma.event.findUnique({ where: { id }, select: { organizerId: true } });
-    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบ กิจกรรม'));
+    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
     const reg = await this.prisma.eventRegistration.findUnique({ where: { eventId_userId: { eventId: id, userId } } });
-    if (reg && reg.status !== 'CANCELLED') throw new BadRequestException(bi('Cancel your registration before hiding this event', 'ยกเลิกการลงทะเบียนก่อน จึงจะซ่อน กิจกรรมนี้ได้'));
+    if (reg && reg.status !== 'CANCELLED') throw new BadRequestException(bi('Cancel your registration before hiding this event', 'ยกเลิกการลงทะเบียนก่อน จึงจะซ่อนกิจกรรมนี้ได้'));
     await this.prisma.eventHide.upsert({ where: { eventId_userId: { eventId: id, userId } }, create: { eventId: id, userId }, update: {} });
     return { ok: true };
   }
@@ -282,7 +411,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   /** รหัสปัจจุบันสำหรับผู้จัดเปิดเป็น QR ที่หน้างาน */
   async checkInCode(userId: string, id: string): Promise<CheckInCodeResponse> {
     const e = await this.prisma.event.findUnique({ where: { id } });
-    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบ กิจกรรม'));
+    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
     if (e.organizerId !== userId) throw new ForbiddenException(bi('Only the organizer can open the check-in code', 'เฉพาะผู้จัดที่เปิดรหัสเช็กอินได้'));
     if (e.status !== 'PUBLISHED') throw new BadRequestException(bi('This event is not open', 'กิจกรรมนี้ไม่ได้เปิดอยู่'));
     const w = checkInWindow(e);
@@ -318,7 +447,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (now > w.closesAt) throw new BadRequestException(bi('Check-in has closed', 'หมดช่วงเช็กอินแล้ว'));
       if (!this.codeMatches(e.checkInSecret, e.id, code)) throw new BadRequestException(bi('The check-in code is invalid or expired. Please scan the QR again.', 'รหัสเช็กอินไม่ถูกต้องหรือหมดอายุ ให้สแกน QR ใหม่อีกครั้ง'));
       const reg = await tx.eventRegistration.findUnique({ where: { eventId_userId: { eventId: id, userId } } });
-      if (!reg || reg.status === 'CANCELLED') throw new BadRequestException(bi('You are not registered for this event', 'คุณยังไม่ได้ลงทะเบียน กิจกรรมนี้'));
+      if (!reg || reg.status === 'CANCELLED') throw new BadRequestException(bi('You are not registered for this event', 'คุณยังไม่ได้ลงทะเบียนกิจกรรมนี้'));
       if (reg.status === 'WAITLISTED') throw new BadRequestException(bi('You are still on the waitlist and cannot check in yet', 'คุณยังอยู่ในคิวรอ ยังเช็กอินไม่ได้'));
       if (reg.checkedInAt) throw new ConflictException(bi('You have already checked in', 'คุณเช็กอินไปแล้ว'));
 
@@ -331,7 +460,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         else if (e.rewardedCount >= e.rewardSlots || e.escrowWallet.balance < e.rewardPerCheckIn) note = bi('Checked in, but this event has run out of reward Coin', 'เช็กอินแล้ว แต่เหรียญรางวัลของงานนี้หมดแล้ว');
         else {
           await this.ledger.post(tx, {
-            type: 'EVENT_REWARD', idempotencyKey: `event:${id}:checkin:${userId}`, memo: bi(`Check-in reward for event "${e.title}"`, `รางวัลเช็กอิน กิจกรรม "${e.title}"`),
+            type: 'EVENT_REWARD', idempotencyKey: `event:${id}:checkin:${userId}`, memo: bi(`Check-in reward for event "${e.title}"`, `รางวัลเช็กอินกิจกรรม "${e.title}"`),
             entries: [{ walletId: e.escrowWalletId, delta: -e.rewardPerCheckIn }, { walletId: wallet.id, delta: e.rewardPerCheckIn }],
           });
           reward = e.rewardPerCheckIn;
@@ -360,7 +489,13 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       isOrganizer: e.organizerId === viewerId,
       myStatus: myStatus === 'CANCELLED' ? null : myStatus,
       myCheckedIn: !!mine?.checkedInAt,
+      myCancelled: myStatus === 'CANCELLED',
+      saved: e.saves.length > 0,
       createdAt: e.createdAt.toISOString(),
+      registrationClosesAt: e.registrationClosesAt?.toISOString() ?? null,
+      registrationClosed: registrationClosed(e),
+      eligibleFaculties: e.eligibleFaculties,
+      eligibleYears: e.eligibleYears,
     };
   }
 
@@ -371,8 +506,11 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     let where: Prisma.EventWhereInput;
     let orderBy: Prisma.EventOrderByWithRelationInput = { startsAt: 'asc' };
     if (filter === 'mine') {
-      where = { AND: [search, { OR: [{ organizerId: viewerId }, { registrations: { some: { userId: viewerId, status: { not: 'CANCELLED' } } } }] }] };
+      // ทั้งที่จัดเอง และที่เคยลงทะเบียน (รวมที่ยกเลิก เพื่อแสดงในแท็บ "ยกเลิก")
+      where = { AND: [search, { OR: [{ organizerId: viewerId }, { registrations: { some: { userId: viewerId } } }] }] };
       orderBy = { startsAt: 'desc' };
+    } else if (filter === 'saved') {
+      where = { AND: [search, { saves: { some: { userId: viewerId } } }, { status: { in: ['PUBLISHED', 'ENDED', 'CANCELLED'] } }] };
     } else {
       where = {
         AND: [search, {
@@ -383,8 +521,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         }],
       };
     }
-    const rows = await this.prisma.event.findMany({ where, orderBy, take: 50, include: eventInclude(viewerId) });
-    return rows.map((e) => this.summary(e, viewerId));
+    const rows = await this.prisma.event.findMany({ where, orderBy, take: filter === 'mine' ? 100 : 50, include: eventInclude(viewerId) });
+    // หน้ารวม: ซ่อนกิจกรรมที่จำกัดคณะ/ชั้นปีแล้วผู้ดูไม่อยู่ในกลุ่ม (ยกเว้นที่ลงทะเบียนไว้แล้ว)
+    const me = filter === 'mine' || filter === 'saved' ? null : await this.viewer(this.prisma, viewerId);
+    return rows.filter((e) => !me || e.registrations.some((r) => r.status !== 'CANCELLED') || eligible(e, me)).map((e) => this.summary(e, viewerId));
   }
 
   async detail(id: string, viewer: AuthUser): Promise<EventDetail> {
@@ -392,9 +532,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       where: { id },
       include: { ...eventInclude(viewer.id), organizer: { select: { cmuVerifiedAt: true } } },
     });
-    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบ กิจกรรม'));
+    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
     const isOrganizer = e.organizerId === viewer.id;
-    if ((e.status === 'PENDING_REVIEW' || e.status === 'REJECTED') && !isOrganizer && viewer.role !== 'ADMIN') throw new NotFoundException(bi('Event not found', 'ไม่พบ กิจกรรม'));
+    if ((e.status === 'PENDING_REVIEW' || e.status === 'REJECTED') && !isOrganizer && viewer.role !== 'ADMIN') throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
 
     const [recent, waitlistCount, hidden] = await Promise.all([
       this.prisma.eventRegistration.findMany({
@@ -424,7 +564,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       checkInOpen: e.status === 'PUBLISHED' && now >= w.opensAt && now <= w.closesAt,
       checkInOpensAt: w.opensAt.toISOString(),
       checkInClosesAt: w.closesAt.toISOString(),
-      registerBlockedReason: this.registerBlockedReason(e, viewer.id),
+      registerBlockedReason: this.registerBlockedReason(e, viewer.id, await this.viewer(this.prisma, viewer.id)),
       postFee: e.postFee,
       escrowBalance: isOrganizer || viewer.role === 'ADMIN' ? e.escrowWallet.balance : null,
       rewardSlots: e.rewardSlots,
@@ -436,7 +576,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   /** รายชื่อผู้ลงทะเบียน — เฉพาะผู้จัด/แอดมิน */
   async attendees(id: string, viewer: AuthUser): Promise<EventAttendee[]> {
     const e = await this.prisma.event.findUnique({ where: { id }, select: { organizerId: true } });
-    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบ กิจกรรม'));
+    if (!e) throw new NotFoundException(bi('Event not found', 'ไม่พบกิจกรรม'));
     if (e.organizerId !== viewer.id && viewer.role !== 'ADMIN') throw new ForbiddenException(bi('Only the organizer can see the attendee list', 'เฉพาะผู้จัดที่ดูรายชื่อได้'));
     const rows = await this.prisma.eventRegistration.findMany({
       where: { eventId: id, status: { not: 'CANCELLED' } },

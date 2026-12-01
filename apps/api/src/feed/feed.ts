@@ -20,6 +20,8 @@ export class FeedService {
       this.surveys.list(viewerId, 100),
       this.events.list(viewerId, 'all'),
     ]);
+    const saved = await this.prisma.eventSave.findMany({ where: { userId: viewerId }, orderBy: { createdAt: 'desc' }, take: 20, select: { event: { select: { tags: true } } } });
+    const viewer = { ...user, savedTags: [...new Set(saved.flatMap((x) => x.event.tags))] };
     const now = Date.now();
     const items: (FeedItem & { relevant: boolean; at: string })[] = [
       ...surveys.filter((s) => !s.isMine && !s.responded && s.payableResponses > 0
@@ -30,7 +32,7 @@ export class FeedService {
         return { kind: 'survey' as const, id: survey.id, score: sc.score, reasons: sc.reasons, relevant: sc.relevant, at: survey.createdAt, survey };
       }),
       ...events.filter((e) => !e.isOrganizer).map((event) => {
-        const sc = scoreFeedItem({ kind: 'event', event }, user, now);
+        const sc = scoreFeedItem({ kind: 'event', event }, viewer, now);
         return { kind: 'event' as const, id: event.id, score: sc.score, reasons: sc.reasons, relevant: sc.relevant, at: event.createdAt, event };
       }),
     ];

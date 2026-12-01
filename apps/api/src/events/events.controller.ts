@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   CheckInInput, checkInSchema, CreateEventInput, createEventSchema, EVENT_FILTERS, EventFilter,
-  ReviewEventInput, reviewEventSchema,
+  ReviewEventInput, reviewEventSchema, UpdateEventInput, updateEventSchema,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
@@ -25,6 +25,18 @@ export class EventsController {
   create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createEventSchema)) body: CreateEventInput) {
     return this.events.create(u.id, body);
   }
+
+  @Patch(':id')
+  update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(updateEventSchema)) body: UpdateEventInput) {
+    return this.events.update(u.id, id, body);
+  }
+
+  @Post(':id/save')
+  @HttpCode(200)
+  save(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.events.save(u.id, id, true); }
+
+  @Delete(':id/save')
+  unsave(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.events.save(u.id, id, false); }
 
   @Post(':id/cancel')
   @HttpCode(200)

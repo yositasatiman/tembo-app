@@ -46,6 +46,7 @@ export function eventState(e: EventSummary) {
   if (e.status === 'REJECTED') return 'rejected' as const;
   if (e.myStatus === 'REGISTERED') return 'registered' as const;
   if (e.myStatus === 'WAITLISTED') return 'waitlisted' as const;
+  if (e.registrationClosed) return 'closed' as const;
   if (e.isFull) return 'full' as const;
   return 'open' as const;
 }

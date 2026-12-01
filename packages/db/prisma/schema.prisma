@@ -110,6 +110,9 @@ enum NotificationType {
   SURVEY_REWARDED
   SURVEY_PRIZE_WON
   SURVEY_CONNECTED
+  EVENT_REGISTERED
+  EVENT_REMINDER
+  EVENT_UPDATED
 }
 
 enum QuestionType {
@@ -158,6 +161,7 @@ model User {
   notifications Notification[]
   redemptions   RewardRedemption[]
   surveyDrafts  SurveyDraft[]
+  eventSaves    EventSave[]
   savedSurveys  SurveySave[]
 }
 
@@ -364,46 +368,54 @@ model SurveyQuestion {
 
 /// Event ในมหาวิทยาลัย (ขั้นที่ 4) — ต้องให้แอดมินอนุมัติก่อนขึ้นฟีด
 model Event {
-  id               String        @id @default(cuid())
-  organizerId      String
-  organizer        User          @relation(fields: [organizerId], references: [id], onDelete: Restrict)
-  title            String
-  description      String
+  id                   String        @id @default(cuid())
+  organizerId          String
+  organizer            User          @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  title                String
+  description          String
   /// ชื่อผู้จัดที่แสดง (ชมรม/คณะ/หน่วยงาน)
-  hostName         String
-  category         EventCategory
+  hostName             String
+  category             EventCategory
   /// แท็กจากรายการความสนใจ (INTERESTS) — ใช้จับคู่ฟีด
-  tags             String[]      @default([])
-  coverUrl         String?
-  location         String
-  startsAt         DateTime
-  endsAt           DateTime
+  tags                 String[]      @default([])
+  coverUrl             String?
+  location             String
+  startsAt             DateTime
+  endsAt               DateTime
   /// null = ไม่จำกัดจำนวน
-  capacity         Int?
+  capacity             Int?
   /// ลิงก์ฟอร์มของผู้จัด (เช่น Google Form) — ถ้ามี ผู้ใช้ต้องกรอกฟอร์มนี้ต่อหลังลงทะเบียนใน TEMBO
-  registrationUrl  String?
+  registrationUrl      String?
+  /// ปิดรับสมัครเมื่อ (null = รับจนกิจกรรมเริ่ม)
+  registrationClosesAt DateTime?
+  /// ว่าง = ทุกคณะ / ทุกชั้นปี
+  eligibleFaculties    String[]      @default([])
+  eligibleYears        Int[]         @default([])
+  /// ส่งแจ้งเตือน "กิจกรรมใกล้เริ่ม" แล้วเมื่อ
+  remindedAt           DateTime?
   /// Coin ต่อคนที่เช็กอิน (0 = ไม่มีรางวัล) — จ่ายจาก Escrow ที่ผู้จัดลงไว้
-  rewardPerCheckIn Int           @default(0)
+  rewardPerCheckIn     Int           @default(0)
   /// จำนวนคนที่ได้รางวัลสูงสุด
-  rewardSlots      Int           @default(0)
-  postFee          Int
-  status           EventStatus
-  reviewNote       String?
-  reviewedAt       DateTime?
-  escrowWalletId   String        @unique
-  escrowWallet     Wallet        @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
+  rewardSlots          Int           @default(0)
+  postFee              Int
+  status               EventStatus
+  reviewNote           String?
+  reviewedAt           DateTime?
+  escrowWalletId       String        @unique
+  escrowWallet         Wallet        @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
   /// ใช้สร้างรหัสเช็กอินที่เปลี่ยนทุกนาที (HMAC) — ไม่ส่งออกนอกเซิร์ฟเวอร์
-  checkInSecret    String
-  registeredCount  Int           @default(0)
-  checkedInCount   Int           @default(0)
-  rewardedCount    Int           @default(0)
-  cancelledAt      DateTime?
-  endedAt          DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  checkInSecret        String
+  registeredCount      Int           @default(0)
+  checkedInCount       Int           @default(0)
+  rewardedCount        Int           @default(0)
+  cancelledAt          DateTime?
+  endedAt              DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   registrations EventRegistration[]
   hides         EventHide[]
+  saves         EventSave[]
 
   @@index([status, startsAt])
   @@index([organizerId])
@@ -436,6 +448,18 @@ model EventHide {
 
   @@id([eventId, userId])
   @@index([userId])
+}
+
+/// "สนใจ" กิจกรรม — บันทึกไว้ดูทีหลัง และใช้ช่วยแนะนำในฟีด
+model EventSave {
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([eventId, userId])
+  @@index([userId, createdAt])
 }
 
 /// แจ้งเตือนในแอป (ขั้นที่ 5.2)
@@ -523,10 +547,12 @@ model SurveyDraft {
   title     String   @default("")
   /// ขั้นที่ทำเสร็จแล้ว 0–4
   stepsDone Int      @default(0)
+  /// SURVEY | EVENT — ใช้ตารางเดียวกันเก็บร่างทั้งสองแบบ
+  kind      String   @default("SURVEY")
   /// ข้อมูลในฟอร์มทั้งหมด (โครงตามหน้าเว็บ)
   data      Json
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([ownerId, updatedAt])
+  @@index([ownerId, kind, updatedAt])
 }

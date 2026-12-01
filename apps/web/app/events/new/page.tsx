@@ -1,147 +1,150 @@
 'use client';
-import { FormEvent, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { Coins } from 'lucide-react';
-import {
-  EVENT_CATEGORIES, EVENT_CATEGORY_LABEL, EVENT_RULES, INTERESTS, interestLabel, quoteEvent,
-  type EventCategory, type EventDetail,
-} from '@tembo/shared';
-import { post } from '@/lib/api';
+import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { CalendarDays, CheckCircle2, Eye, FilePen, Send, ShieldCheck } from 'lucide-react';
+import { EVENT_RULES, quoteEvent, type DraftDetail, type DraftSummary, type EventDetail } from '@tembo/shared';
+import { api, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
-import { Button, Card, Chip, cx, ErrorText, Field, inputCls } from '@/components/ui';
-import { EventCover } from '@/components/event/cover';
-import { useT } from '@/lib/i18n';
-
-const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-const at = (days: number, hour: number) => { const d = new Date(Date.now() + days * 86_400_000); d.setHours(hour, 0, 0, 0); return d; };
+import { ErrorSummary } from '@/components/form';
+import { Button, ErrorText, fmtDate, Modal, Spinner } from '@/components/ui';
+import { EventCard } from '@/components/event/card';
+import { blankEventForm, createBody, EventFields, eventIssues, issueSummary, previewSummary, type EventField, type EventForm } from '@/components/event/form';
+import { CoinWord, useT } from '@/lib/i18n';
 
 export default function NewEventPage() {
-  return <AppShell><NewEvent /></AppShell>;
+  return <AppShell><Suspense fallback={<Spinner />}><NewEvent /></Suspense></AppShell>;
 }
 
+/** Figma: FEED / Create Post (แท็บ Event) — กรอก → ตรวจทาน → ส่งให้แอดมินตรวจ, บันทึกร่างได้ */
 function NewEvent() {
   const router = useRouter();
+  const params = useSearchParams();
   const { me } = useMe();
-  const { t, p } = useT();
-  const [title, setTitle] = useState('');
-  const [hostName, setHostName] = useState('');
-  const [category, setCategory] = useState<EventCategory>('CLUB');
-  const [description, setDescription] = useState('');
-  const [location, setLocation] = useState('');
-  const [startsAt, setStartsAt] = useState(() => toLocalInput(at(7, 17)));
-  const [endsAt, setEndsAt] = useState(() => toLocalInput(at(7, 20)));
-  const [limited, setLimited] = useState(true);
-  const [capacity, setCapacity] = useState(50);
-  const [tags, setTags] = useState<string[]>([]);
-  const [coverUrl, setCoverUrl] = useState('');
-  const [registrationUrl, setRegistrationUrl] = useState('');
-  const [withReward, setWithReward] = useState(false);
-  const [reward, setReward] = useState(5);
-  const [slots, setSlots] = useState(20);
+  const { t } = useT();
+  const [f, setF] = useState<EventForm>(blankEventForm);
+  const [draftId, setDraftId] = useState<string | null>(params.get('draft'));
+  const [loaded, setLoaded] = useState(!params.get('draft'));
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [saved, setSaved] = useState<DraftSummary | null>(null);
+  const [created, setCreated] = useState<EventDetail | null>(null);
 
-  const q = quoteEvent({ rewardPerCheckIn: withReward ? reward : 0, rewardSlots: withReward ? slots : 0 });
-  const short = q.total > me.balance;
+  useEffect(() => {
+    const id = params.get('draft');
+    if (!id || loaded) return;
+    api<DraftDetail>(`/event-drafts/${id}`)
+      .then((r) => setF({ ...blankEventForm(), ...(r.data as Partial<EventForm>) }))
+      .catch(() => setDraftId(null))
+      .finally(() => setLoaded(true));
+  }, [params, loaded]);
 
-  function toggleTag(t: string) {
-    setTags((cur) => cur.includes(t) ? cur.filter((x) => x !== t) : cur.length >= EVENT_RULES.MAX_TAGS ? cur : [...cur, t]);
+  const set = <K extends keyof EventForm>(k: K, v: EventForm[K]) => setF((x) => ({ ...x, [k]: v }));
+  const issues = eventIssues(f, t, { mode: 'create', balance: me.balance });
+  const errOf = (k: EventField) => (tried ? issues.find((i) => i.field === k)?.message : undefined);
+  const q = quoteEvent({ rewardPerCheckIn: f.withReward ? f.reward || 0 : 0, rewardSlots: f.withReward ? f.slots || 0 : 0 });
+
+  function review() {
+    setTried(true);
+    if (issues.length) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    setPreview(true);
   }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError(''); setLoading(true);
+  async function saveDraft() {
+    setBusy(true); setError('');
     try {
-      const ev = await post<EventDetail>('/events', {
-        title, hostName, category, description, location, tags,
-        startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString(),
-        capacity: limited ? capacity : null,
-        coverUrl: coverUrl.trim(), registrationUrl: registrationUrl.trim(),
-        rewardPerCheckIn: withReward ? reward : 0, rewardSlots: withReward ? slots : 0,
-      });
-      router.replace(`/events/${ev.id}`);
-    } catch (err) { setError((err as Error).message); } finally { setLoading(false); }
+      const filled = (['title', 'hostName', 'category', 'description', 'location'] as const).filter((k) => !!String(f[k]).trim()).length;
+      const body = { title: f.title.trim(), stepsDone: Math.min(4, Math.floor((filled / 5) * 4)), data: f };
+      const r = draftId
+        ? await api<DraftSummary>(`/event-drafts/${draftId}`, { method: 'PUT', body: JSON.stringify(body) })
+        : await post<DraftSummary>('/event-drafts', body);
+      setDraftId(r.id); setSaved(r);
+      router.replace(`/events/new?draft=${r.id}`, { scroll: false });
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  async function submit() {
+    setBusy(true); setError('');
+    try {
+      const ev = await post<EventDetail>('/events', createBody(f));
+      if (draftId) await api(`/event-drafts/${draftId}`, { method: 'DELETE' }).catch(() => undefined);
+      setPreview(false); setCreated(ev);
+    } catch (e) { setError((e as Error).message); setPreview(false); } finally { setBusy(false); }
   }
 
-  const coverPreview = /^https:\/\/\S+$/.test(coverUrl.trim()) ? coverUrl.trim() : null;
+  if (!loaded) return <Spinner />;
 
   return (
-    <form onSubmit={submit} className="mx-auto max-w-2xl space-y-3">
-      <div>
-        <h1 className="text-[22px] font-extrabold tracking-tight">{t('Create event', 'สร้างกิจกรรม')}</h1>
-        <p className="text-xs text-muted-foreground">{t(`Your event goes live after an admin reviews it · posting fee ${EVENT_RULES.POST_FEE} Coin (refunded if not approved)`, `กิจกรรมจะขึ้นฟีดหลังแอดมินตรวจ · ค่าโพสต์ ${EVENT_RULES.POST_FEE} เหรียญ (คืนให้ถ้าไม่ผ่านการตรวจ)`)}</p>
+    <div className="mx-auto max-w-2xl space-y-[10px]">
+      <div className="flex items-center justify-between gap-3">
+        <div className="leading-tight">
+          <p className="text-[11px] font-bold tracking-wide text-primary">{t('EVENT', 'กิจกรรม')}</p>
+          <h1 className="text-[26px] font-extrabold tracking-tight">{t('Create Event', 'สร้างกิจกรรม')}</h1>
+        </div>
+        <button type="button" onClick={saveDraft} disabled={busy}
+          className="shrink-0 rounded-full border border-[#ddd4f7] bg-indigo px-3 py-2 text-[13px] font-bold text-white hover:bg-indigo/90 disabled:opacity-60">
+          {t('Save Draft', 'บันทึกร่าง')}
+        </button>
+      </div>
+      <div role="tablist" className="flex gap-1 rounded-full bg-card p-1 shadow-card">
+        <span role="tab" aria-selected className="flex-1 rounded-full bg-primary py-2 text-center text-sm font-bold text-white">{t('Create', 'สร้าง')}</span>
+        <Link role="tab" aria-selected={false} href="/events?filter=mine&tab=organizing" className="flex-1 rounded-full py-2 text-center text-sm font-bold text-muted-foreground hover:text-indigo">{t('My Event', 'กิจกรรมของฉัน')}</Link>
+      </div>
+      <p className="flex items-start gap-2 rounded-[14px] bg-lavender-soft p-3 text-xs text-indigo">
+        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+        {t(`An admin reviews your event before it goes live. Posting fee ${EVENT_RULES.POST_FEE} Coin, refunded if it isn’t approved.`, `แอดมินจะตรวจก่อนขึ้นฟีด · ค่าโพสต์ ${EVENT_RULES.POST_FEE} เหรียญ คืนให้ถ้าไม่ผ่าน`)}
+      </p>
+
+      {tried && <ErrorSummary title={t('Your event needs a little more detail!', 'กิจกรรมยังกรอกไม่ครบ!')} items={issueSummary(issues, t)} />}
+
+      <EventFields f={f} set={set} errOf={errOf} mode="create" />
+
+      <ErrorText>{error}</ErrorText>
+      <div className="flex gap-2.5 pt-1">
+        <button type="button" onClick={() => router.push('/events')} className="flex h-[50px] flex-1 items-center justify-center rounded-[14px] border border-[#ddd4f7] bg-card text-[15px] font-bold text-indigo hover:bg-lavender-soft">
+          {t('Cancel', 'ยกเลิก')}
+        </button>
+        <button type="button" onClick={review} className="flex h-[50px] flex-1 items-center justify-center gap-2 rounded-[14px] border border-primary bg-primary text-[15px] font-bold text-white hover:bg-primary/90">
+          <Eye className="size-[17px]" />{t('Preview', 'ตรวจทาน')}
+        </button>
       </div>
 
-      <Card className="space-y-4">
-        <Field label={t('Event name', 'ชื่อกิจกรรม')}><input className={inputCls} required minLength={3} maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('e.g. Campus Night Market', 'เช่น ตลาดนัดกลางคืนในมหาวิทยาลัย')} /></Field>
-        <Field label={t('Organizer', 'ผู้จัด')} hint={t('Club, faculty or unit running the event', 'ชื่อชมรม คณะ หรือหน่วยงานที่จัด')}>
-          <input className={inputCls} required minLength={2} maxLength={80} value={hostName} onChange={(e) => setHostName(e.target.value)} placeholder={t('e.g. CMU Student Union', 'เช่น สโมสรนักศึกษา มช.')} />
-        </Field>
-        <div>
-          <span className="mb-1.5 block text-sm font-medium">{t('Type', 'ประเภท')}</span>
-          <div className="flex gap-2" role="tablist">{EVENT_CATEGORIES.map((c) => <Chip key={c} onCard active={category === c} onClick={() => setCategory(c)}>{p(EVENT_CATEGORY_LABEL[c])}</Chip>)}</div>
-        </div>
-        <Field label={t('Details', 'รายละเอียด')}>
-          <textarea className={inputCls} rows={4} required minLength={10} maxLength={3000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('What happens, who can join, what to bring', 'ทำอะไรในงาน ใครเข้าร่วมได้ ต้องเตรียมอะไรมา')} />
-        </Field>
-        <div>
-          <span className="mb-1.5 block text-sm font-medium">{t('Tags', 'แท็ก')} <span className="font-normal text-muted-foreground">{t(`(up to ${EVENT_RULES.MAX_TAGS}, used to match people's interests)`, `(ไม่เกิน ${EVENT_RULES.MAX_TAGS} — ใช้จับคู่กับความสนใจของผู้ใช้)`)}</span></span>
-          <div className="flex flex-wrap gap-1.5">
-            {INTERESTS.map((x) => (
-              <button key={x} type="button" onClick={() => toggleTag(x)} aria-pressed={tags.includes(x)}
-                className={cx('rounded-full px-3 py-1.5 text-xs font-bold', tags.includes(x) ? 'bg-primary text-white' : 'bg-lavender-soft text-primary')}>{p(interestLabel(x))}</button>
-            ))}
+      {preview && (
+        <Modal label={t('Preview', 'ตรวจทาน')} onClose={() => setPreview(false)}>
+          <p className="text-lg font-extrabold">{t('This is how your event will look', 'หน้าตากิจกรรมของคุณในฟีด')}</p>
+          <div className="mt-3 text-left"><EventCard e={previewSummary(f)} preview /></div>
+          <div className="mt-3 flex justify-between rounded-xl bg-lavender-soft p-3 text-sm"><span className="text-muted-foreground">{t('Coin used now', 'เหรียญที่ใช้ตอนนี้')}</span><b>{q.total.toLocaleString()} <CoinWord /></b></div>
+          <div className="mt-4 flex gap-2">
+            <Button type="button" variant="outline" className="flex-1" onClick={() => setPreview(false)}>{t('Keep editing', 'แก้ไขต่อ')}</Button>
+            <Button type="button" className="flex-1" disabled={busy} onClick={submit}><Send />{busy ? t('Sending…', 'กำลังส่ง…') : t('Submit for review', 'ส่งให้แอดมินตรวจ')}</Button>
           </div>
-        </div>
-      </Card>
+        </Modal>
+      )}
 
-      <Card className="space-y-4">
-        <Field label={t('Location', 'สถานที่')}><input className={inputCls} required minLength={2} maxLength={200} value={location} onChange={(e) => setLocation(e.target.value)} placeholder={t('e.g. Ang Kaew, Chiang Mai University', 'เช่น ลานอ่างแก้ว มหาวิทยาลัยเชียงใหม่')} /></Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('Starts', 'เริ่ม')}><input type="datetime-local" className={inputCls} required value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
-          <Field label={t('Ends', 'จบ')}><input type="datetime-local" className={inputCls} required value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
-        </div>
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={limited} onChange={(e) => setLimited(e.target.checked)} className="size-4 accent-primary" />{t('Limit the number of attendees', 'จำกัดจำนวนผู้เข้าร่วม')}</label>
-          {limited && (
-            <Field label={t('Spots', 'รับได้ (คน)')} hint={t('When full, people can join a waitlist and move up automatically if someone cancels', 'เต็มแล้วผู้ใช้เข้าคิวรอได้ ถ้ามีคนยกเลิกระบบจะเลื่อนคิวให้อัตโนมัติ')}>
-              <input type="number" className={inputCls} min={1} max={EVENT_RULES.MAX_CAPACITY} required value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} />
-            </Field>
-          )}
-        </div>
-        <Field label={t('Registration form link (optional)', 'ลิงก์ฟอร์มลงทะเบียนของผู้จัด (ไม่บังคับ)')} hint={t('e.g. a Google Form. People register in TEMBO, then fill in this form.', 'เช่น Google Form — ผู้ใช้ลงทะเบียนใน TEMBO แล้วกรอกฟอร์มนี้ต่อ')}>
-          <input type="url" className={inputCls} value={registrationUrl} onChange={(e) => setRegistrationUrl(e.target.value)} placeholder="https://forms.gle/…" />
-        </Field>
-        <Field label={t('Cover image link (optional)', 'ลิงก์รูปปก (ไม่บังคับ)')} hint={t('An image link starting with https://', 'ลิงก์รูปภาพที่ขึ้นต้นด้วย https://')}>
-          <input type="url" className={inputCls} value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} placeholder="https://…/cover.jpg" />
-        </Field>
-        <EventCover e={{ coverUrl: coverPreview, category, title }} className="h-[82px] rounded-xl" />
-      </Card>
-
-      <Card className="space-y-3">
-        <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={withReward} onChange={(e) => setWithReward(e.target.checked)} className="size-4 accent-primary" />{t('Give Coin to people who check in', 'ให้เหรียญกับคนที่เช็กอินที่งาน')}</label>
-        {withReward && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('Coin per person', 'เหรียญต่อคน')}><input type="number" className={inputCls} min={1} max={EVENT_RULES.MAX_REWARD} required value={reward} onChange={(e) => setReward(Number(e.target.value))} /></Field>
-            <Field label={t('Number of people rewarded', 'จำนวนคนที่ได้รางวัล')} hint={limited ? t(`Up to ${capacity}`, `ไม่เกิน ${capacity} คน`) : undefined}>
-              <input type="number" className={inputCls} min={1} max={limited ? capacity : EVENT_RULES.MAX_REWARD_SLOTS} required value={slots} onChange={(e) => setSlots(Number(e.target.value))} />
-            </Field>
+      {saved && (
+        <Modal label={t('Draft saved', 'บันทึกร่างแล้ว')} onClose={() => setSaved(null)}>
+          <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-lavender text-primary"><FilePen className="size-7" /></span>
+          <p className="mt-3 text-xl font-extrabold">{t('Draft Saved!', 'บันทึกร่างแล้ว!')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('Find it later under My Event → Organizing.', 'กลับมาแก้ต่อได้ที่ กิจกรรมของฉัน → ที่ฉันจัด')}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{t('Last edited', 'แก้ไขล่าสุด')} {fmtDate(saved.updatedAt)}</p>
+          <div className="mt-4 flex gap-2">
+            <Link href="/events?filter=mine&tab=organizing" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft px-3 text-center text-sm leading-tight font-bold text-indigo">{t('My Event', 'กิจกรรมของฉัน')}</Link>
+            <Button type="button" className="flex-1" onClick={() => setSaved(null)}>{t('Continue Edit', 'แก้ไขต่อ')}</Button>
           </div>
-        )}
-        <div className="space-y-1 rounded-xl bg-lavender-soft p-3 text-sm">
-          <Row label={t('Posting fee', 'ค่าโพสต์')} value={q.postFee} />
-          {withReward && <Row label={t(`Reward Coin (${reward} × ${slots}), held until paid out`, `เหรียญรางวัล (${reward} × ${slots} คน) — พักไว้จนกว่าจะจ่าย`)} value={q.rewardPool} />}
-          <div className="flex justify-between border-t border-primary/15 pt-1 font-extrabold"><span>{t('Total', 'รวมที่ต้องใช้')}</span><span className="flex items-center gap-1"><Coins className="size-4 text-warning" />{q.total.toLocaleString()}</span></div>
-          <p className="text-xs text-muted-foreground">{t(`Your Coin ${me.balance.toLocaleString()} · unpaid rewards are returned after the event`, `เหรียญของคุณ ${me.balance.toLocaleString()} · รางวัลที่ไม่ได้จ่ายจะคืนให้เมื่อจบงาน`)}</p>
-        </div>
-      </Card>
+        </Modal>
+      )}
 
-      <ErrorText>{short ? t(`Not enough Coin (need ${q.total}, you have ${me.balance})`, `เหรียญไม่พอ (ต้องใช้ ${q.total} มีอยู่ ${me.balance})`) : error}</ErrorText>
-      <Button className="w-full" disabled={loading || short}>{loading ? t('Submitting…', 'กำลังส่ง…') : t('Submit for review', 'ส่งให้แอดมินตรวจ')}</Button>
-    </form>
+      {created && (
+        <Modal label={t('Submitted', 'ส่งแล้ว')}>
+          <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-success-soft text-success"><CheckCircle2 className="size-7" /></span>
+          <p className="mt-3 text-xl font-extrabold">{t('Submitted for review!', 'ส่งให้แอดมินตรวจแล้ว!')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('We’ll notify you when it’s approved and shows in the feed.', 'เราจะแจ้งเตือนเมื่ออนุมัติและกิจกรรมขึ้นฟีด')}</p>
+          <div className="mt-4 flex gap-2">
+            <Link href="/events?filter=mine&tab=organizing" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft px-3 text-center text-sm leading-tight font-bold text-indigo">{t('My Event', 'กิจกรรมของฉัน')}</Link>
+            <Button type="button" className="flex-1" onClick={() => router.replace(`/events/${created.id}`)}><CalendarDays />{t('View event', 'ดูกิจกรรม')}</Button>
+          </div>
+        </Modal>
+      )}
+    </div>
   );
-}
-
-function Row({ label, value }: { label: string; value: number }) {
-  return <div className="flex justify-between text-muted-foreground"><span>{label}</span><span>{value.toLocaleString()}</span></div>;
 }

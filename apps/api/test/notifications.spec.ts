@@ -31,13 +31,14 @@ describe('แจ้งเตือน + บันทึกแบบสอบถ�
     expect((await b.agent.get('/notifications').expect(200)).body.items[0].type).toBe('WAITLIST_PROMOTED');
 
     await org.agent.post(`/events/${ev.id}/cancel`).expect(200);
-    expect((await b.agent.get('/notifications/unread-count').expect(200)).body.unread).toBe(2);
-    expect((await a.agent.get('/notifications').expect(200)).body.items).toHaveLength(0);
+    // b: ลงคิวรอ + ได้ที่ + กิจกรรมยกเลิก = 3; a ยกเลิกเองไปแล้ว → ได้แค่แจ้ง "ลงทะเบียนสำเร็จ"
+    expect((await b.agent.get('/notifications/unread-count').expect(200)).body.unread).toBe(3);
+    expect((await a.agent.get('/notifications').expect(200)).body.items.map((x: { type: string }) => x.type)).toEqual(['EVENT_REGISTERED']);
 
     // อ่านทีละรายการ / อ่านทั้งหมด / ดูเฉพาะที่ยังไม่อ่าน
     const items = (await b.agent.get('/notifications').expect(200)).body.items;
-    expect((await b.agent.post(`/notifications/${items[0].id}/read`).expect(200)).body.unread).toBe(1);
-    expect((await b.agent.get('/notifications?unread=1').expect(200)).body.items).toHaveLength(1);
+    expect((await b.agent.post(`/notifications/${items[0].id}/read`).expect(200)).body.unread).toBe(2);
+    expect((await b.agent.get('/notifications?unread=1').expect(200)).body.items).toHaveLength(2);
     await a.agent.post(`/notifications/${items[1].id}/read`).expect(200); // ของคนอื่น → ไม่มีผล
     expect((await b.agent.post('/notifications/read-all').expect(200)).body.unread).toBe(0);
   });

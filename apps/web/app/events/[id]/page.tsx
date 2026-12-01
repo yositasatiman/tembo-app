@@ -3,14 +3,14 @@ import { use, useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BadgeCheck, Ban, CalendarDays, CalendarPlus, CheckCircle2, Clock, Coins, ExternalLink, Hourglass,
-  MapPin, QrCode, Settings2, Share2, Ticket, XCircle,
+  BadgeCheck, Ban, Bookmark, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, Clock, Coins, ExternalLink, Hourglass,
+  Lock, MapPin, Pencil, QrCode, Settings2, Share2, Ticket, UserCheck, XCircle,
 } from 'lucide-react';
-import { EVENT_CATEGORY_LABEL, interestLabel, type EventDetail } from '@tembo/shared';
+import { EVENT_CATEGORY_LABEL, facultyLabel, fmtDMYTime, interestLabel, type EventDetail } from '@tembo/shared';
 import { useT, CoinWord } from '@/lib/i18n';
 import { api, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
-import { Banner, cx, ErrorText, Spinner, Toast } from '@/components/ui';
+import { Banner, buttonCls, cx, ErrorText, Modal, Spinner, Toast } from '@/components/ui';
 import { EventCover } from '@/components/event/cover';
 import { downloadIcs, eventState, eventTimeLong, hostMark, shareLink, timeOnly } from '@/components/event/util';
 
@@ -28,6 +28,7 @@ function Detail({ id }: { id: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
+  const [confirm, setConfirm] = useState<null | 'unregister' | 'cancel'>(null);
 
   const load = useCallback(() => api<EventDetail>(`/events/${id}`).then(setE).catch((err) => setError((err as Error).message)), [id]);
   useEffect(() => { load(); }, [load]);
@@ -46,15 +47,20 @@ function Detail({ id }: { id: string }) {
   const state = eventState(e);
   const path = `/events/${e.id}`;
   const register = () => act(() => post<EventDetail>(`/events/${e.id}/register`));
-  const unregister = () => {
-    if (!window.confirm(e.myStatus === 'WAITLISTED' ? t('Leave the waitlist?', 'ออกจากคิวรอ?') : t('Cancel your registration? Your spot will go to the next person in the waitlist.', 'ยกเลิกการลงทะเบียน? ที่นั่งของคุณจะให้คนในคิวถัดไป'))) return;
-    act(() => api<EventDetail>(`/events/${e.id}/register`, { method: 'DELETE' }));
-  };
+  const unregister = () => setConfirm('unregister');
   const notInterested = () => act(() => post(`/events/${e.id}/hide`)).then(() => router.push('/events'));
-  const cancelEvent = () => {
-    if (!window.confirm(e.status === 'PENDING_REVIEW' ? t('Cancel this event? All your Coin, including the posting fee, will be refunded.', 'ยกเลิกกิจกรรมนี้? ระบบจะคืนเหรียญทั้งหมดรวมค่าโพสต์') : t('Cancel this event? Registered people will see that it was cancelled, and the remaining reward Coin will be returned to you (the posting fee is not refunded).', 'ยกเลิกกิจกรรมนี้? ผู้ที่ลงทะเบียนจะเห็นว่างานถูกยกเลิก และเหรียญรางวัลที่เหลือจะคืนให้คุณ (ค่าโพสต์ไม่คืน)'))) return;
-    act(() => post<EventDetail>(`/events/${e.id}/cancel`));
-  };
+  const cancelEvent = () => setConfirm('cancel');
+  async function toggleSave() {
+    const next = !e!.saved;
+    setE({ ...e!, saved: next });
+    try {
+      if (next) await post(`/events/${e!.id}/save`); else await api(`/events/${e!.id}/save`, { method: 'DELETE' });
+      setToast(next ? t('Saved to Interested', 'บันทึกไว้ในที่สนใจแล้ว') : t('Removed from Interested', 'เอาออกจากที่สนใจแล้ว'));
+    } catch (err) { setE({ ...e!, saved: !next }); setToast((err as Error).message); }
+  }
+  // ลงทะเบียนไม่ได้เพราะไม่อยู่ในกลุ่มเป้าหมาย (คณะ/ชั้นปี) ทั้งที่ยังเปิดรับ
+  const blocked = !e.isOrganizer && !e.myStatus && (state === 'open' || state === 'full') ? e.registerBlockedReason : null;
+  const editable = e.isOrganizer && (e.status === 'PENDING_REVIEW' || e.status === 'PUBLISHED') && new Date(e.startsAt) > new Date();
 
   const registrationBadge = {
     open: [t('Open', 'เปิดลงทะเบียน'), 'bg-success-soft text-success'],
@@ -65,19 +71,26 @@ function Detail({ id }: { id: string }) {
     rejected: [t('Not approved', 'ไม่ผ่านการตรวจ'), 'bg-destructive-soft text-destructive'],
     cancelled: [t('Cancelled', 'ยกเลิกแล้ว'), 'bg-destructive-soft text-destructive'],
     ended: [t('Ended', 'จบแล้ว'), 'bg-muted text-muted-foreground'],
+    closed: [t('Registration closed', 'ปิดรับสมัครแล้ว'), 'bg-muted text-muted-foreground'],
   }[state];
 
   return (
     <div className="mx-auto max-w-2xl space-y-2.5 pb-8">
-      <StatusBanner e={e} state={state} />
+      {blocked ? <Banner tone="warning" icon={<Lock />} title={t('You can’t register for this event', 'คุณลงทะเบียนกิจกรรมนี้ไม่ได้')}>{blocked}</Banner> : <StatusBanner e={e} state={state} />}
 
       <EventCover e={e} className="h-[150px] rounded-none sm:h-[200px] sm:rounded-2xl">
         <div className="flex items-start justify-between">
           <span className="rounded-full bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-primary">
             {e.capacity === null ? t('Unlimited spots', 'ไม่จำกัดจำนวน') : e.isFull ? p(EVENT_CATEGORY_LABEL[e.category]) : t(`${(e.capacity - e.registeredCount).toLocaleString()} spots left`, `ว่าง ${(e.capacity - e.registeredCount).toLocaleString()} ที่`)}
           </span>
-          <button type="button" aria-label={t('Share', 'แชร์')} onClick={async () => { const m = await shareLink(e.title, path, t); if (m) setToast(m); }}
-            className="flex size-[34px] items-center justify-center rounded-full bg-white text-primary"><Share2 className="size-4" /></button>
+          <div className="flex gap-1.5">
+            {!e.isOrganizer && (
+              <button type="button" aria-label={e.saved ? t('Remove from Interested', 'เลิกสนใจ') : t('Interested', 'สนใจ')} aria-pressed={e.saved} onClick={toggleSave}
+                className="flex size-[34px] items-center justify-center rounded-full bg-white text-primary"><Bookmark className={cx('size-4', e.saved && 'fill-primary')} /></button>
+            )}
+            <button type="button" aria-label={t('Share', 'แชร์')} onClick={async () => { const m = await shareLink(e.title, path, t); if (m) setToast(m); }}
+              className="flex size-[34px] items-center justify-center rounded-full bg-white text-primary"><Share2 className="size-4" /></button>
+          </div>
         </div>
         <span className={cx('self-start rounded-full px-2.5 py-1.5 text-[11px] font-extrabold', registrationBadge[1])}>{registrationBadge[0]}</span>
       </EventCover>
@@ -105,6 +118,15 @@ function Detail({ id }: { id: string }) {
       <section className="space-y-2 rounded-2xl bg-card p-3">
         <InfoRow icon={<CalendarDays />} label={t('Date and time', 'วันและเวลา')} value={eventTimeLong(e.startsAt, e.endsAt, lang)} />
         <InfoRow icon={<MapPin />} label={t('Location', 'สถานที่')} value={e.location} />
+        {e.registrationClosesAt && (
+          <InfoRow icon={<CalendarClock />} label={t('Registration closes', 'ปิดรับสมัคร')} value={fmtDMYTime(e.registrationClosesAt)} />
+        )}
+        {(e.eligibleFaculties.length > 0 || e.eligibleYears.length > 0) && (
+          <InfoRow icon={<UserCheck />} label={t('Who can join', 'ใครเข้าร่วมได้')} value={[
+            e.eligibleFaculties.length ? e.eligibleFaculties.map((f) => p(facultyLabel(f))).join(', ') : null,
+            e.eligibleYears.length ? t(`Year ${e.eligibleYears.join(', ')}`, `ปี ${e.eligibleYears.join(', ')}`) : null,
+          ].filter(Boolean).join(' · ')} />
+        )}
         {e.rewardPerCheckIn > 0 && (
           <InfoRow icon={<Coins />} label={t('Reward for checking in', 'รางวัลเมื่อเช็กอินที่งาน')} value={t(`+${e.rewardPerCheckIn} Coin · ${e.rewardsLeft.toLocaleString()} left`, `+${e.rewardPerCheckIn} เหรียญ · เหลือ ${e.rewardsLeft.toLocaleString()} สิทธิ์`)} coin />
         )}
@@ -129,13 +151,37 @@ function Detail({ id }: { id: string }) {
         </div>
       </section>
 
-      {e.isOrganizer && <OrganizerPanel e={e} />}
+      {e.isOrganizer && <OrganizerPanel e={e} editable={editable} />}
 
       <ErrorText>{error}</ErrorText>
-      <Actions e={e} state={state} busy={busy}
+      <Actions e={e} state={blocked ? 'blocked' : state} busy={busy}
         onRegister={register} onUnregister={unregister} onNotInterested={notInterested} onCancelEvent={cancelEvent}
         onCalendar={() => downloadIcs(e, `${window.location.origin}${path}`)} />
       {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
+      {confirm && (
+        <Modal label={confirm === 'cancel' ? t('Cancel event', 'ยกเลิกกิจกรรม') : t('Cancel registration', 'ยกเลิกการลงทะเบียน')} onClose={() => setConfirm(null)}>
+          <span className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-destructive-soft text-destructive"><XCircle className="size-7" /></span>
+          <h2 className="text-lg font-extrabold">
+            {confirm === 'cancel' ? t('Cancel this event?', 'ยกเลิกกิจกรรมนี้?') : e.myStatus === 'WAITLISTED' ? t('Leave the waitlist?', 'ออกจากคิวรอ?') : t('Cancel your registration?', 'ยกเลิกการลงทะเบียน?')}
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {confirm === 'cancel'
+              ? (e.status === 'PENDING_REVIEW'
+                ? t('All your Coin, including the posting fee, will be refunded.', 'ระบบจะคืนเหรียญทั้งหมดรวมค่าโพสต์')
+                : t('Registered people will see that it was cancelled. The remaining reward Coin comes back to you; the posting fee does not.', 'ผู้ที่ลงทะเบียนจะเห็นว่างานถูกยกเลิก เหรียญรางวัลที่เหลือจะคืนให้คุณ แต่ค่าโพสต์ไม่คืน'))
+              : e.myStatus === 'WAITLISTED'
+                ? t('You will lose your place in the queue.', 'คุณจะเสียลำดับในคิว')
+                : t('Your spot goes to the next person on the waitlist.', 'ที่นั่งของคุณจะส่งต่อให้คนถัดไปในคิวรอ')}
+          </p>
+          <div className="mt-5 flex gap-2">
+            <button type="button" disabled={busy} className={cx(danger, 'h-11 text-sm')}
+              onClick={() => { const c = confirm; setConfirm(null); act(() => c === 'cancel' ? post<EventDetail>(`/events/${e.id}/cancel`) : api<EventDetail>(`/events/${e.id}/register`, { method: 'DELETE' })); }}>
+              {t('Cancel anyway', 'ยืนยันยกเลิก')}
+            </button>
+            <button type="button" className={cx(primary, 'h-11 text-sm')} onClick={() => setConfirm(null)}>{t('Close', 'ปิด')}</button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -191,11 +237,14 @@ function StatusBanner({ e, state }: { e: EventDetail; state: ReturnType<typeof e
   }
 }
 
-function OrganizerPanel({ e }: { e: EventDetail }) {
+function OrganizerPanel({ e, editable }: { e: EventDetail; editable: boolean }) {
   const { t } = useT();
   return (
     <section className="space-y-2 rounded-2xl border border-primary/20 bg-lavender-soft p-3">
-      <p className="text-xs font-extrabold text-primary">{t('For organizers', 'สำหรับผู้จัด')}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-extrabold text-primary">{t('For organizers', 'สำหรับผู้จัด')}</p>
+        {editable && <Link href={`/events/${e.id}/edit`} className={buttonCls('outline', 'sm')}><Pencil />{t('Edit event', 'แก้ไขกิจกรรม')}</Link>}
+      </div>
       <div className="grid grid-cols-3 gap-2 text-center">
         <Stat label={t('Registered', 'ลงทะเบียน')} value={e.registeredCount} />
         <Stat label={t('Waitlist', 'คิวรอ')} value={e.waitlistCount} />
@@ -225,7 +274,7 @@ const primary = `${btn} border border-primary bg-primary text-white hover:bg-pri
 const danger = `${btn} bg-destructive text-white hover:bg-destructive/90`;
 
 function Actions({ e, state, busy, onRegister, onUnregister, onNotInterested, onCancelEvent, onCalendar }: {
-  e: EventDetail; state: ReturnType<typeof eventState>; busy: boolean;
+  e: EventDetail; state: ReturnType<typeof eventState> | 'blocked'; busy: boolean;
   onRegister: () => void; onUnregister: () => void; onNotInterested: () => void; onCancelEvent: () => void; onCalendar: () => void;
 }) {
   const { t } = useT();
