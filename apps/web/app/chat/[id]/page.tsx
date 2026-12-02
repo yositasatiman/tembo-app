@@ -134,7 +134,7 @@ function Conversation({ id }: { id: string }) {
       {/* Contact navigation */}
       <div className="sticky top-[58px] z-30 -mx-5 flex items-center gap-2.5 border-b border-border/50 bg-card/95 px-4 py-2.5 backdrop-blur-xl">
         <Link href="/chat" aria-label={t('Back to messages', 'กลับไปหน้าข้อความ')} className="rounded-full p-1.5 text-indigo hover:bg-lavender-soft"><ArrowLeft className="size-5" /></Link>
-        <Link href={`/chat/u/${c.other.id}`} className="flex min-w-0 flex-1 items-center gap-2.5">
+        <Link href={`/society/u/${c.other.id}`} className="flex min-w-0 flex-1 items-center gap-2.5">
           <ChatAvatar user={c.other} size="sm" />
           <div className="min-w-0">
             <p className="truncate text-sm font-extrabold">{c.other.name}</p>

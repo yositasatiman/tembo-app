@@ -23,6 +23,10 @@ export class UsersService {
       faculty: u.faculty,
       studyYear: u.studyYear,
       interests: u.interests,
+      bio: u.bio,
+      major: u.major,
+      skills: u.skills,
+      discoverable: u.discoverable,
       cmuEmail: u.cmuEmail,
       cmuVerified: !!u.cmuVerifiedAt,
       role: u.role,
@@ -34,7 +38,16 @@ export class UsersService {
   }
 
   async updateProfile(userId: string, input: UpdateProfileInput) {
-    await this.prisma.user.update({ where: { id: userId }, data: input });
+    const { skills, bio, major, ...rest } = input;
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...rest,
+        ...(bio !== undefined && { bio: bio || null }),
+        ...(major !== undefined && { major: major || null }),
+        ...(skills !== undefined && { skills: [...new Set(skills)] }),
+      },
+    });
     return this.me(userId);
   }
 

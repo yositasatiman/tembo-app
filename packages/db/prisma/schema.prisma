@@ -133,6 +133,8 @@ enum NotificationType {
   TUTOR_ENDED
   TUTOR_SETTLED
   TUTOR_REVIEWED
+  FRIEND_REQUEST
+  FRIEND_ACCEPTED
 }
 
 enum QuestionType {
@@ -198,6 +200,14 @@ model User {
   tutorBookings TutorBooking[]       @relation("TutorSide")
   learnBookings TutorBooking[]       @relation("LearnerSide")
   tutorReviews  TutorReview[]        @relation("ReviewAuthor")
+  /// โปรไฟล์ Society
+  bio           String?
+  major         String?
+  skills        String[]             @default([])
+  /// แสดงในหน้า "หาเพื่อน" ของ Society
+  discoverable  Boolean              @default(true)
+  friendsA      Friendship[]         @relation("FriendA")
+  friendsB      Friendship[]         @relation("FriendB")
 }
 
 model EmailOtp {
@@ -800,4 +810,28 @@ model TutorReview {
   createdAt DateTime     @default(now())
 
   @@index([postId, createdAt])
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+/// เพื่อน (Society) — คู่ละแถวเดียว aId < bId · ปฏิเสธแล้วฝั่งผู้ขอยังเห็นเป็น "ส่งคำขอแล้ว"
+model Friendship {
+  id            String       @id @default(cuid())
+  aId           String
+  a             User         @relation("FriendA", fields: [aId], references: [id], onDelete: Cascade)
+  bId           String
+  b             User         @relation("FriendB", fields: [bId], references: [id], onDelete: Cascade)
+  requestedById String
+  status        FriendStatus @default(PENDING)
+  message       String?
+  acceptedAt    DateTime?
+  createdAt     DateTime     @default(now())
+
+  @@unique([aId, bId])
+  @@index([bId, status])
+  @@index([aId, status])
 }

@@ -112,6 +112,10 @@ export const updateProfileSchema = z.object({
   faculty: z.enum(FACULTIES),
   studyYear: z.number().int().min(1).max(8),
   interests: z.array(z.enum(INTERESTS)).min(1, bi('Choose at least 1 interest', 'เลือกอย่างน้อย 1 ความสนใจ')).max(12),
+  bio: z.string().trim().max(300).optional(),
+  major: z.string().trim().max(80).optional(),
+  skills: z.array(z.string().trim().min(1).max(24)).max(8).optional(),
+  discoverable: z.boolean().optional(),
 });
 export const requestCmuEmailSchema = z.object({
   cmuEmail: email.refine((e) => e.endsWith(`@${CMU_EMAIL_DOMAIN}`), bi('Must be a @cmu.ac.th email', 'ต้องเป็นอีเมล @cmu.ac.th')),
@@ -131,6 +135,10 @@ export interface MeResponse {
   faculty: string | null;
   studyYear: number | null;
   interests: string[];
+  bio: string | null;
+  major: string | null;
+  skills: string[];
+  discoverable: boolean;
   cmuEmail: string | null;
   cmuVerified: boolean;
   role: 'MEMBER' | 'ADMIN';
@@ -806,7 +814,8 @@ export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANC
   | 'REWARD_FULFILLED' | 'REWARD_CANCELLED' | 'SURVEY_REWARDED' | 'SURVEY_PRIZE_WON' | 'SURVEY_CONNECTED'
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
   | 'QUEST_COMPLETED' | 'CHAT_REQUEST' | 'CHAT_ACCEPTED' | 'CHAT_MESSAGE'
-  | 'TUTOR_BOOKED' | 'TUTOR_CANCELLED' | 'TUTOR_REMINDER' | 'TUTOR_ENDED' | 'TUTOR_SETTLED' | 'TUTOR_REVIEWED';
+  | 'TUTOR_BOOKED' | 'TUTOR_CANCELLED' | 'TUTOR_REMINDER' | 'TUTOR_ENDED' | 'TUTOR_SETTLED' | 'TUTOR_REVIEWED'
+  | 'FRIEND_REQUEST' | 'FRIEND_ACCEPTED';
 export interface NotificationItem { id: string; type: NotificationType; title: string; body: string; link: string | null; read: boolean; createdAt: string }
 export interface NotificationList { items: NotificationItem[]; unread: number; nextBefore: string | null }
 
@@ -994,11 +1003,11 @@ export interface QuestHistoryItem { id: string; questId: string; title: string; 
 export const CHAT_RULES = { MAX_BODY: 2000, MAX_INTRO: 200, PAGE: 50, ONLINE_MINUTES: 5 } as const;
 export const CHAT_SHARE_TYPES = ['SURVEY', 'EVENT', 'TUTOR'] as const;
 export type ChatShareType = (typeof CHAT_SHARE_TYPES)[number];
-export const REPORT_REASONS = ['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'SCAM', 'OTHER'] as const;
+export const REPORT_REASONS = ['SPAM', 'HARASSMENT', 'INAPPROPRIATE', 'FAKE', 'SCAM', 'OTHER'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_REASON_LABEL: Record<ReportReason, string> = {
   SPAM: bi('Spam', 'สแปม'), HARASSMENT: bi('Harassment or bullying', 'คุกคามหรือกลั่นแกล้ง'), INAPPROPRIATE: bi('Inappropriate content', 'เนื้อหาไม่เหมาะสม'),
-  SCAM: bi('Scam or fraud', 'หลอกลวง'), OTHER: bi('Something else', 'อื่น ๆ'),
+  FAKE: bi('Fake profile', 'โปรไฟล์ปลอม'), SCAM: bi('Scam or fraud', 'หลอกลวง'), OTHER: bi('Something else', 'อื่น ๆ'),
 };
 
 export const chatRequestSchema = z.object({ userId: z.string().min(1), intro: z.string().trim().max(CHAT_RULES.MAX_INTRO).optional().default('') });
@@ -1161,3 +1170,36 @@ export interface TutorBoard {
   stats: { upcoming: number; completed: number; students: number; earnedBaht: number; rating: number | null; ratingCount: number };
 }
 export interface AdminDisputeItem extends TutorBookingItem { learnerReport: string | null; tutorReport: string | null }
+
+// ───────────────────────── Society (เพื่อน) ─────────────────────────
+// หาเพื่อนจากความสนใจ/คณะ/ชั้นปี → ส่งคำขอเป็นเพื่อน → อีกฝ่ายรับ = เป็นเพื่อน + แชทกันได้ทันที
+
+export const SOCIETY_RULES = { MAX_MESSAGE: 200, PAGE: 50 } as const;
+export const SOCIETY_FILTERS = ['best', 'faculty', 'year'] as const;
+export type SocietyFilter = (typeof SOCIETY_FILTERS)[number];
+export type FriendRelation = 'NONE' | 'OUTGOING' | 'INCOMING' | 'FRIENDS';
+export const friendRequestSchema = z.object({ userId: z.string().min(1), message: z.string().trim().max(SOCIETY_RULES.MAX_MESSAGE).optional().default('') });
+export type FriendRequestInput = z.input<typeof friendRequestSchema>;
+
+export interface SocietyPerson {
+  id: string; name: string; faculty: string | null; major: string | null; studyYear: number | null; verified: boolean; online: boolean;
+  interests: string[]; skills: string[]; sharedInterests: string[]; mutualFriends: number;
+  relation: FriendRelation;
+  /** id ของคำขอเป็นเพื่อน (ถ้ามี) */
+  requestId: string | null;
+}
+export interface SocietyActivity { type: 'SURVEY' | 'EVENT' | 'TUTOR'; id: string; title: string; meta: string; at: string }
+export interface SocietyProfile extends SocietyPerson {
+  bio: string | null;
+  /** ข้อความที่แนบมากับคำขอ (เฉพาะคำขอที่ส่งมาหาฉัน) */
+  requestMessage: string | null;
+  mutualNames: string[];
+  activity: SocietyActivity[]; activityCount: number;
+  reviews: { rating: number | null; count: number; latest: { comment: string; reviewer: string } | null };
+  blockedByMe: boolean; isMe: boolean;
+}
+export interface FriendsResponse {
+  friends: SocietyPerson[];
+  incoming: (SocietyPerson & { message: string | null; at: string })[];
+  outgoing: (SocietyPerson & { at: string })[];
+}

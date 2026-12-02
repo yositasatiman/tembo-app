@@ -3,8 +3,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BadgeCheck, Bell, Bookmark, Check, ChevronRight, ClipboardList, Copy, LogOut, PenLine, Settings, ShieldAlert, ShieldCheck, Ticket,
-} from 'lucide-react';
+  BadgeCheck, Bell, Bookmark, Check, ChevronRight, ClipboardList, Copy, LogOut, PenLine, Settings, ShieldAlert, ShieldCheck, Ticket, UsersRound } from 'lucide-react';
 import { facultyLabel, interestLabel } from '@tembo/shared';
 import { post } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -69,6 +68,7 @@ function Me() {
           { href: '/events?filter=mine', label: t('My events', 'กิจกรรมของฉัน'), icon: Ticket },
           { href: '/notifications', label: t('Notifications', 'แจ้งเตือน'), icon: Bell },
           { href: '/onboarding', label: t('Edit profile and interests', 'แก้ไขโปรไฟล์และความสนใจ'), icon: Settings },
+          { href: `/society/u/${me.id}`, label: t('View my Society profile', 'ดูโปรไฟล์ Society ของฉัน'), icon: UsersRound },
         ].map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} className="flex h-12 items-center gap-3 border-b border-border px-4 text-[15px] font-bold last:border-0 hover:bg-lavender-soft">
             <Icon className="size-5 text-muted-foreground" /><span className="flex-1">{label}</span><ChevronRight className="size-[18px] text-muted-foreground" />

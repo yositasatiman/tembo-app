@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, MessageCircle, MessageCircleHeart, ShieldCheck, ShieldX, UserPlus, GraduationCap, CalendarX2, Star, RotateCcw } from 'lucide-react';
+import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, MessageCircle, MessageCircleHeart, ShieldCheck, ShieldX, UserPlus, GraduationCap, CalendarX2, Star, RotateCcw, UserRoundPlus, UsersRound } from 'lucide-react';
 import type { NotificationItem, NotificationList, NotificationType } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { announceUnread, AppShell } from '@/components/shell';
@@ -35,6 +35,8 @@ const ICON: Record<NotificationType, [React.ReactNode, string]> = {
   TUTOR_ENDED: [<CheckCheck key="i" />, 'bg-lavender-soft text-primary'],
   TUTOR_SETTLED: [<RotateCcw key="i" />, 'bg-success-soft text-success'],
   TUTOR_REVIEWED: [<Star key="i" />, 'bg-coin-soft text-warning-foreground'],
+  FRIEND_REQUEST: [<UserRoundPlus key="i" />, 'bg-lavender-soft text-primary'],
+  FRIEND_ACCEPTED: [<UsersRound key="i" />, 'bg-success-soft text-success'],
 };
 
 function ago(iso: string, t: TFn) {

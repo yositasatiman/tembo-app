@@ -15,6 +15,11 @@ export default function OnboardingPage() {
   const [faculty, setFaculty] = useState('');
   const [studyYear, setStudyYear] = useState(1);
   const [interests, setInterests] = useState<string[]>([]);
+  const [bio, setBio] = useState('');
+  const [major, setMajor] = useState('');
+  const [skills, setSkills] = useState<string[]>([]);
+  const [skill, setSkill] = useState('');
+  const [discoverable, setDiscoverable] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -24,6 +29,7 @@ export default function OnboardingPage() {
       setFaculty(me.faculty ?? '');
       setStudyYear(me.studyYear ?? 1);
       setInterests(me.interests);
+      setBio(me.bio ?? ''); setMajor(me.major ?? ''); setSkills(me.skills); setDiscoverable(me.discoverable);
     }).catch(() => router.replace('/login'));
   }, [router]);
 
@@ -33,7 +39,8 @@ export default function OnboardingPage() {
     e.preventDefault();
     setError(''); setLoading(true);
     try {
-      await patch<MeResponse>('/me/profile', { displayName, faculty, studyYear, interests });
+      const extra = skill.trim() && !skills.includes(skill.trim()) ? [...skills, skill.trim().slice(0, 24)].slice(0, 8) : skills;
+      await patch<MeResponse>('/me/profile', { displayName, faculty, studyYear, interests, bio, major, skills: extra, discoverable });
       router.replace('/feed');
     } catch (err) { setError((err as Error).message); } finally { setLoading(false); }
   }
@@ -72,6 +79,29 @@ export default function OnboardingPage() {
             })}
           </div>
         </fieldset>
+        <details className="rounded-2xl border border-border/70 p-4" open={!!(bio || major || skills.length)}>
+          <summary className="cursor-pointer text-sm font-bold">{t('About you (optional) · shown on your Society profile', 'เกี่ยวกับคุณ (ไม่บังคับ) · แสดงในโปรไฟล์ Society')}</summary>
+          <div className="mt-3 space-y-3">
+            <Input label={t('Major', 'สาขาวิชา')} maxLength={80} value={major} onChange={(e) => setMajor(e.target.value)} placeholder={t('e.g. Computer Engineering', 'เช่น วิศวกรรมคอมพิวเตอร์')} />
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium">{t('Bio', 'แนะนำตัว')} <span className="text-xs text-muted-foreground">{bio.length}/300</span></span>
+              <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={300} rows={3} placeholder={t('A line or two about you', 'เล่าเกี่ยวกับตัวคุณสั้น ๆ')} className="w-full resize-none rounded-xl border border-border bg-card p-3 text-sm outline-none focus:border-primary" />
+            </label>
+            <div>
+              <span className="mb-1.5 block text-sm font-medium">{t('Skills (up to 8)', 'ทักษะ (ไม่เกิน 8)')}</span>
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border p-2">
+                {skills.map((x) => <span key={x} className="flex items-center gap-1 rounded-full bg-lavender-soft px-2.5 py-0.5 text-xs font-bold text-primary">{x}<button type="button" aria-label={t(`Remove ${x}`, `ลบ ${x}`)} onClick={() => setSkills((v) => v.filter((y) => y !== x))}>×</button></span>)}
+                {skills.length < 8 && <input value={skill} onChange={(e) => setSkill(e.target.value)} aria-label={t('Add a skill', 'เพิ่มทักษะ')} placeholder={t('+ Add, e.g. Figma', '+ เพิ่ม เช่น Figma')}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); const v = skill.trim().slice(0, 24); if (v && !skills.includes(v)) setSkills((s) => [...s, v]); setSkill(''); } }}
+                  className="min-w-28 flex-1 bg-transparent px-1 text-sm outline-none" />}
+              </div>
+            </div>
+            <label className="flex items-start justify-between gap-3">
+              <span><span className="block text-sm font-medium">{t('Show me in Society', 'แสดงฉันใน Society')}</span><span className="block text-xs text-muted-foreground">{t('Let other students find you by your interests', 'ให้นักศึกษาคนอื่นหาคุณเจอจากความสนใจ')}</span></span>
+              <input type="checkbox" checked={discoverable} onChange={(e) => setDiscoverable(e.target.checked)} className="mt-1 size-5 accent-[var(--color-primary)]" />
+            </label>
+          </div>
+        </details>
         <ErrorText>{error}</ErrorText>
         <Button className="w-full" disabled={loading || !faculty || interests.length === 0}>{loading ? t('Saving…', 'กำลังบันทึก…') : t('Save and get started', 'บันทึกและเริ่มใช้งาน')}</Button>
       </form>
