@@ -90,7 +90,7 @@ function Profile({ id }: { id: string }) {
             {u.relation === 'FRIENDS' && <span className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-success-soft text-sm font-bold text-success"><Check className="size-4" />{t('Friends', 'เป็นเพื่อนกันแล้ว')}</span>}
           </div>
         )}
-        {u.isMe && <Link href="/onboarding" className="mt-3 flex h-10 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-primary">{t('Edit profile', 'แก้ไขโปรไฟล์')}</Link>}
+        {u.isMe && <Link href="/profile" className="mt-3 flex h-10 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-primary">{t('Edit profile', 'แก้ไขโปรไฟล์')}</Link>}
       </section>
 
       {outgoing && (

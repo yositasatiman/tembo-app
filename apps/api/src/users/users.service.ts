@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { MeResponse, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
+import { MeResponse, preferencesSchema, topicOf, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
+import type { z } from 'zod';
 import { OtpService } from '../auth/otp.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -23,6 +24,9 @@ export class UsersService {
       faculty: u.faculty,
       studyYear: u.studyYear,
       interests: u.interests,
+      interestTopics: u.interestTopics,
+      preferenceText: u.preferenceText,
+      profileDone: !!(u.displayName && u.faculty && u.studyYear),
       bio: u.bio,
       major: u.major,
       skills: u.skills,
@@ -39,12 +43,21 @@ export class UsersService {
     };
   }
 
+  /** หน้า "ปรับแต่งความชอบ": หัวข้อละเอียด → ได้หมวดหลักอัตโนมัติ + ข้อความเล่าความชอบ */
+  async updatePreferences(userId: string, input: z.output<typeof preferencesSchema>) {
+    const topics = [...new Set(input.topics)];
+    const interests = [...new Set([...input.interests, ...topics.map((t) => topicOf(t)!.parent)])];
+    await this.prisma.user.update({ where: { id: userId }, data: { interests, interestTopics: topics, preferenceText: input.preferenceText || null } });
+    return this.me(userId);
+  }
+
   async updateProfile(userId: string, input: UpdateProfileInput) {
-    const { skills, bio, major, ...rest } = input;
+    const { skills, bio, major, interests, ...rest } = input;
     await this.prisma.user.update({
       where: { id: userId },
       data: {
         ...rest,
+        ...(interests?.length && { interests }),
         ...(bio !== undefined && { bio: bio || null }),
         ...(major !== undefined && { major: major || null }),
         ...(skills !== undefined && { skills: [...new Set(skills)] }),

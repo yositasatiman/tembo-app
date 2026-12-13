@@ -9,7 +9,8 @@ import {
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
 import { api, getMe, post } from '@/lib/api';
-import { Avatar, cx, Spinner, yearLabel } from './ui';
+import { Avatar, cx, Logo, Spinner, yearLabel } from './ui';
+import { setupPath } from '@/lib/setup';
 
 interface MeCtx { me: MeResponse; reload: () => Promise<void> }
 const Ctx = createContext<MeCtx | null>(null);
@@ -30,7 +31,7 @@ function Shell({ children, requireOnboarded = true }: { children: ReactNode; req
   const reload = useCallback(async () => {
     try {
       const m = await getMe();
-      if (requireOnboarded && !m.onboarded) { router.replace('/onboarding'); return; }
+      if (requireOnboarded && !m.onboarded) { router.replace(setupPath(m)!); return; }
       setMe(m);
     } catch { router.replace('/login'); }
   }, [router, requireOnboarded]);
@@ -188,7 +189,7 @@ function Header({ me }: { me: MeResponse }) {
     <header className="sticky top-0 z-40 bg-card/95 backdrop-blur-xl">
       <div className="mx-auto flex h-[58px] max-w-2xl items-center gap-2 px-3 sm:px-5">
         <MoreMenu isAdmin={me.role === 'ADMIN'} />
-        <Link href="/explore" className="text-xl font-extrabold tracking-tight text-indigo">TEMBO</Link>
+        <Link href="/explore" aria-label="TEMBO" className="shrink-0"><Logo size="sm" /></Link>
         <form onSubmit={search} role="search" className="relative ml-auto min-w-0 flex-1 sm:max-w-[320px]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-5 -translate-y-1/2 text-muted-foreground" />
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search', 'ค้นหา')}

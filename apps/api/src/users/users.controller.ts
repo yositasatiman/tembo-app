@@ -1,6 +1,7 @@
+import type { z } from 'zod';
 import { Body, Controller, Query, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
 import {
-  RequestCmuEmailInput, requestCmuEmailSchema, UpdateProfileInput, updateProfileSchema,
+  RequestCmuEmailInput, requestCmuEmailSchema, UpdateProfileInput, updateProfileSchema, preferencesSchema,
   VerifyCmuEmailInput, verifyCmuEmailSchema,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
@@ -23,6 +24,11 @@ export class UsersController {
   @Patch('profile')
   updateProfile(@CurrentUser() u: AuthUser, @Body(new ZodPipe(updateProfileSchema)) body: UpdateProfileInput) {
     return this.users.updateProfile(u.id, body);
+  }
+
+  @Patch('preferences')
+  updatePreferences(@CurrentUser() u: AuthUser, @Body(new ZodPipe(preferencesSchema)) body: z.output<typeof preferencesSchema>) {
+    return this.users.updatePreferences(u.id, body);
   }
 
   @Post('cmu-email/request')

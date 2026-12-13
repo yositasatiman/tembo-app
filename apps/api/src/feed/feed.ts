@@ -1,5 +1,5 @@
 import { Controller, Get, Injectable, Query, UseGuards } from '@nestjs/common';
-import { bi, EXPLORE_SORTS, ExploreSort, FEED_TABS, FeedItem, FeedTab, scoreFeedItem, type EventSummary, type SurveySummary } from '@tembo/shared';
+import { bi, EXPLORE_SORTS, ExploreSort, FEED_TABS, FeedItem, FeedTab, preferenceKeywords, scoreFeedItem, type EventSummary, type SurveySummary } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
 import { EventsService } from '../events/events.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -24,10 +24,10 @@ export class FeedService {
 
   private async viewer(viewerId: string) {
     const [user, saved] = await Promise.all([
-      this.prisma.user.findUniqueOrThrow({ where: { id: viewerId }, select: { interests: true, faculty: true, studyYear: true } }),
+      this.prisma.user.findUniqueOrThrow({ where: { id: viewerId }, select: { interests: true, interestTopics: true, preferenceText: true, faculty: true, studyYear: true } }),
       this.prisma.eventSave.findMany({ where: { userId: viewerId }, orderBy: { createdAt: 'desc' }, take: 20, select: { event: { select: { tags: true } } } }),
     ]);
-    return { ...user, savedTags: [...new Set(saved.flatMap((x) => x.event.tags))] };
+    return { ...user, topics: user.interestTopics, keywords: preferenceKeywords(user.preferenceText), savedTags: [...new Set(saved.flatMap((x) => x.event.tags))] };
   }
 
   /** แบบสอบถามที่ผู้ดูทำได้ (ไม่ใช่ของตัวเอง ยังไม่ตอบ ยังมีที่ว่าง และอยู่ในกลุ่มเป้าหมาย) */

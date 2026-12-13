@@ -50,7 +50,7 @@ function Browse() {
         <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search students, interests or skills', 'ค้นหาชื่อ ความสนใจ หรือทักษะ')} placeholder={t('Search students, interests or skills', 'ค้นหาชื่อ ความสนใจ หรือทักษะ')} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
       </label>
       <div className="flex gap-2">{SOCIETY_FILTERS.map((f) => <Chip key={f} active={filter === f} onClick={() => router.replace(f === 'best' ? '/society' : `/society?filter=${f}`, { scroll: false })}>{label[f]}</Chip>)}</div>
-      {!me.discoverable && <p className="rounded-2xl bg-coin-soft p-3 text-xs">{t('You’re hidden from Society. Others can’t find you here.', 'คุณซ่อนโปรไฟล์จาก Society อยู่ คนอื่นจะค้นหาคุณในหน้านี้ไม่เจอ')} <Link href="/onboarding" className="font-bold underline">{t('Change', 'เปลี่ยน')}</Link></p>}
+      {!me.discoverable && <p className="rounded-2xl bg-coin-soft p-3 text-xs">{t('You’re hidden from Society. Others can’t find you here.', 'คุณซ่อนโปรไฟล์จาก Society อยู่ คนอื่นจะค้นหาคุณในหน้านี้ไม่เจอ')} <Link href="/profile" className="font-bold underline">{t('Change', 'เปลี่ยน')}</Link></p>}
       {rows === null ? <Spinner /> : !rows.length
         ? <EmptyState icon={<UsersRound />} title={q ? t('No one found', 'ไม่พบผู้ใช้') : t('No one here yet', 'ยังไม่มีใครในหมวดนี้')} text={t('Try another search or filter.', 'ลองค้นหาด้วยคำอื่นหรือเปลี่ยนตัวกรอง')} />
         : <div className="space-y-3">{rows.map((u) => <PersonCard key={u.id} u={u} onError={setToast} onChange={(n) => setRows((r) => r?.map((x) => (x.id === n.id ? { ...x, relation: n.relation, requestId: n.requestId } : x)) ?? r)} />)}</div>}

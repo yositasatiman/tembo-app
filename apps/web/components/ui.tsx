@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
-import { Target, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { fmtDMY, fmtDMYTime, type Lang } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
 
@@ -53,15 +53,11 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'success' 
   return <p className={cx('rounded-xl px-3 py-2 text-sm', cls)}>{children}</p>;
 }
 
-export function Logo({ size = 'md' }: { size?: 'md' | 'lg' }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className={cx('flex items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-card', size === 'lg' ? 'size-12' : 'size-9')}>
-        <Target className={size === 'lg' ? 'size-6' : 'size-5'} />
-      </span>
-      <span className={cx('font-extrabold tracking-tight text-primary-deep', size === 'lg' ? 'text-3xl' : 'text-xl')}>TEMBO</span>
-    </span>
-  );
+/** โลโก้ TEMBO (ตัว E สามแถบ + O เป้าธนู) — ไฟล์ public/tembo-logo.png */
+export function Logo({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
+  const h = { sm: 'h-6', md: 'h-8', lg: 'h-11' }[size];
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/tembo-logo.png" alt="TEMBO" width={728} height={178} className={cx(h, 'w-auto select-none')} draggable={false} />;
 }
 
 export function Badge({ children, tone = 'soft', className = '' }: { children: ReactNode; tone?: 'soft' | 'solid' | 'success' | 'warning' | 'muted' | 'outline'; className?: string }) {

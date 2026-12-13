@@ -3,6 +3,7 @@ import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MeResponse } from '@tembo/shared';
 import { post } from '@/lib/api';
+import { setupPath } from '@/lib/setup';
 import { ClipboardList, Coins, ShieldCheck } from 'lucide-react';
 import { Button, Card, ErrorText, Input, Logo } from '@/components/ui';
 import { LanguageSwitch } from '@/components/shell';
@@ -34,7 +35,7 @@ export default function LoginPage() {
       const res = await post<{ isNew: boolean; me: MeResponse }>('/auth/otp/verify', {
         email, code, referralCode: referralCode.trim() || undefined,
       });
-      router.replace(res.me.onboarded ? '/explore' : '/onboarding');
+      router.replace(setupPath(res.me) ?? '/explore');
     } catch (err) { setError((err as Error).message); } finally { setLoading(false); }
   }
 

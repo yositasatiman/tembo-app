@@ -166,6 +166,10 @@ model User {
   faculty       String?
   studyYear     Int?
   interests     String[]   @default([])
+  /// หัวข้อความสนใจแบบละเอียด (INTEREST_TOPICS)
+  interestTopics String[]  @default([])
+  /// "บอกเราเกี่ยวกับความชอบของคุณ" (ใช้จัดฟีด)
+  preferenceText String?
   role          SystemRole @default(MEMBER)
   /// โค้ดชวนเพื่อน 6 หลัก
   referralCode  String     @unique

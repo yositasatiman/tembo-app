@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BadgeCheck, Bell, Bookmark, Check, ChevronRight, ClipboardList, Copy, LogOut, PenLine, Settings, ShieldAlert, ShieldCheck, Ticket, UsersRound } from 'lucide-react';
+  BadgeCheck, Bell, Bookmark, Check, ChevronRight, ClipboardList, Copy, Heart, LogOut, PenLine, Settings, ShieldAlert, ShieldCheck, Ticket, UsersRound } from 'lucide-react';
 import { facultyLabel, interestLabel } from '@tembo/shared';
 import { post } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -43,7 +43,7 @@ function Me() {
               ? <p className="mt-1 flex items-center gap-1 text-xs font-bold text-success"><BadgeCheck className="size-4" />{t('Verified CMU student', 'นักศึกษา มช. ที่ยืนยันแล้ว')}</p>
               : <a href="#cmu" className="mt-1 flex items-center gap-1 text-xs font-bold text-warning-foreground"><ShieldAlert className="size-4" />{t('@cmu.ac.th email not verified', 'ยังไม่ยืนยันอีเมล @cmu.ac.th')}</a>}
           </div>
-          <Link href="/onboarding" className={buttonCls('outline', 'sm')}><PenLine />{t('Edit', 'แก้ไข')}</Link>
+          <Link href="/profile" className={buttonCls('outline', 'sm')}><PenLine />{t('Edit', 'แก้ไข')}</Link>
         </div>
         <div className="mt-4 flex flex-wrap gap-1.5">{me.interests.map((i) => <span key={i} className="rounded-full bg-lavender-soft px-2.5 py-1 text-xs font-bold text-primary">{p(interestLabel(i))}</span>)}</div>
         <div className="mt-4 grid grid-cols-4 gap-2 text-center">
@@ -67,7 +67,8 @@ function Me() {
           { href: '/surveys?filter=mine', label: t('My surveys', 'แบบสอบถามของฉัน'), icon: ClipboardList },
           { href: '/events?filter=mine', label: t('My events', 'กิจกรรมของฉัน'), icon: Ticket },
           { href: '/notifications', label: t('Notifications', 'แจ้งเตือน'), icon: Bell },
-          { href: '/onboarding', label: t('Edit profile and interests', 'แก้ไขโปรไฟล์และความสนใจ'), icon: Settings },
+          { href: '/profile', label: t('Profile settings', 'ตั้งค่าโปรไฟล์'), icon: Settings },
+          { href: '/preferences', label: t('Interests & preferences', 'ปรับแต่งความชอบ'), icon: Heart },
           { href: `/society/u/${me.id}`, label: t('View my Society profile', 'ดูโปรไฟล์ Society ของฉัน'), icon: UsersRound },
         ].map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} className="flex h-12 items-center gap-3 border-b border-border px-4 text-[15px] font-bold last:border-0 hover:bg-lavender-soft">

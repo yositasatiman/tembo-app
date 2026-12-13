@@ -61,6 +61,120 @@ export const INTERESTS = [
   'กีฬา', 'ดนตรี', 'อาสาสมัคร', 'สังคมและวัฒนธรรม', 'วิทยาศาสตร์', 'อาหาร',
 ] as const;
 
+/**
+ * หัวข้อความสนใจแบบละเอียด (หน้า "ปรับแต่งความชอบ" สไตล์ Pinterest)
+ * แต่ละหัวข้ออยู่ใต้หมวดหลัก (INTERESTS) — เลือกหัวข้อแล้วได้หมวดหลักอัตโนมัติ · keywords ใช้จับคู่กับชื่อ/รายละเอียดโพสต์ในฟีด
+ */
+export interface InterestTopic { id: string; en: string; emoji: string; parent: Interest; keywords: string[] }
+export type Interest = (typeof INTERESTS)[number];
+const T = (id: string, en: string, emoji: string, parent: Interest, keywords: string[] = []): InterestTopic => ({ id, en, emoji, parent, keywords: [id, en.toLowerCase(), ...keywords] });
+export const INTEREST_TOPICS: readonly InterestTopic[] = [
+  T('เขียนโปรแกรม', 'Coding', '💻', 'เทคโนโลยี', ['programming', 'code', 'โค้ด', 'python', 'java']),
+  T('ปัญญาประดิษฐ์ (AI)', 'AI & Machine Learning', '🤖', 'เทคโนโลยี', ['ai', 'machine learning', 'chatgpt', 'เอไอ']),
+  T('ข้อมูลและสถิติ', 'Data & Analytics', '📊', 'เทคโนโลยี', ['data', 'ข้อมูล', 'สถิติ', 'analytics']),
+  T('เกมและอีสปอร์ต', 'Games & Esports', '🎮', 'เทคโนโลยี', ['game', 'เกม', 'esports']),
+  T('แกดเจ็ตและสมาร์ทโฟน', 'Gadgets', '📱', 'เทคโนโลยี', ['gadget', 'มือถือ', 'iphone']),
+  T('ความปลอดภัยไซเบอร์', 'Cybersecurity', '🔐', 'เทคโนโลยี', ['security', 'hacking', 'ไซเบอร์']),
+  T('หุ่นยนต์และ IoT', 'Robotics & IoT', '🦾', 'เทคโนโลยี', ['robot', 'หุ่นยนต์', 'iot', 'arduino']),
+  T('สตาร์ทอัพ', 'Startups', '🚀', 'ธุรกิจ', ['startup', 'pitch', 'นวัตกรรม']),
+  T('การตลาดและแบรนด์', 'Marketing', '📣', 'ธุรกิจ', ['marketing', 'การตลาด', 'แบรนด์']),
+  T('การลงทุนและการเงิน', 'Investing & Finance', '💹', 'ธุรกิจ', ['ลงทุน', 'หุ้น', 'finance', 'การเงิน', 'คริปโต']),
+  T('ขายของออนไลน์', 'E-commerce', '🛍️', 'ธุรกิจ', ['ขายของ', 'shopee', 'ecommerce']),
+  T('ฝึกงานและหางาน', 'Internships & Careers', '💼', 'ธุรกิจ', ['ฝึกงาน', 'intern', 'งาน', 'career', 'สมัครงาน']),
+  T('กราฟิกดีไซน์', 'Graphic Design', '🎨', 'ศิลปะและการออกแบบ', ['design', 'ออกแบบ', 'กราฟิก']),
+  T('UX/UI', 'UX/UI Design', '🖌️', 'ศิลปะและการออกแบบ', ['ux', 'ui', 'figma']),
+  T('ถ่ายภาพ', 'Photography', '📷', 'ศิลปะและการออกแบบ', ['photo', 'ถ่ายรูป', 'กล้อง']),
+  T('วาดรูปและภาพประกอบ', 'Drawing & Illustration', '✏️', 'ศิลปะและการออกแบบ', ['วาด', 'drawing', 'illustration']),
+  T('แฟชั่น', 'Fashion', '👗', 'ศิลปะและการออกแบบ', ['fashion', 'แต่งตัว', 'เสื้อผ้า']),
+  T('ภาพยนตร์และซีรีส์', 'Film & Series', '🎬', 'ศิลปะและการออกแบบ', ['หนัง', 'ซีรีส์', 'movie', 'film']),
+  T('งานคราฟต์และ DIY', 'Crafts & DIY', '🧶', 'ศิลปะและการออกแบบ', ['diy', 'คราฟต์', 'handmade']),
+  T('ออกกำลังกาย', 'Fitness', '🏋️', 'สุขภาพ', ['ฟิตเนส', 'gym', 'ยิม', 'workout']),
+  T('สุขภาพจิต', 'Mental Health', '🧠', 'สุขภาพ', ['ความเครียด', 'stress', 'mental', 'จิตใจ']),
+  T('การนอนหลับ', 'Sleep', '😴', 'สุขภาพ', ['นอน', 'sleep']),
+  T('โภชนาการ', 'Nutrition', '🥗', 'สุขภาพ', ['อาหารสุขภาพ', 'diet', 'nutrition']),
+  T('โยคะและสมาธิ', 'Yoga & Mindfulness', '🧘', 'สุขภาพ', ['โยคะ', 'สมาธิ', 'meditation']),
+  T('สกินแคร์และความงาม', 'Skincare & Beauty', '💄', 'สุขภาพ', ['สกินแคร์', 'แต่งหน้า', 'beauty', 'skincare']),
+  T('ฟุตบอล', 'Football', '⚽', 'กีฬา', ['football', 'บอล']),
+  T('บาสเกตบอล', 'Basketball', '🏀', 'กีฬา', ['basketball', 'บาส']),
+  T('วิ่ง', 'Running', '🏃', 'กีฬา', ['running', 'มาราธอน', 'run']),
+  T('แบดมินตัน', 'Badminton', '🏸', 'กีฬา', ['badminton', 'แบด']),
+  T('ว่ายน้ำ', 'Swimming', '🏊', 'กีฬา', ['swim']),
+  T('ปั่นจักรยาน', 'Cycling', '🚴', 'กีฬา', ['จักรยาน', 'cycling', 'bike']),
+  T('เดินป่าและแคมป์ปิ้ง', 'Hiking & Camping', '🏕️', 'กีฬา', ['เดินป่า', 'แคมป์', 'hiking', 'ดอยสุเทพ']),
+  T('เล่นดนตรี', 'Playing Music', '🎸', 'ดนตรี', ['กีตาร์', 'เปียโน', 'วงดนตรี', 'band']),
+  T('ร้องเพลง', 'Singing', '🎤', 'ดนตรี', ['ร้องเพลง', 'คาราโอเกะ', 'singing']),
+  T('คอนเสิร์ตและเทศกาล', 'Concerts & Festivals', '🎫', 'ดนตรี', ['คอนเสิร์ต', 'concert', 'festival', 'เทศกาล']),
+  T('K-pop', 'K-pop', '💜', 'ดนตรี', ['kpop', 'เกาหลี']),
+  T('ดนตรีไทย', 'Thai Music', '🪕', 'ดนตรี', ['ดนตรีไทย', 'สะล้อ', 'ซึง']),
+  T('คาเฟ่', 'Cafés', '☕', 'อาหาร', ['คาเฟ่', 'กาแฟ', 'cafe', 'coffee']),
+  T('สตรีทฟู้ด', 'Street Food', '🍜', 'อาหาร', ['สตรีทฟู้ด', 'ตลาด', 'ของกิน']),
+  T('ทำอาหารและขนม', 'Cooking & Baking', '🧁', 'อาหาร', ['ทำอาหาร', 'เบเกอรี่', 'cooking', 'baking']),
+  T('อาหารมังสวิรัติ', 'Vegetarian Food', '🥦', 'อาหาร', ['มังสวิรัติ', 'vegan', 'เจ']),
+  T('ชานมและเครื่องดื่ม', 'Bubble Tea & Drinks', '🧋', 'อาหาร', ['ชานม', 'ไข่มุก', 'bubble tea']),
+  T('ภาษาต่างประเทศ', 'Languages', '🗣️', 'การศึกษา', ['ภาษาอังกฤษ', 'ภาษาจีน', 'ภาษาญี่ปุ่น', 'language', 'ielts', 'toeic']),
+  T('ทุนเรียนต่อต่างประเทศ', 'Scholarships & Study Abroad', '🎓', 'การศึกษา', ['ทุน', 'scholarship', 'เรียนต่อ', 'exchange']),
+  T('เตรียมสอบ', 'Exam Prep', '📚', 'การศึกษา', ['สอบ', 'exam', 'ติว']),
+  T('อ่านหนังสือ', 'Reading', '📖', 'การศึกษา', ['หนังสือ', 'นิยาย', 'reading', 'book']),
+  T('งานวิจัย', 'Research', '🔬', 'การศึกษา', ['วิจัย', 'research', 'แบบสอบถาม']),
+  T('พัฒนาตัวเอง', 'Self-improvement', '🌱', 'การศึกษา', ['พัฒนาตัวเอง', 'productivity', 'soft skill']),
+  T('ลดขยะและรีไซเคิล', 'Zero Waste', '♻️', 'สิ่งแวดล้อม', ['รีไซเคิล', 'ขยะ', 'zero waste']),
+  T('ปลูกต้นไม้', 'Gardening', '🪴', 'สิ่งแวดล้อม', ['ต้นไม้', 'ปลูก', 'garden']),
+  T('สัตว์และสัตว์เลี้ยง', 'Animals & Pets', '🐶', 'สิ่งแวดล้อม', ['หมา', 'แมว', 'สัตว์เลี้ยง', 'pet']),
+  T('พลังงานและโลกร้อน', 'Climate & Energy', '🌍', 'สิ่งแวดล้อม', ['โลกร้อน', 'climate', 'พลังงาน', 'ฝุ่น pm2.5']),
+  T('ค่ายอาสา', 'Volunteer Camps', '🏗️', 'อาสาสมัคร', ['ค่ายอาสา', 'ค่าย', 'volunteer']),
+  T('สอนน้อง', 'Teaching Kids', '🧒', 'อาสาสมัคร', ['สอนน้อง', 'โรงเรียน', 'teaching']),
+  T('บริจาคและการกุศล', 'Charity', '🤝', 'อาสาสมัคร', ['บริจาค', 'charity', 'การกุศล']),
+  T('ท่องเที่ยว', 'Travel', '✈️', 'สังคมและวัฒนธรรม', ['เที่ยว', 'travel', 'trip']),
+  T('ประเพณีล้านนา', 'Lanna Culture', '🏮', 'สังคมและวัฒนธรรม', ['ล้านนา', 'ยี่เป็ง', 'สงกรานต์', 'ประเพณี']),
+  T('ประวัติศาสตร์', 'History', '🏛️', 'สังคมและวัฒนธรรม', ['ประวัติศาสตร์', 'history']),
+  T('การเมืองและสังคม', 'Politics & Society', '🗳️', 'สังคมและวัฒนธรรม', ['การเมือง', 'สังคม', 'politics']),
+  T('ชมรมและกิจกรรมนักศึกษา', 'Clubs & Student Life', '🎉', 'สังคมและวัฒนธรรม', ['ชมรม', 'club', 'สโมสร', 'รับน้อง']),
+  T('ดาราศาสตร์', 'Astronomy', '🔭', 'วิทยาศาสตร์', ['ดาว', 'astronomy', 'อวกาศ']),
+  T('การแพทย์', 'Medicine', '🩺', 'วิทยาศาสตร์', ['แพทย์', 'medical', 'โรค']),
+  T('เคมีและชีววิทยา', 'Chemistry & Biology', '🧪', 'วิทยาศาสตร์', ['เคมี', 'ชีวะ', 'biology', 'chemistry']),
+  T('คณิตศาสตร์', 'Mathematics', '➗', 'วิทยาศาสตร์', ['คณิต', 'math']),
+  T('เกษตรและอาหารแห่งอนาคต', 'Agritech', '🌾', 'วิทยาศาสตร์', ['เกษตร', 'agriculture', 'smart farm']),
+];
+export const topicOf = (id: string) => INTEREST_TOPICS.find((t) => t.id === id);
+export const topicLabel = (id: string) => { const t = topicOf(id); return t ? bi(t.en, t.id) : id; };
+/** สีพื้นของการ์ดแต่ละหมวด (หน้า Pinterest) */
+export const INTEREST_COLOR: Record<Interest, string> = {
+  'เทคโนโลยี': '#e6e0ff', 'สุขภาพ': '#ddf5e8', 'ธุรกิจ': '#fff1d6', 'ศิลปะและการออกแบบ': '#ffe0ee', 'การศึกษา': '#dfeeff', 'สิ่งแวดล้อม': '#e2f6d9',
+  'กีฬา': '#ffe6d9', 'ดนตรี': '#f1e0ff', 'อาสาสมัคร': '#fde8e8', 'สังคมและวัฒนธรรม': '#fff4c9', 'วิทยาศาสตร์': '#dcf4f7', 'อาหาร': '#ffead1',
+};
+export const PREFERENCE_TEXT_MAX = 2000;
+export const preferencesSchema = z.object({
+  interests: z.array(z.enum(INTERESTS)).max(12).default([]),
+  topics: z.array(z.string().refine((t) => !!topicOf(t), bi('Unknown topic', 'ไม่รู้จักหัวข้อนี้'))).max(60).default([]),
+  preferenceText: z.string().trim().max(PREFERENCE_TEXT_MAX).default(''),
+}).refine((v) => v.interests.length + v.topics.length > 0, { message: bi('Choose at least 1 interest', 'เลือกอย่างน้อย 1 ความสนใจ'), path: ['topics'] });
+export type PreferencesInput = z.input<typeof preferencesSchema>;
+
+const STOPWORDS = new Set(['และ', 'หรือ', 'ที่', 'ชอบ', 'ฉัน', 'เรา', 'ผม', 'หนู', 'มาก', 'ค่ะ', 'ครับ', 'คะ', 'นะ', 'เป็น', 'มี', 'ได้', 'ใน', 'การ', 'กับ', 'ให้', 'ไป', 'มา', 'จะ', 'ก็', 'แต่', 'ของ', 'อยาก', 'เวลา', 'ช่วง', 'นี้', 'ตอน', 'คือ', 'เรื่อง', 'อะไร', 'แบบ', 'เลย', 'ด้วย', 'หา', 'สาย', 'แถว', 'ไหน', 'บ้าง', 'กำลัง', 'สนใจ', 'อยู่', 'ทุก', 'วัน', 'the', 'and', 'like', 'love', 'with', 'for', 'about', 'really', 'very', 'looking', 'want', 'into']);
+/**
+ * ดึงคำสำคัญจากข้อความ "บอกเราเกี่ยวกับความชอบของคุณ" (ตัดคำภาษาไทยด้วย Intl.Segmenter) — ใช้จับคู่กับโพสต์ในฟีด
+ * (เวอร์ชันแรกใช้คำสำคัญ ต่อไปเปลี่ยนเป็นให้ AI วิเคราะห์ได้โดยไม่ต้องแก้ส่วนอื่น)
+ */
+export function preferenceKeywords(text: string | null | undefined, max = 40): string[] {
+  if (!text?.trim()) return [];
+  const out = new Set<string>();
+  const Seg = (Intl as unknown as { Segmenter?: new (l: string, o: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string; isWordLike?: boolean }> } }).Segmenter;
+  const words = Seg ? [...new Seg('th', { granularity: 'word' }).segment(text.toLowerCase())].filter((w) => w.isWordLike).map((w) => w.segment) : text.toLowerCase().split(/[\s,.!?;:()"'/]+/);
+  // หัวข้อที่ตรงกับข้อความ (เช่นเขียนว่า "ชอบไปคาเฟ่") — คำที่เป็นส่วนของหัวข้อนั้นไม่ต้องแยกนับซ้ำ
+  const low = text.toLowerCase();
+  const hit = INTEREST_TOPICS.map((t) => ({ t, k: t.keywords.filter((k) => k.length >= 2 && low.includes(k.toLowerCase())) })).filter((x) => x.k.length);
+  const covered = hit.flatMap((x) => x.k.map((k) => k.toLowerCase()));
+  const topicIds = hit.map((x) => x.t.id);
+  for (const w of words) {
+    const k = w.trim();
+    const thai = /[\u0E00-\u0E7F]/.test(k);
+    if (k.length < (thai ? 3 : 2) || STOPWORDS.has(k) || /^\d+$/.test(k) || covered.some((c) => c.includes(k))) continue;
+    out.add(k);
+    if (out.size + topicIds.length >= max) break;
+  }
+  return [...topicIds, ...out];
+}
+
 /** ชื่อคณะ/ความสนใจเก็บในฐานข้อมูลเป็นภาษาไทย — แสดงผลภาษาอังกฤษด้วยตารางนี้ */
 export const FACULTY_EN: Record<(typeof FACULTIES)[number], string> = {
   'มนุษยศาสตร์': 'Humanities', 'ศึกษาศาสตร์': 'Education', 'วิจิตรศิลป์': 'Fine Arts', 'สังคมศาสตร์': 'Social Sciences',
@@ -111,7 +225,8 @@ export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(50),
   faculty: z.enum(FACULTIES),
   studyYear: z.number().int().min(1).max(8),
-  interests: z.array(z.enum(INTERESTS)).min(1, bi('Choose at least 1 interest', 'เลือกอย่างน้อย 1 ความสนใจ')).max(12),
+  /** ตั้งค่าที่หน้า "ปรับแต่งความชอบ" (PATCH /me/preferences) — ส่งมาด้วยก็ได้ (เข้ากันกับของเดิม) */
+  interests: z.array(z.enum(INTERESTS)).max(12).optional(),
   bio: z.string().trim().max(300).optional(),
   major: z.string().trim().max(80).optional(),
   skills: z.array(z.string().trim().min(1).max(24)).max(8).optional(),
@@ -135,6 +250,12 @@ export interface MeResponse {
   faculty: string | null;
   studyYear: number | null;
   interests: string[];
+  /** หัวข้อละเอียดที่เลือก (INTEREST_TOPICS) */
+  interestTopics: string[];
+  /** "บอกเราเกี่ยวกับความชอบของคุณ" */
+  preferenceText: string | null;
+  /** ตั้งค่าโปรไฟล์ครบ (ชื่อ คณะ ชั้นปี) */
+  profileDone: boolean;
   bio: string | null;
   major: string | null;
   skills: string[];
@@ -770,7 +891,7 @@ export type FeedItem =
   | { kind: 'event'; id: string; score: number; reasons: string[]; event: EventSummary }
   | { kind: 'tutor'; id: string; score: number; reasons: string[]; tutor: TutorPostSummary };
 
-export interface FeedViewer { interests: string[]; faculty: string | null; /** แท็กของกิจกรรมที่กด "สนใจ" ไว้ */ savedTags?: string[] }
+export interface FeedViewer { interests: string[]; faculty: string | null; /** แท็กของกิจกรรมที่กด "สนใจ" ไว้ */ savedTags?: string[]; /** หัวข้อละเอียดที่เลือก */ topics?: string[]; /** คำสำคัญจากข้อความเล่าความชอบ (preferenceKeywords) */ keywords?: string[] }
 
 /**
  * คะแนนจับคู่ของโพสต์ในฟีด "ฟีดของคุณ" (docs/coin-rules.md ข้อ 1: รางวัลสูงช่วยดันฟีด แต่เป็นแค่ปัจจัยหนึ่ง)
@@ -786,6 +907,16 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
   const reasons = matched.map((t) => bi(`You like ${INTEREST_EN[t as keyof typeof INTEREST_EN] ?? t}`, `สนใจ${t}`));
   let score = matched.length * 2;
   let relevant = matched.length > 0;
+  // หัวข้อละเอียด + ข้อความเล่าความชอบ: จับคู่กับชื่อ/รายละเอียด/แท็กของโพสต์
+  const text = (item.kind === 'survey' ? `${item.survey.title} ${item.survey.description ?? ''} ${item.survey.tags.join(' ')}` : `${item.event.title} ${item.event.hostName} ${item.event.location} ${item.event.tags.join(' ')}`).toLowerCase();
+  const topicHit = (viewer.topics ?? []).map(topicOf).filter((t): t is InterestTopic => !!t && t.keywords.some((k) => k.length >= 2 && text.includes(k.toLowerCase()))).slice(0, 2);
+  if (topicHit.length) { score += topicHit.length * 1.5; relevant = true; reasons.unshift(...topicHit.map((t) => bi(`You like ${t.en}`, `สนใจ${t.id}`))); }
+  const kwHit = (viewer.keywords ?? []).filter((k) => {
+    if (topicHit.some((t) => t.id === k)) return false;
+    const tp = topicOf(k); // คำสำคัญที่เป็นหัวข้อ → ใช้ keywords ของหัวข้อนั้นจับคู่
+    return tp ? tp.keywords.some((w) => w.length >= 2 && text.includes(w.toLowerCase())) : text.includes(k);
+  }).slice(0, 2);
+  if (kwHit.length) { score += kwHit.length; relevant = true; reasons.push(bi('Matches what you told us', 'ตรงกับที่คุณเล่าไว้')); }
   if (item.kind === 'survey') {
     const s = item.survey;
     if (viewer.faculty && s.ownerFaculty === viewer.faculty) { score += 1; relevant = true; reasons.push(bi('Your faculty', 'คณะเดียวกับคุณ')); }

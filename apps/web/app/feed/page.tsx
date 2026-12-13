@@ -3,7 +3,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Building2, GraduationCap, Sparkles } from 'lucide-react';
-import { facultyLabel, FEED_TABS, interestLabel, type FeedItem, type FeedTab } from '@tembo/shared';
+import { facultyLabel, FEED_TABS, interestLabel, topicLabel, type FeedItem, type FeedTab } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs, useMe } from '@/components/shell';
@@ -35,7 +35,7 @@ function Feed() {
   const shown = tab === 'foryou' ? withFeatured(items, ads) : items;
 
   const subtitle = tab === 'foryou'
-    ? `${t('Picked from your interests', 'เลือกจากความสนใจของคุณ')}: ${me.interests.map((i) => p(interestLabel(i))).join(', ')}`
+    ? `${t('Picked from your interests', 'เลือกจากความสนใจของคุณ')}: ${(me.interestTopics.length ? me.interestTopics.slice(0, 5).map((i) => p(topicLabel(i))) : me.interests.map((i) => p(interestLabel(i)))).join(', ')}${me.interestTopics.length > 5 ? ` +${me.interestTopics.length - 5}` : ''}`
     : tab === 'faculty'
       ? (me.faculty ? t(`News and activities from ${p(facultyLabel(me.faculty))}`, `ข่าวสารและกิจกรรมของ${p(facultyLabel(me.faculty))}`) : t('Set your faculty to see this', 'ตั้งค่าคณะก่อนจึงจะเห็นส่วนนี้'))
       : t('Official announcements and activities from the university', 'ประกาศและกิจกรรมทางการจากมหาวิทยาลัย');
@@ -47,7 +47,7 @@ function Feed() {
       <SubTabs label={t('Feed', 'ฟีด')} items={SUBMENU} active={tab} onSelect={(k) => router.replace(k === 'foryou' ? '/feed' : `/feed?tab=${k}`, { scroll: false })} />
       {tab === 'foryou' && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-4 shrink-0 text-primary" />
-          <span>{t('Sorted by how well posts match your interests. Higher rewards help a little.', 'เรียงจากความตรงกับความสนใจก่อน รางวัลสูงช่วยดันได้บ้าง')} <Link href="/onboarding" className="font-bold whitespace-nowrap text-primary">{t('Edit interests', 'ปรับความสนใจ')}</Link></span>
+          <span>{t('Sorted by how well posts match your interests. Higher rewards help a little.', 'เรียงจากความตรงกับความสนใจก่อน รางวัลสูงช่วยดันได้บ้าง')} <Link href="/preferences" className="font-bold whitespace-nowrap text-primary">{t('Edit interests', 'ปรับความสนใจ')}</Link></span>
         </p>
       )}
       {tab !== 'foryou' && (
