@@ -28,6 +28,7 @@ import { AdminReportsController, ChatController, ChatService } from './chat/chat
 import { AdminTutorController, BookingsController, TutorsController } from './tutors/tutors.controller';
 import { TutorsService } from './tutors/tutors.service';
 import { SocietyController, SocietyService } from './society/society';
+import { OfficialPostersController } from './users/official';
 
 @Controller('health')
 class HealthController {
@@ -40,7 +41,7 @@ class HealthController {
     JwtModule.registerAsync({ global: true, useFactory: () => ({ secret: config.jwtSecret }) }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
   ],
-  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController],
+  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController, OfficialPostersController],
   providers: [
     { provide: APP_GUARD, useClass: ClientThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: LangInterceptor },

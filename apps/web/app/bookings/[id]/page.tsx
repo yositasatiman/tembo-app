@@ -31,7 +31,7 @@ function Booking({ id }: { id: string }) {
   useEffect(() => { api<TutorBookingItem>(`/bookings/${id}`).then(setB).catch(() => setB(null)); }, [id]);
 
   if (b === undefined) return <Spinner />;
-  if (!b) return <EmptyState icon={<CalendarDays />} title={t('Booking not found', 'ไม่พบการจอง')} action={<Link href="/tutors?filter=booked" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('My bookings', 'การจองของฉัน')}</Link>} />;
+  if (!b) return <EmptyState icon={<CalendarDays />} title={t('Booking not found', 'ไม่พบการจอง')} action={<Link href="/tutors?filter=bookings" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('My bookings', 'การจองของฉัน')}</Link>} />;
   const learner = b.role === 'LEARNER';
   const other = learner ? b.tutor : b.learner;
 
@@ -59,7 +59,7 @@ function Booking({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-md space-y-3">
-      <Link href={learner ? '/tutors?filter=booked' : '/tutors?filter=class'} className="inline-flex items-center gap-1 text-sm font-bold text-primary"><ArrowLeft className="size-4" />{learner ? t('My bookings', 'การจองของฉัน') : t('My classes', 'คลาสที่สอน')}</Link>
+      <Link href={learner ? '/tutors?filter=bookings' : '/tutors?filter=myclasses&view=schedule'} className="inline-flex items-center gap-1 text-sm font-bold text-primary"><ArrowLeft className="size-4" />{learner ? t('My bookings', 'การจองของฉัน') : t('My classes', 'คลาสที่สอน')}</Link>
       <div className="flex items-start justify-between gap-2">
         <div className="leading-tight">
           <p className="text-[11px] font-bold tracking-wide text-primary">{t('TUTOR', 'ติวเตอร์')}</p>

@@ -171,43 +171,47 @@ model User {
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
-  wallet        Wallet?
-  sessions      Session[]
-  surveys       Survey[]
-  contributions SurveyContribution[]
-  responses     SurveyResponse[]
-  events        Event[]
-  registrations EventRegistration[]
-  eventHides    EventHide[]
-  surveyStarts  SurveyStart[]
-  notifications Notification[]
-  redemptions   RewardRedemption[]
-  surveyDrafts  SurveyDraft[]
-  eventSaves    EventSave[]
-  savedSurveys  SurveySave[]
+  wallet            Wallet?
+  sessions          Session[]
+  surveys           Survey[]
+  contributions     SurveyContribution[]
+  responses         SurveyResponse[]
+  events            Event[]
+  registrations     EventRegistration[]
+  eventHides        EventHide[]
+  surveyStarts      SurveyStart[]
+  notifications     Notification[]
+  redemptions       RewardRedemption[]
+  surveyDrafts      SurveyDraft[]
+  eventSaves        EventSave[]
+  savedSurveys      SurveySave[]
   /// เวลาที่ใช้งานแอปล่าสุด (ใช้แสดง "ออนไลน์" ในแชท) — อัปเดตไม่เกินนาทีละครั้ง
-  lastSeenAt    DateTime?
-  activeDays    UserActiveDay[]
-  questClaims   QuestClaim[]
-  chatsA        Conversation[]       @relation("ChatA")
-  chatsB        Conversation[]       @relation("ChatB")
-  messages      ChatMessage[]
-  blocks        UserBlock[]          @relation("Blocker")
-  blockedBy     UserBlock[]          @relation("Blocked")
-  reportsMade   UserReport[]         @relation("Reporter")
-  reportsGot    UserReport[]         @relation("Reported")
-  tutorPosts    TutorPost[]
-  tutorBookings TutorBooking[]       @relation("TutorSide")
-  learnBookings TutorBooking[]       @relation("LearnerSide")
-  tutorReviews  TutorReview[]        @relation("ReviewAuthor")
+  lastSeenAt        DateTime?
+  activeDays        UserActiveDay[]
+  questClaims       QuestClaim[]
+  chatsA            Conversation[]       @relation("ChatA")
+  chatsB            Conversation[]       @relation("ChatB")
+  messages          ChatMessage[]
+  blocks            UserBlock[]          @relation("Blocker")
+  blockedBy         UserBlock[]          @relation("Blocked")
+  reportsMade       UserReport[]         @relation("Reporter")
+  reportsGot        UserReport[]         @relation("Reported")
+  tutorPosts        TutorPost[]
+  tutorBookings     TutorBooking[]       @relation("TutorSide")
+  learnBookings     TutorBooking[]       @relation("LearnerSide")
+  tutorReviews      TutorReview[]        @relation("ReviewAuthor")
   /// โปรไฟล์ Society
-  bio           String?
-  major         String?
-  skills        String[]             @default([])
+  bio               String?
+  major             String?
+  skills            String[]             @default([])
   /// แสดงในหน้า "หาเพื่อน" ของ Society
-  discoverable  Boolean              @default(true)
-  friendsA      Friendship[]         @relation("FriendA")
-  friendsB      Friendship[]         @relation("FriendB")
+  discoverable      Boolean              @default(true)
+  friendsA          Friendship[]         @relation("FriendA")
+  friendsB          Friendship[]         @relation("FriendB")
+  /// สิทธิ์โพสต์เนื้อหาทางการ (แอดมินมอบให้): ระดับมหาวิทยาลัย / ระดับคณะ (คณะของตัวเอง)
+  canPostUniversity Boolean              @default(false)
+  canPostFaculty    Boolean              @default(false)
+  tutorSaves        TutorSave[]
 }
 
 model EmailOtp {
@@ -736,6 +740,7 @@ model TutorPost {
   updatedAt    DateTime       @updatedAt
   bookings     TutorBooking[]
   reviews      TutorReview[]
+  saves        TutorSave[]
 
   @@index([archivedAt, open, createdAt])
   @@index([tutorId])
@@ -834,4 +839,16 @@ model Friendship {
   @@unique([aId, bId])
   @@index([bId, status])
   @@index([aId, status])
+}
+
+/// บันทึกโพสต์ติวเตอร์ (Saved รวมทุกประเภท)
+model TutorSave {
+  postId    String
+  post      TutorPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+
+  @@id([postId, userId])
+  @@index([userId, createdAt])
 }

@@ -41,7 +41,7 @@ export default function OnboardingPage() {
     try {
       const extra = skill.trim() && !skills.includes(skill.trim()) ? [...skills, skill.trim().slice(0, 24)].slice(0, 8) : skills;
       await patch<MeResponse>('/me/profile', { displayName, faculty, studyYear, interests, bio, major, skills: extra, discoverable });
-      router.replace('/feed');
+      router.replace('/explore');
     } catch (err) { setError((err as Error).message); } finally { setLoading(false); }
   }
 

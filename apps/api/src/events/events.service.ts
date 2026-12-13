@@ -66,7 +66,20 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── สร้าง ─────────────
 
+  /** กิจกรรมประเภท University / Faculty ต้องมีสิทธิ์โพสต์ทางการที่แอดมินมอบให้ */
+  private async assertCategory(userId: string, category: string) {
+    if (category !== 'UNIVERSITY' && category !== 'FACULTY') return;
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { role: true, canPostUniversity: true, canPostFaculty: true } });
+    const ok = u?.role === 'ADMIN' || (category === 'UNIVERSITY' ? u?.canPostUniversity : u?.canPostFaculty);
+    if (!ok) {
+      throw new ForbiddenException(category === 'UNIVERSITY'
+        ? bi('Only approved university accounts can post University events. Choose Club, or ask an admin for access.', 'กิจกรรมระดับมหาวิทยาลัยโพสต์ได้เฉพาะบัญชีที่ได้รับอนุญาต เลือกประเภทชมรม หรือขอสิทธิ์จากแอดมิน')
+        : bi('Only approved faculty accounts can post Faculty events. Choose Club, or ask an admin for access.', 'กิจกรรมระดับคณะโพสต์ได้เฉพาะบัญชีที่ได้รับอนุญาต เลือกประเภทชมรม หรือขอสิทธิ์จากแอดมิน'));
+    }
+  }
+
   async create(userId: string, input: CreateEventInput): Promise<EventDetail> {
+    await this.assertCategory(userId, input.category);
     const q = quoteEvent(input);
     const id = await this.prisma.$transaction(async (tx) => {
       const escrow = await tx.wallet.create({ data: { kind: 'ESCROW' } });
@@ -323,6 +336,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
    * - เปลี่ยนวันเวลา/สถานที่หลังเผยแพร่ → แจ้งเตือนผู้ลงทะเบียนและคิวรอ และส่งแจ้งเตือนใกล้เริ่มใหม่ตามเวลาใหม่
    */
   async update(userId: string, id: string, input: UpdateEventInput): Promise<EventDetail> {
+    if (input.category) await this.assertCategory(userId, input.category);
     await this.prisma.$transaction(async (tx) => {
       const e = await this.lock(tx, id);
       if (e.organizerId !== userId) throw new ForbiddenException(bi('Only the organizer can edit this event', 'แก้ไขได้เฉพาะผู้จัด'));

@@ -40,7 +40,7 @@ function EditTutor({ id }: { id: string }) {
   }
   async function remove() {
     if (!window.confirm(t('Delete this post? Booked lessons stay as they are.', 'ลบโพสต์นี้? คาบที่จองไว้แล้วยังอยู่ตามเดิม'))) return;
-    try { await api(`/tutors/${id}`, { method: 'DELETE' }); router.replace('/tutors?filter=board'); } catch (e) { setError((e as Error).message); }
+    try { await api(`/tutors/${id}`, { method: 'DELETE' }); router.replace('/tutors?filter=myclasses'); } catch (e) { setError((e as Error).message); }
   }
   return (
     <div className="mx-auto max-w-2xl space-y-[10px]">

@@ -69,7 +69,7 @@ function TutorDetail({ id }: { id: string }) {
           <div className="flex flex-wrap gap-2 border-t border-border/50 pt-3">
             <Link href={`/tutors/${p.id}/edit`} className="flex items-center gap-1 rounded-xl bg-lavender-soft px-3 py-2 text-xs font-bold text-primary"><Pencil className="size-3.5" />{t('Edit post', 'แก้ไขโพสต์')}</Link>
             <button type="button" onClick={toggleOpen} className={cx('rounded-xl px-3 py-2 text-xs font-bold', p.open ? 'bg-muted text-muted-foreground' : 'bg-success-soft text-success')}>{p.open ? t('Pause bookings', 'ปิดรับจองชั่วคราว') : t('Open bookings', 'เปิดรับจอง')}</button>
-            <Link href="/tutors?filter=class" className="rounded-xl bg-lavender-soft px-3 py-2 text-xs font-bold text-primary">{t('My classes', 'คลาสที่สอน')}</Link>
+            <Link href="/tutors?filter=myclasses&view=schedule" className="rounded-xl bg-lavender-soft px-3 py-2 text-xs font-bold text-primary">{t('My classes', 'คลาสที่สอน')}</Link>
           </div>
         )}
       </section>

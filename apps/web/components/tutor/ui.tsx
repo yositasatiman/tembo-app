@@ -1,6 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { BadgeCheck, CalendarDays, Clock3, Star } from 'lucide-react';
+import { useState } from 'react';
+import { BadgeCheck, Bookmark, CalendarDays, Clock3, Star } from 'lucide-react';
+import { api, post } from '@/lib/api';
 import { TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, type BookingPhase, type TutorBookingItem, type TutorPostSummary, type TutorBookingStatus } from '@tembo/shared';
 import { cx } from '@/components/ui';
 import { useT, type TFn } from '@/lib/i18n';
@@ -45,10 +47,27 @@ export function RatingLine({ rating, count }: { rating: number | null; count: nu
 }
 
 /** Figma: TUTOR / Browse — การ์ดติวเตอร์ */
-export function TutorCard({ p }: { p: TutorPostSummary }) {
+export function TutorCard({ p, reason, onToast }: { p: TutorPostSummary; reason?: string; onToast?: (m: string) => void }) {
   const { t, p: pick, lang } = useT();
+  const [saved, setSaved] = useState(p.saved);
+  async function toggleSave() {
+    const next = !saved;
+    setSaved(next);
+    try {
+      if (next) await post(`/tutors/${p.id}/save`); else await api(`/tutors/${p.id}/save`, { method: 'DELETE' });
+      onToast?.(next ? t('Saved', 'บันทึกแล้ว') : t('Removed from saved', 'เอาออกจากที่บันทึกแล้ว'));
+    } catch (e) { setSaved(!next); onToast?.((e as Error).message); }
+  }
   return (
     <article className="space-y-2.5 rounded-[20px] bg-card p-4 shadow-card">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-extrabold tracking-wide text-primary uppercase">{t('Tutor', 'ติวเตอร์')}{reason ? <span className="ml-1.5 font-bold normal-case text-muted-foreground">· {reason}</span> : null}</span>
+        {!p.isMine && (
+          <button type="button" onClick={toggleSave} aria-pressed={saved} aria-label={saved ? t('Remove from saved', 'เอาออกจากที่บันทึก') : t('Save', 'บันทึก')} className="rounded-full p-1 text-muted-foreground hover:text-primary">
+            <Bookmark className={cx('size-[18px]', saved && 'fill-primary text-primary')} />
+          </button>
+        )}
+      </div>
       <div className="flex items-start gap-3">
         <TutorAvatar name={p.tutor.name} />
         <div className="min-w-0 flex-1">

@@ -6,7 +6,7 @@ import { assertLedgerInvariant, createTestApp, makeUser, resetDb } from './helpe
 const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 const base = {
   title: 'Campus Night Market', description: 'Student-run food stalls and live music', hostName: 'CMU Student Union',
-  category: 'UNIVERSITY', tags: ['อาหาร', 'ดนตรี'], location: 'Ang Kaew', startsAt: inHours(48), endsAt: inHours(52),
+  category: 'CLUB', tags: ['อาหาร', 'ดนตรี'], location: 'Ang Kaew', startsAt: inHours(48), endsAt: inHours(52),
 };
 
 describe('Events: แก้ไข / ปิดรับสมัคร / กลุ่มเป้าหมาย / สนใจ / กิจกรรมของฉัน / แจ้งเตือน / ฉบับร่าง', () => {

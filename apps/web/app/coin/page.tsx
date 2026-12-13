@@ -51,7 +51,7 @@ function Coin() {
       </section>
 
       <div className="grid grid-cols-2 gap-2">
-        <Link href="/feed?tab=foryou" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white"><Sparkles className="size-[18px]" />{t('Earn Coin', 'หาเหรียญ')}</Link>
+        <Link href="/feed" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white"><Sparkles className="size-[18px]" />{t('Earn Coin', 'หาเหรียญ')}</Link>
         <Link href="/surveys/new" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] border border-input bg-card text-[15px] font-bold"><ClipboardList className="size-[18px]" />{t('Use Coin', 'ใช้เหรียญ')}</Link>
       </div>
       <Link href="/rewards" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-coin text-[15px] font-bold text-indigo"><Gift className="size-[18px]" />{t('Redeem rewards', 'แลกของรางวัล')}</Link>

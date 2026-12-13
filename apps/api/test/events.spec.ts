@@ -9,7 +9,7 @@ const base = {
   title: 'Campus Night Market',
   description: 'ตลาดนัดกลางคืนของนักศึกษา มีอาหารและดนตรีสด',
   hostName: 'สโมสรนักศึกษา มช.',
-  category: 'UNIVERSITY',
+  category: 'CLUB',
   tags: ['อาหาร', 'ดนตรี'],
   location: 'อ่างแก้ว มช.',
   startsAt: inHours(48),
@@ -32,6 +32,8 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
   /** สร้าง Event แล้วให้แอดมินอนุมัติ */
   async function publish(body: Record<string, unknown> = {}, organizerBalance = 100) {
     const org = await makeUser(app, { balance: organizerBalance, name: 'Organizer' });
+    // ประเภท University / Faculty ต้องมีสิทธิ์โพสต์ทางการ
+    if (body.category === 'FACULTY' || body.category === 'UNIVERSITY') await prisma.user.update({ where: { id: org.user.id }, data: { canPostFaculty: true, canPostUniversity: true } });
     const admin = await makeUser(app, { role: 'ADMIN', balance: 0 });
     const ev = (await org.agent.post('/events').send({ ...base, ...body }).expect(201)).body;
     await admin.agent.post(`/admin/events/${ev.id}/review`).send({ approve: true }).expect(200);

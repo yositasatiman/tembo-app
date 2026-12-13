@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   bookingOutcomeSchema, cancelBookingSchema, CreateBookingInput, createBookingSchema, CreateTutorPostInput, createTutorPostSchema,
-  reportReviewSchema, resolveBookingSchema, TUTOR_FILTERS, TutorFilter, TutorReviewInput, tutorReviewSchema, UpdateTutorPostInput, updateTutorPostSchema,
+  reportReviewSchema, resolveBookingSchema, TutorReviewInput, tutorReviewSchema, UpdateTutorPostInput, updateTutorPostSchema,
 } from '@tembo/shared';
 import type { z } from 'zod';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
@@ -17,7 +17,7 @@ export class TutorsController {
 
   @Get()
   list(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
-    const filter = (TUTOR_FILTERS as readonly string[]).includes(q.filter) ? (q.filter as TutorFilter) : 'all';
+    const filter = (['all', 'mytutor', 'board', 'saved'] as const).find((x) => x === q.filter) ?? 'all';
     return this.tutors.list(u.id, { filter, q: q.q, subject: q.subject, mode: q.mode, maxPrice: num(q.maxPrice), minRating: num(q.minRating), when: q.when, part: q.part, sort: q.sort });
   }
 
@@ -37,6 +37,13 @@ export class TutorsController {
 
   @Patch(':id')
   update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(updateTutorPostSchema)) body: UpdateTutorPostInput) { return this.tutors.update(u.id, id, body); }
+
+  @Post(':id/save')
+  @HttpCode(200)
+  save(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.tutors.save(u.id, id, true); }
+
+  @Delete(':id/save')
+  unsave(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.tutors.save(u.id, id, false); }
 
   @Delete(':id')
   archive(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.tutors.archive(u.id, id); }

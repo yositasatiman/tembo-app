@@ -10,7 +10,7 @@ export default function Home() {
   const { t } = useT();
   useEffect(() => {
     getMe()
-      .then((me) => router.replace(me.onboarded ? '/feed' : '/onboarding'))
+      .then((me) => router.replace(me.onboarded ? '/explore' : '/onboarding'))
       .catch(() => router.replace('/login'));
   }, [router]);
   return <div className="flex min-h-screen flex-col items-center justify-center gap-3"><Logo size="lg" /><p className="text-sm text-muted-foreground">{t('Loading…', 'กำลังโหลด…')}</p></div>;

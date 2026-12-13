@@ -30,6 +30,8 @@ export class UsersService {
       cmuEmail: u.cmuEmail,
       cmuVerified: !!u.cmuVerifiedAt,
       role: u.role,
+      canPostUniversity: u.canPostUniversity || u.role === 'ADMIN',
+      canPostFaculty: u.canPostFaculty || u.role === 'ADMIN',
       referralCode: u.referralCode,
       onboarded: !!(u.displayName && u.faculty && u.studyYear && u.interests.length),
       balance: u.wallet?.balance ?? 0,

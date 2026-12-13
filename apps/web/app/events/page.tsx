@@ -3,34 +3,35 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarDays, FilePen, SlidersHorizontal, Trash2, X } from 'lucide-react';
-import { bi, EVENT_CATEGORY_LABEL, EVENT_FILTERS, type DraftSummary, type EventFilter, type EventSummary } from '@tembo/shared';
+import { bi, EVENT_FILTERS, pick, type DraftSummary, type EventFilter, type EventSummary } from '@tembo/shared';
 import { api, post } from '@/lib/api';
-import { AppShell, FeedTabs, PageHeading } from '@/components/shell';
+import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
 import { EventCard } from '@/components/event/card';
 import { Select } from '@/components/form';
-import { buttonCls, Chip, cx, EmptyState, fmtDate, Spinner, Toast } from '@/components/ui';
+import { buttonCls, cx, EmptyState, fmtDate, Spinner, Toast } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
+/** เมนู Events: All / University / Faculty / Clubs / Saved / My Events */
 const FILTER_LABEL: Record<EventFilter, string> = {
-  all: bi('All', 'ทั้งหมด'), ...EVENT_CATEGORY_LABEL, mine: bi('My Event', 'กิจกรรมของฉัน'), saved: bi('Interested', 'ที่สนใจ'),
+  all: bi('All', 'ทั้งหมด'), UNIVERSITY: bi('University', 'มหาวิทยาลัย'), FACULTY: bi('Faculty', 'คณะ'), CLUB: bi('Clubs', 'ชมรม'),
+  saved: bi('Saved', 'บันทึกไว้'), mine: bi('My Events', 'กิจกรรมของฉัน'),
 };
 
-/** แท็บย่อยของ "กิจกรรมของฉัน" */
+/** My Events: กิจกรรมที่ฉันจัด (เผยแพร่ / ฉบับร่าง / ปิดแล้ว) + กิจกรรมที่ฉันเข้าร่วม */
 const MINE_TABS = [
-  { key: 'upcoming', en: 'Upcoming', th: 'กำลังจะมา' },
-  { key: 'organizing', en: 'Organizing', th: 'ที่ฉันจัด' },
-  { key: 'attended', en: 'Attended', th: 'เข้าร่วมแล้ว' },
-  { key: 'past', en: 'Past', th: 'ผ่านไปแล้ว' },
-  { key: 'cancelled', en: 'Cancelled', th: 'ยกเลิก' },
+  { key: 'published', en: 'Published', th: 'เผยแพร่อยู่' },
+  { key: 'drafts', en: 'Drafts', th: 'ฉบับร่าง' },
+  { key: 'closed', en: 'Closed', th: 'ปิดแล้ว' },
+  { key: 'joined', en: 'Joined', th: 'ที่ฉันเข้าร่วม' },
 ] as const;
 type MineTab = (typeof MINE_TABS)[number]['key'];
 const ended = (e: EventSummary) => e.status === 'ENDED' || new Date(e.endsAt) <= new Date();
+const LEGACY_MINE: Record<string, MineTab> = { organizing: 'published', upcoming: 'joined', attended: 'joined', past: 'joined', cancelled: 'joined' };
 const MINE_MATCH: Record<MineTab, (e: EventSummary) => boolean> = {
-  upcoming: (e) => !e.isOrganizer && !!e.myStatus && e.status !== 'CANCELLED' && !ended(e),
-  organizing: (e) => e.isOrganizer,
-  attended: (e) => !e.isOrganizer && e.myCheckedIn,
-  past: (e) => !e.isOrganizer && !!e.myStatus && !e.myCheckedIn && e.status !== 'CANCELLED' && ended(e),
-  cancelled: (e) => !e.isOrganizer && (e.myCancelled || (!!e.myStatus && e.status === 'CANCELLED')),
+  published: (e) => e.isOrganizer && (e.status === 'PUBLISHED' || e.status === 'PENDING_REVIEW') && !ended(e),
+  drafts: () => false,
+  closed: (e) => e.isOrganizer && (ended(e) || e.status === 'CANCELLED' || e.status === 'REJECTED'),
+  joined: (e) => !e.isOrganizer && (!!e.myStatus || e.myCheckedIn || e.myCancelled),
 };
 
 // ───────── ตัวกรอง (Figma: SEARCH / Event Filters) ─────────
@@ -96,7 +97,7 @@ function Events() {
   const raw = params.get('filter') ?? 'all';
   const filter: EventFilter = (EVENT_FILTERS as readonly string[]).includes(raw) ? (raw as EventFilter) : 'all';
   const q = (params.get('q') ?? '').trim();
-  const mineTab: MineTab = MINE_TABS.some((x) => x.key === params.get('tab')) ? (params.get('tab') as MineTab) : 'upcoming';
+  const mineTab: MineTab = MINE_TABS.some((x) => x.key === params.get('tab')) ? (params.get('tab') as MineTab) : LEGACY_MINE[params.get('tab') ?? ''] ?? 'published';
   const f = readFilters(params);
   const nActive = activeCount(f);
   const [rows, setRows] = useState<EventSummary[] | null>(null);
@@ -145,24 +146,21 @@ function Events() {
     if (mine) return rows.filter(MINE_MATCH[mineTab]);
     return applyFilters(rows, f);
   }, [rows, mine, mineTab, params.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const showDrafts = mine && mineTab === 'organizing' && drafts.length > 0;
+  const showDrafts = mine && mineTab === 'drafts' && drafts.length > 0;
 
   return (
     <div className="space-y-3">
-      <PageHeading title={q ? t(`Search “${q}”`, `ค้นหา “${q}”`) : t('Discover Event', 'ค้นพบกิจกรรม')} subtitle={t('Meet people, learn and explore campus', 'พบเพื่อนใหม่ เรียนรู้ และออกไปสำรวจรอบ มช.')} create={{ href: '/events/new', label: t('Create', 'สร้าง') }} />
+      <PageHeading title={q ? t(`Search “${q}”`, `ค้นหา “${q}”`) : t('Discover Event', 'ค้นพบกิจกรรม')} subtitle={t('Meet people, learn and explore campus', 'พบเพื่อนใหม่ เรียนรู้ และออกไปสำรวจรอบ มช.')} create={{ label: t('Create', 'สร้าง') }} />
       <FeedTabs active="event" />
-      <div role="tablist" aria-label={t('Event type', 'ประเภทกิจกรรม')} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
-        {EVENT_FILTERS.map((x) => (
-          <Chip key={x} active={filter === x} onClick={() => router.replace(x === 'all' ? `/events${q ? `?q=${encodeURIComponent(q)}` : ''}` : `/events?filter=${x}${q ? `&q=${encodeURIComponent(q)}` : ''}`)}>{p(FILTER_LABEL[x])}</Chip>
-        ))}
-      </div>
+      <SubTabs label={t('Events', 'กิจกรรม')} items={EVENT_FILTERS.map((x) => ({ key: x, en: pick(FILTER_LABEL[x], 'en'), th: pick(FILTER_LABEL[x], 'th') }))} active={filter}
+        onSelect={(x) => router.replace(x === 'all' ? `/events${q ? `?q=${encodeURIComponent(q)}` : ''}` : `/events?filter=${x}${q ? `&q=${encodeURIComponent(q)}` : ''}`)} />
 
       {mine ? (
         <div role="tablist" aria-label={t('My events', 'กิจกรรมของฉัน')} className="-mx-5 flex gap-1.5 overflow-x-auto px-5">
           {MINE_TABS.map((x) => {
-            const n = rows?.filter(MINE_MATCH[x.key]).length ?? 0;
+            const n = x.key === 'drafts' ? drafts.length : rows?.filter(MINE_MATCH[x.key]).length ?? 0;
             return (
-              <button key={x.key} type="button" role="tab" aria-selected={mineTab === x.key} onClick={() => go({ tab: x.key === 'upcoming' ? null : x.key })}
+              <button key={x.key} type="button" role="tab" aria-selected={mineTab === x.key} onClick={() => go({ tab: x.key === 'published' ? null : x.key })}
                 className={cx('shrink-0 rounded-full px-3 py-1.5 text-xs font-bold', mineTab === x.key ? 'bg-indigo text-white' : 'bg-card text-muted-foreground hover:text-indigo')}>
                 {t(x.en, x.th)}{n > 0 && <span className="ml-1 opacity-70">{n}</span>}
               </button>

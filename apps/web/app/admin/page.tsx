@@ -11,6 +11,7 @@ import { AdminRewards } from './rewards';
 import { GrantCoins } from './grant-coins';
 import { AdminReports } from './reports';
 import { AdminDisputes } from './disputes';
+import { OfficialPosters } from './official';
 
 interface Pending {
   id: string; title: string; description: string | null; questionCount: number; rewardPerResponse: number;
@@ -38,6 +39,7 @@ export default function AdminPage() {
         <Admin />
         <AdminRewards />
         <GrantCoins />
+        <OfficialPosters />
         <AdminDisputes />
         <AdminReports />
       </div>

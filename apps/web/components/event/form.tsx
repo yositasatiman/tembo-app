@@ -9,6 +9,7 @@ import { CoinWord, useT, type TFn } from '@/lib/i18n';
 import { bareInput, DateField, FieldError, fieldBox, Req, Select } from '@/components/form';
 import { cx } from '@/components/ui';
 import { EventCover } from './cover';
+import { useMe } from '@/components/shell';
 
 /** ค่าในฟอร์มกิจกรรม (ใช้ทั้งหน้าสร้าง หน้าแก้ไข และฉบับร่าง) — วันที่ YYYY-MM-DD, เวลา HH:MM ตามเวลาเครื่อง */
 export interface EventForm {
@@ -166,6 +167,7 @@ type SetFn = <K extends keyof EventForm>(k: K, v: EventForm[K]) => void;
 /** ช่องกรอกทั้งหมด (Figma: FEED / Create Post — การ์ด, * แดง, ข้อความเตือนใต้ช่อง) */
 export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set: SetFn; errOf: (k: EventField) => string | undefined; mode: 'create' | 'edit'; locked?: ReactNode }) {
   const { t, p } = useT();
+  const { me } = useMe();
   const q = quoteEvent({ rewardPerCheckIn: f.withReward ? f.reward || 0 : 0, rewardSlots: f.withReward ? f.slots || 0 : 0 });
   return (
     <>
@@ -190,7 +192,8 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
         </F>
         <F label={t('Category', 'ประเภท')} required error={errOf('category')}>
           <Select label={t('Category', 'ประเภท')} icon={<Shapes />} placeholder={t('Select a category', 'เลือกประเภท')} invalid={!!errOf('category')} value={f.category || null}
-            options={EVENT_CATEGORIES.map((c) => ({ value: c, label: p(EVENT_CATEGORY_LABEL[c]) }))} onChange={(v) => set('category', v)} />
+            options={EVENT_CATEGORIES.filter((c) => c === 'CLUB' || c === f.category || (c === 'UNIVERSITY' ? me.canPostUniversity : me.canPostFaculty)).map((c) => ({ value: c, label: p(EVENT_CATEGORY_LABEL[c]) }))} onChange={(v) => set('category', v)} />
+          {!(me.canPostUniversity && me.canPostFaculty) && <p className="text-[11px] text-muted-foreground">{t('University and Faculty events are posted by approved accounts only. Ask an admin if you represent one.', 'กิจกรรมระดับมหาวิทยาลัย/คณะโพสต์ได้เฉพาะบัญชีที่ได้รับอนุญาต ถ้าเป็นตัวแทนหน่วยงาน ติดต่อแอดมินเพื่อขอสิทธิ์')}</p>}
         </F>
         <div className="flex flex-col gap-[5px]">
           <span className="text-xs font-bold text-indigo">{t('Tags', 'แท็ก')} <span className="font-normal text-muted-foreground">{t(`(up to ${EVENT_RULES.MAX_TAGS}, used to match people’s interests)`, `(ไม่เกิน ${EVENT_RULES.MAX_TAGS} ใช้จับคู่กับความสนใจ)`)}</span></span>

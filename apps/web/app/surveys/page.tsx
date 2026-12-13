@@ -6,18 +6,28 @@ import { ClipboardList, FilePen, History, SlidersHorizontal, Trash2, X } from 'l
 import { EST_MINUTES, SURVEY_CATEGORIES, SURVEY_HISTORY_LABEL, type DraftSummary, type SurveyCategory, type SurveyHistoryItem, type SurveySummary } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { useT } from '@/lib/i18n';
-import { AppShell, FeedTabs, PageHeading } from '@/components/shell';
+import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
 import { SurveyCard } from '@/components/survey/card';
 import { Select } from '@/components/form';
-import { buttonCls, Chip, cx, EmptyState, fmtDate, Progress, Spinner, Toast } from '@/components/ui';
+import { buttonCls, cx, EmptyState, fmtDate, Progress, Spinner, Toast } from '@/components/ui';
 
+/** เมนู Surveys: All / Shortest / Rewards / Saved / My Surveys (ประวัติการตอบเข้าได้จากเมนูโปรไฟล์ ?tab=history) */
 const FILTERS = [
   { key: 'all', en: 'All', th: 'ทั้งหมด' },
-  { key: 'history', en: 'History', th: 'ประวัติการตอบ' },
+  { key: 'shortest', en: 'Shortest', th: 'ใช้เวลาน้อยสุด' },
+  { key: 'rewards', en: 'Rewards', th: 'มีรางวัล' },
   { key: 'saved', en: 'Saved', th: 'บันทึกไว้' },
-  { key: 'mine', en: 'My Survey', th: 'แบบสอบถามของฉัน' },
+  { key: 'mine', en: 'My Surveys', th: 'แบบสอบถามของฉัน' },
+  { key: 'history', en: 'History', th: 'ประวัติการตอบ' },
 ] as const;
 type Filter = (typeof FILTERS)[number]['key'];
+/** สถานะใน My Surveys */
+const MINE_STATUS = [
+  { key: 'published', en: 'Published', th: 'เผยแพร่อยู่' },
+  { key: 'draft', en: 'Drafts', th: 'ฉบับร่าง' },
+  { key: 'closed', en: 'Closed', th: 'ปิดแล้ว' },
+] as const;
+type MineStatus = (typeof MINE_STATUS)[number]['key'];
 
 const SORTS = [
   { value: 'recommended', en: 'Recommended', th: 'แนะนำ' },
@@ -84,7 +94,10 @@ function Surveys() {
   const mine = filter === 'mine';
   const isHistory = filter === 'history';
   const source = mine ? '/surveys/mine' : filter === 'saved' ? '/surveys/saved' : '/surveys';
-  const f = readFilters(params);
+  const mineStatus: MineStatus = MINE_STATUS.some((x) => x.key === params.get('status')) ? (params.get('status') as MineStatus) : 'published';
+  const base = readFilters(params);
+  // เมนูย่อย Shortest / Rewards = ค่าตั้งต้นของการเรียง/กรอง
+  const f: Filters = filter === 'shortest' && !params.get('sort') ? { ...base, sort: 'quick' } : filter === 'rewards' && !params.get('sort') ? { ...base, sort: 'reward' } : base;
   const nActive = activeCount(f);
 
   function setFilters(next: Partial<Filters> | null) {
@@ -121,15 +134,32 @@ function Surveys() {
   }
 
   const fKey = params.toString();
-  const list = useMemo(() => (rows ? applyFilters(rows, f) : null), [rows, fKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useMemo(() => {
+    if (!rows) return null;
+    let r = rows;
+    if (filter === 'rewards') r = r.filter((s) => s.rewardPerResponse > 0);
+    if (filter === 'shortest') r = r.filter((s) => s.estMinutes !== null);
+    if (mine) r = r.filter((s) => (mineStatus === 'closed' ? s.status !== 'OPEN' : mineStatus === 'published' ? s.status === 'OPEN' : false));
+    return applyFilters(r, f);
+  }, [rows, fKey, mineStatus, filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mineCount = (k: MineStatus) => (k === 'draft' ? drafts.length : (rows ?? []).filter((s) => (k === 'closed' ? s.status !== 'OPEN' : s.status === 'OPEN')).length);
 
   return (
     <div className="space-y-3">
-      <PageHeading title={t('Survey', 'แบบสอบถาม')} subtitle={t('Share your thoughts and get rewarded!', 'แบ่งปันความคิดเห็นแล้วรับเหรียญ')} create={{ href: '/surveys/new', label: t('Create', 'สร้าง') }} />
+      <PageHeading title={t('Survey', 'แบบสอบถาม')} subtitle={t('Share your thoughts and get rewarded!', 'แบ่งปันความคิดเห็นแล้วรับเหรียญ')} create={{ label: t('Create', 'สร้าง') }} />
       <FeedTabs active="survey" />
-      <div role="tablist" aria-label={t('Filters', 'ตัวกรอง')} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
-        {FILTERS.map((x) => <Chip key={x.key} active={filter === x.key} onClick={() => router.replace(x.key === 'all' ? '/surveys' : `/surveys?tab=${x.key}`)}>{t(x.en, x.th)}</Chip>)}
-      </div>
+      <SubTabs label={t('Surveys', 'แบบสอบถาม')} items={FILTERS.filter((x) => x.key !== 'history' || filter === 'history').map((x) => ({ ...x }))} active={filter}
+        onSelect={(k) => router.replace(k === 'all' ? '/surveys' : `/surveys?tab=${k}`)} />
+      {mine && (
+        <div role="tablist" className="flex gap-1 rounded-full bg-card p-1 shadow-card">
+          {MINE_STATUS.map((x) => (
+            <button key={x.key} type="button" role="tab" aria-selected={mineStatus === x.key} onClick={() => router.replace(`/surveys?tab=mine${x.key === 'published' ? '' : `&status=${x.key}`}`, { scroll: false })}
+              className={cx('flex-1 rounded-full py-2 text-xs font-bold', mineStatus === x.key ? 'bg-indigo text-white' : 'text-muted-foreground')}>
+              {t(x.en, x.th)} <span className="opacity-70">{mineCount(x.key)}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {isHistory ? <HistoryList items={history} /> : <>
       <div className="flex items-center justify-between gap-2">
         <button type="button" onClick={() => setPanel((v) => !v)} aria-expanded={panel} aria-controls="survey-filters"
@@ -162,16 +192,16 @@ function Surveys() {
           <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="size-4 accent-primary" checked={f.hide} onChange={(e) => setFilters({ hide: e.target.checked })} />{t('Hide surveys I answered', 'ซ่อนที่ตอบแล้ว')}</label>
         </div>
       )}
-      {mine && drafts.length > 0 && (
+      {mine && mineStatus === 'draft' && drafts.length > 0 && (
         <div className="space-y-2.5">
           {drafts.map((d) => <DraftCard key={d.id} d={d} onDelete={() => removeDraft(d)} />)}
         </div>
       )}
       {list === null ? <Spinner />
         : list.length === 0 ? (
-          rows?.length ? <EmptyState icon={<SlidersHorizontal />} title={t('No surveys match these filters', 'ไม่มีแบบสอบถามที่ตรงกับตัวกรอง')} text={t('Try removing a filter.', 'ลองเอาตัวกรองบางอันออก')}
+          rows?.length && !mine ? <EmptyState icon={<SlidersHorizontal />} title={t('No surveys match these filters', 'ไม่มีแบบสอบถามที่ตรงกับตัวกรอง')} text={t('Try removing a filter.', 'ลองเอาตัวกรองบางอันออก')}
             action={<button type="button" onClick={() => setFilters(null)} className={buttonCls('primary', 'sm')}>{t('Clear filters', 'ล้างตัวกรอง')}</button>} />
-          : mine && drafts.length ? null : <EmptyState icon={<ClipboardList />} title={mine ? t('No surveys created yet.', 'คุณยังไม่ได้โพสต์แบบสอบถาม') : filter === 'saved' ? t('No saved surveys yet', 'ยังไม่ได้บันทึกแบบสอบถาม') : t('No open surveys yet', 'ยังไม่มีแบบสอบถามที่เปิดรับ')}
+          : mine && mineStatus === 'draft' && drafts.length ? null : <EmptyState icon={<ClipboardList />} title={mine ? (mineStatus === 'draft' ? t('No drafts', 'ไม่มีฉบับร่าง') : mineStatus === 'closed' ? t('No closed surveys', 'ยังไม่มีแบบสอบถามที่ปิดแล้ว') : t('No published surveys yet.', 'ยังไม่มีแบบสอบถามที่เผยแพร่อยู่')) : filter === 'saved' ? t('No saved surveys yet', 'ยังไม่ได้บันทึกแบบสอบถาม') : t('No open surveys yet', 'ยังไม่มีแบบสอบถามที่เปิดรับ')}
             text={mine ? t('Post a research survey and reward participants with Coin.', 'โพสต์แบบสอบถามงานวิจัย แล้วให้เหรียญเป็นรางวัลกับผู้ตอบ') : t('Be the first to post one!', 'เป็นคนแรกที่โพสต์เลย')}
             action={<Link href="/surveys/new" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Post a survey', 'โพสต์แบบสอบถาม')}</Link>} />
         ) : <div className="space-y-2.5">{list.map((s) => <SurveyCard key={s.id} s={s} onToast={setToast} />)}</div>}

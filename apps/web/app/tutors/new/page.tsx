@@ -70,7 +70,7 @@ function NewTutor() {
       </div>
       <div role="tablist" className="flex gap-1 rounded-full bg-card p-1 shadow-card">
         <span role="tab" aria-selected className="flex-1 rounded-full bg-primary py-2 text-center text-sm font-bold text-white">{t('Create', 'สร้าง')}</span>
-        <Link role="tab" aria-selected={false} href="/tutors?filter=board" className="flex-1 rounded-full py-2 text-center text-sm font-bold text-muted-foreground hover:text-indigo">{t('My Post', 'โพสต์ของฉัน')}</Link>
+        <Link role="tab" aria-selected={false} href="/tutors?filter=myclasses" className="flex-1 rounded-full py-2 text-center text-sm font-bold text-muted-foreground hover:text-indigo">{t('My Post', 'โพสต์ของฉัน')}</Link>
       </div>
       {tried && <ErrorSummary title={t('Your post needs a little more detail!', 'โพสต์ยังกรอกไม่ครบ!')} items={summary} />}
       <TutorFields f={f} set={set} errOf={errOf} />
@@ -86,7 +86,7 @@ function NewTutor() {
           <p className="mt-3 text-xl font-extrabold">{t('Draft Saved!', 'บันทึกร่างแล้ว!')}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t('Find it later under Tutor → My board.', 'กลับมาแก้ต่อได้ที่ ติวเตอร์ → บอร์ดของฉัน')}</p>
           <div className="mt-4 flex gap-2">
-            <Link href="/tutors?filter=board" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-indigo">{t('My board', 'บอร์ดของฉัน')}</Link>
+            <Link href="/tutors?filter=myclasses" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-indigo">{t('My board', 'บอร์ดของฉัน')}</Link>
             <Button type="button" className="flex-1" onClick={() => setSaved(false)}>{t('Continue Edit', 'แก้ไขต่อ')}</Button>
           </div>
         </Modal>
@@ -97,7 +97,7 @@ function NewTutor() {
           <p className="mt-3 text-xl font-extrabold">{t('You’re live!', 'โพสต์แล้ว!')}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t('Students can now find and book you.', 'นักศึกษาค้นหาและจองคุณได้แล้ว')}</p>
           <div className="mt-4 flex gap-2">
-            <Link href="/tutors?filter=board" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-indigo">{t('My board', 'บอร์ดของฉัน')}</Link>
+            <Link href="/tutors?filter=myclasses" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-indigo">{t('My board', 'บอร์ดของฉัน')}</Link>
             <Button type="button" className="flex-1" onClick={() => router.replace(`/tutors/${created.id}`)}>{t('View post', 'ดูโพสต์')}</Button>
           </div>
         </Modal>

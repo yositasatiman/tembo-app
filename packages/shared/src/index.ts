@@ -142,6 +142,9 @@ export interface MeResponse {
   cmuEmail: string | null;
   cmuVerified: boolean;
   role: 'MEMBER' | 'ADMIN';
+  /** สิทธิ์โพสต์เนื้อหาทางการ (แอดมินมอบให้) */
+  canPostUniversity: boolean;
+  canPostFaculty: boolean;
   referralCode: string;
   onboarded: boolean;
   balance: number;
@@ -682,7 +685,8 @@ export type ReviewEventInput = z.infer<typeof reviewEventSchema>;
 
 export type EventStatus = 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'CANCELLED' | 'ENDED';
 export type RegistrationStatus = 'REGISTERED' | 'WAITLISTED' | 'CANCELLED';
-export const EVENT_FILTERS = ['all', 'UNIVERSITY', 'FACULTY', 'CLUB', 'mine', 'saved'] as const;
+/** เมนู Events: All / University / Faculty / Clubs / Saved / My Events */
+export const EVENT_FILTERS = ['all', 'UNIVERSITY', 'FACULTY', 'CLUB', 'saved', 'mine'] as const;
 export type EventFilter = (typeof EVENT_FILTERS)[number];
 
 export interface EventSummary {
@@ -750,12 +754,17 @@ export interface CheckInResponse { checkedInAt: string; reward: number; balance:
 
 // ───────────────────────── ฟีดรวม + จับคู่ความสนใจ (ขั้นที่ 5) ─────────────────────────
 
-export const FEED_TABS = ['all', 'foryou'] as const;
+/** เมนู Feed: For You (ตามความสนใจ) / Faculty (คณะของฉัน) / University (ทางการ) */
+export const FEED_TABS = ['foryou', 'faculty', 'university'] as const;
+/** เมนู All (Explore Everything): ใหม่สุด / ใกล้หมดเขต / รางวัลสูงสุด / บันทึกไว้ — รวมทุกประเภท */
+export const EXPLORE_SORTS = ['newest', 'closing', 'rewards', 'saved'] as const;
+export type ExploreSort = (typeof EXPLORE_SORTS)[number];
 export type FeedTab = (typeof FEED_TABS)[number];
 
 export type FeedItem =
   | { kind: 'survey'; id: string; score: number; reasons: string[]; survey: SurveySummary }
-  | { kind: 'event'; id: string; score: number; reasons: string[]; event: EventSummary };
+  | { kind: 'event'; id: string; score: number; reasons: string[]; event: EventSummary }
+  | { kind: 'tutor'; id: string; score: number; reasons: string[]; tutor: TutorPostSummary };
 
 export interface FeedViewer { interests: string[]; faculty: string | null; /** แท็กของกิจกรรมที่กด "สนใจ" ไว้ */ savedTags?: string[] }
 
@@ -1112,7 +1121,7 @@ export interface TutorPerson { id: string; name: string; faculty: string | null;
 export interface TutorPostSummary {
   id: string; tutor: TutorPerson; subject: TutorSubject; topic: string; description: string; tags: string[];
   pricePerHour: number; mode: TutorMode; place: string | null; coverUrl: string | null; durations: number[];
-  rating: number | null; ratingCount: number; bookingCount: number; open: boolean;
+  rating: number | null; ratingCount: number; bookingCount: number; open: boolean; saved: boolean;
   /** เวลาว่างใกล้ที่สุดที่จองได้ (ไม่มี = null) */
   nextSlot: string | null; isMine: boolean; createdAt: string;
 }
@@ -1124,7 +1133,8 @@ export interface TutorPostDetail extends TutorPostSummary {
   bookBlocked: string | null;
 }
 export interface TutorSlot { startsAt: string; available: boolean }
-export const TUTOR_FILTERS = ['all', 'class', 'booked', 'mytutor', 'board'] as const;
+/** เมนู Tutor: All (ติวเตอร์) / Classes (คลาสเรียน) / My Bookings / My Classes */
+export const TUTOR_FILTERS = ['all', 'classes', 'bookings', 'myclasses'] as const;
 export type TutorFilter = (typeof TUTOR_FILTERS)[number];
 
 export const createBookingSchema = z.object({
@@ -1203,3 +1213,6 @@ export interface FriendsResponse {
   incoming: (SocietyPerson & { message: string | null; at: string })[];
   outgoing: (SocietyPerson & { at: string })[];
 }
+
+export interface OfficialPoster { id: string; name: string; email: string; faculty: string | null; canPostUniversity: boolean; canPostFaculty: boolean }
+export const officialPosterSchema = z.object({ email: z.string().trim().toLowerCase().email(), canPostUniversity: z.boolean(), canPostFaculty: z.boolean() });

@@ -2,20 +2,23 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { BookOpen, CalendarDays, GraduationCap, Pencil, SlidersHorizontal, Star, Users, Wallet, X } from 'lucide-react';
+import { BadgeCheck, BookOpen, CalendarDays, GraduationCap, Pencil, SlidersHorizontal, Star, Users, Wallet, X } from 'lucide-react';
 import {
   TUTOR_FILTERS, TUTOR_SUBJECT_LABEL, TUTOR_SUBJECTS, type DraftSummary, type TutorBoard, type TutorBookingItem, type TutorFilter, type TutorPostSummary,
 } from '@tembo/shared';
 import { api } from '@/lib/api';
-import { AppShell, FeedTabs, PageHeading } from '@/components/shell';
-import { BookingCard, TutorCard } from '@/components/tutor/ui';
-import { Chip, cx, EmptyState, Spinner } from '@/components/ui';
+import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
+import { BookingCard, fmtSlot, RatingLine, TutorAvatar, TutorCard } from '@/components/tutor/ui';
+import { cx, EmptyState, Spinner } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
+/** เมนู Tutor: All (รายชื่อติวเตอร์) / Classes (คลาสเรียน) / My Bookings / My Classes */
 const TABS: Record<TutorFilter, { en: string; th: string }> = {
-  all: { en: 'All', th: 'ทั้งหมด' }, class: { en: 'Class', th: 'คลาสที่สอน' }, booked: { en: 'Booked', th: 'ที่จองไว้' },
-  mytutor: { en: 'My tutor', th: 'ติวเตอร์ของฉัน' }, board: { en: 'My board', th: 'บอร์ดของฉัน' },
+  all: { en: 'All', th: 'ติวเตอร์ทั้งหมด' }, classes: { en: 'Classes', th: 'คลาสเรียน' },
+  bookings: { en: 'My Bookings', th: 'การจองของฉัน' }, myclasses: { en: 'My Classes', th: 'คลาสของฉัน' },
 };
+/** ลิงก์เดิม (?filter=class/booked/board/mytutor) ยังใช้ได้ */
+const LEGACY: Record<string, TutorFilter> = { class: 'myclasses', board: 'myclasses', booked: 'bookings', mytutor: 'bookings' };
 const FILTER_KEYS = ['subject', 'mode', 'when', 'part', 'minRating', 'maxPrice', 'sort'] as const;
 
 export default function TutorsPage() {
@@ -28,7 +31,7 @@ function Tutors() {
   const router = useRouter();
   const params = useSearchParams();
   const raw = params.get('filter') ?? 'all';
-  const filter: TutorFilter = (TUTOR_FILTERS as readonly string[]).includes(raw) ? (raw as TutorFilter) : 'all';
+  const filter: TutorFilter = (TUTOR_FILTERS as readonly string[]).includes(raw) ? (raw as TutorFilter) : LEGACY[raw] ?? 'all';
   const q = (params.get('q') ?? '').trim();
 
   function go(next: Record<string, string | null>) {
@@ -39,14 +42,12 @@ function Tutors() {
 
   return (
     <div className="space-y-3">
-      <PageHeading title={q ? t(`Search “${q}”`, `ค้นหา “${q}”`) : t('Find a tutor', 'หาติวเตอร์')} subtitle={t('Learn faster with verified student tutors', 'เรียนเก่งขึ้นกับรุ่นพี่ที่ยืนยันตัวตนแล้ว')} create={{ href: '/tutors/new', label: t('Create', 'สร้าง') }} />
+      <PageHeading title={q ? t(`Search “${q}”`, `ค้นหา “${q}”`) : t('Find a tutor', 'หาติวเตอร์')} subtitle={t('Learn faster with verified student tutors', 'เรียนเก่งขึ้นกับรุ่นพี่ที่ยืนยันตัวตนแล้ว')} create={{ label: t('Create', 'สร้าง') }} />
       <FeedTabs active="tutor" />
-      <div role="tablist" className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
-        {TUTOR_FILTERS.map((x) => <Chip key={x} active={filter === x} onClick={() => router.replace(x === 'all' ? '/tutors' : `/tutors?filter=${x}`)}>{t(TABS[x].en, TABS[x].th)}</Chip>)}
-      </div>
-      {filter === 'all' || filter === 'mytutor' ? <PostList filter={filter} params={params} go={go} />
-        : filter === 'board' ? <Board />
-          : <Bookings role={filter === 'class' ? 'tutor' : 'learner'} />}
+      <SubTabs label={t('Tutor', 'ติวเตอร์')} items={TUTOR_FILTERS.map((x) => ({ key: x, ...TABS[x] }))} active={filter} onSelect={(x) => router.replace(x === 'all' ? '/tutors' : `/tutors?filter=${x}`)} />
+      {filter === 'all' || filter === 'classes' ? <PostList filter={filter} params={params} go={go} />
+        : filter === 'myclasses' ? <MyClasses params={params} go={go} />
+          : <Bookings role="learner" />}
     </div>
   );
 }
@@ -56,17 +57,21 @@ function PostList({ filter, params, go }: { filter: TutorFilter; params: URLSear
   const [rows, setRows] = useState<TutorPostSummary[] | null>(null);
   const [panel, setPanel] = useState(false);
   const qs = new URLSearchParams();
-  if (filter !== 'all') qs.set('filter', filter);
   for (const k of ['q', ...FILTER_KEYS]) { const v = params.get(k); if (v) qs.set(k, v); }
   const key = qs.toString();
+  const tutorId = params.get('tutor');
   useEffect(() => { setRows(null); api<TutorPostSummary[]>(`/tutors${key ? `?${key}` : ''}`).then(setRows).catch(() => setRows([])); }, [key]);
+  const shown = rows && tutorId ? rows.filter((r) => r.tutor.id === tutorId) : rows;
   const nActive = FILTER_KEYS.filter((k) => k !== 'sort' && params.get(k)).length;
   const v = (k: string, d = '') => params.get(k) ?? d;
   const clear = () => go(Object.fromEntries(FILTER_KEYS.map((k) => [k, null])));
 
   return (
     <>
-      {filter === 'all' && (
+      {tutorId && shown?.[0] && (
+        <p className="flex items-center justify-between rounded-2xl bg-lavender-soft p-3 text-xs text-indigo">{t(`Classes by ${shown[0].tutor.name}`, `คลาสของ ${shown[0].tutor.name}`)}<button type="button" onClick={() => go({ tutor: null })} className="font-bold text-primary">{t('Show all', 'ดูทั้งหมด')}</button></p>
+      )}
+      {(
         <>
           <div className="flex items-center justify-between gap-2">
             <button type="button" onClick={() => setPanel((x) => !x)} aria-expanded={panel}
@@ -98,13 +103,69 @@ function PostList({ filter, params, go }: { filter: TutorFilter; params: URLSear
           )}
         </>
       )}
-      {rows === null ? <Spinner /> : !rows.length ? (
-        filter === 'mytutor'
-          ? <EmptyState icon={<GraduationCap />} title={t('No tutors yet', 'ยังไม่มีติวเตอร์ของคุณ')} text={t('Tutors you book will show up here.', 'ติวเตอร์ที่คุณเคยจองจะแสดงที่นี่')} action={<Link href="/tutors" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Find a tutor', 'หาติวเตอร์')}</Link>} />
-          : nActive ? <EmptyState icon={<SlidersHorizontal />} title={t('No tutors match these filters', 'ไม่มีติวเตอร์ที่ตรงกับตัวกรอง')} action={<button type="button" onClick={clear} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Clear filters', 'ล้างตัวกรอง')}</button>} />
+      {shown === null || shown === undefined ? <Spinner /> : !shown.length ? (
+        nActive ? <EmptyState icon={<SlidersHorizontal />} title={t('No tutors match these filters', 'ไม่มีติวเตอร์ที่ตรงกับตัวกรอง')} action={<button type="button" onClick={clear} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Clear filters', 'ล้างตัวกรอง')}</button>} />
             : <EmptyState icon={<GraduationCap />} title={t('No tutors yet', 'ยังไม่มีติวเตอร์')} text={t('Good at something? Be the first to teach.', 'เก่งวิชาไหน มาเป็นติวเตอร์คนแรกกัน')} action={<Link href="/tutors/new" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Become a tutor', 'สมัครเป็นติวเตอร์')}</Link>} />
-      ) : <div className="space-y-3">{rows.map((x) => <TutorCard key={x.id} p={x} />)}</div>}
+      ) : filter === 'all' && !tutorId ? <div className="space-y-3">{groupByTutor(shown).map((g) => <TutorPersonCard key={g.tutor.id} g={g} onOpen={() => go({ filter: 'classes', tutor: g.tutor.id })} />)}</div>
+        : <div className="space-y-3">{shown.map((x) => <TutorCard key={x.id} p={x} />)}</div>}
     </>
+  );
+}
+
+type TutorGroup = { tutor: TutorPostSummary['tutor']; posts: TutorPostSummary[]; rating: number | null; count: number; minPrice: number; nextSlot: string | null };
+/** รวมโพสต์ตามติวเตอร์ (เมนู All = รายชื่อติวเตอร์) */
+function groupByTutor(rows: TutorPostSummary[]): TutorGroup[] {
+  const m = new Map<string, TutorPostSummary[]>();
+  for (const r of rows) m.set(r.tutor.id, [...(m.get(r.tutor.id) ?? []), r]);
+  return [...m.values()].map((posts) => {
+    const count = posts.reduce((s, x) => s + x.ratingCount, 0);
+    const sum = posts.reduce((s, x) => s + (x.rating ?? 0) * x.ratingCount, 0);
+    const slots = posts.map((x) => x.nextSlot).filter((x): x is string => !!x).sort();
+    return { tutor: posts[0].tutor, posts, rating: count ? Math.round((sum / count) * 10) / 10 : null, count, minPrice: Math.min(...posts.map((x) => x.pricePerHour)), nextSlot: slots[0] ?? null };
+  });
+}
+
+function TutorPersonCard({ g, onOpen }: { g: TutorGroup; onOpen: () => void }) {
+  const { t, lang } = useT();
+  return (
+    <article className="space-y-2.5 rounded-[20px] bg-card p-4 shadow-card">
+      <div className="flex items-start gap-3">
+        <TutorAvatar name={g.tutor.name} />
+        <div className="min-w-0 flex-1">
+          <Link href={`/society/u/${g.tutor.id}`} className="flex items-center gap-1 text-[15px] font-extrabold hover:text-primary">{g.tutor.name}{g.tutor.verified && <BadgeCheck className="size-4 shrink-0 text-success" />}</Link>
+          <RatingLine rating={g.rating} count={g.count} />
+        </div>
+        <div className="shrink-0 text-right leading-tight">
+          <p className="text-[10px] text-muted-foreground">{t('from', 'เริ่มต้น')}</p>
+          <p className="text-lg font-extrabold">฿{g.minPrice.toLocaleString()}</p>
+          <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {g.posts.map((x) => <Link key={x.id} href={`/tutors/${x.id}`} className="rounded-full bg-lavender px-2.5 py-1 text-[11px] font-bold text-indigo hover:bg-primary hover:text-white">{x.topic}</Link>)}
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        {g.nextSlot ? <span className="flex items-center gap-1.5 text-xs font-bold text-success"><CalendarDays className="size-4" />{fmtSlot(g.nextSlot, t, lang)}</span> : <span className="text-xs text-muted-foreground">{t('No free time soon', 'ยังไม่มีเวลาว่างเร็ว ๆ นี้')}</span>}
+        <button type="button" onClick={onOpen} className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white hover:bg-primary/90">{t(`${g.posts.length} class${g.posts.length > 1 ? 'es' : ''}`, `ดู ${g.posts.length} คลาส`)}</button>
+      </div>
+    </article>
+  );
+}
+
+/** My Classes: คลาสที่ฉันเปิดสอน (Draft / Published / Paused) + ตารางสอน (ผู้จอง) */
+function MyClasses({ params, go }: { params: URLSearchParams; go: (n: Record<string, string | null>) => void }) {
+  const { t } = useT();
+  const view = params.get('view') === 'schedule' ? 'schedule' : 'classes';
+  return (
+    <div className="space-y-3">
+      <div role="tablist" className="flex gap-1 rounded-full bg-card p-1 shadow-card">
+        {([['classes', 'My classes', 'คลาสที่เปิดสอน'], ['schedule', 'Teaching schedule', 'ตารางสอน']] as const).map(([k, en, th]) => (
+          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go({ view: k === 'classes' ? null : k })}
+            className={cx('flex-1 rounded-full py-2 text-xs font-bold', view === k ? 'bg-indigo text-white' : 'text-muted-foreground')}>{t(en, th)}</button>
+        ))}
+      </div>
+      {view === 'classes' ? <Board /> : <Bookings role="tutor" />}
+    </div>
   );
 }
 
@@ -128,7 +189,7 @@ function Bookings({ role }: { role: 'learner' | 'tutor' }) {
   useEffect(() => { setRows(null); api<TutorBookingItem[]>(`/bookings?role=${role}`).then(setRows).catch(() => setRows([])); }, [role]);
   if (!rows) return <Spinner />;
   if (!rows.length) return role === 'tutor'
-    ? <EmptyState icon={<BookOpen />} title={t('No classes yet', 'ยังไม่มีคลาส')} text={t('When students book you, their lessons show up here.', 'เมื่อมีคนจองเรียนกับคุณ คาบเรียนจะแสดงที่นี่')} action={<Link href="/tutors?filter=board" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('My board', 'บอร์ดของฉัน')}</Link>} />
+    ? <EmptyState icon={<BookOpen />} title={t('No classes yet', 'ยังไม่มีคลาส')} text={t('When students book you, their lessons show up here.', 'เมื่อมีคนจองเรียนกับคุณ คาบเรียนจะแสดงที่นี่')} action={<Link href="/tutors?filter=myclasses" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('My board', 'บอร์ดของฉัน')}</Link>} />
     : <EmptyState icon={<CalendarDays />} title={t('No bookings yet', 'ยังไม่มีการจอง')} text={t('Book a tutor and your lessons show up here.', 'จองติวเตอร์แล้วคาบเรียนจะแสดงที่นี่')} action={<Link href="/tutors" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Find a tutor', 'หาติวเตอร์')}</Link>} />;
   const active = rows.filter((b) => ['UPCOMING', 'IN_PROGRESS', 'AWAITING', 'DISPUTED'].includes(b.phase));
   const past = rows.filter((b) => !active.includes(b));

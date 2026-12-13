@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   BadgeCheck, Bell, CalendarDays, Check, ChevronRight, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search,
-  GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound,
+  GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, Compass, History,
 } from 'lucide-react';
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
@@ -48,6 +48,7 @@ function Shell({ children, requireOnboarded = true }: { children: ReactNode; req
 // ───────────── เมนู ─────────────
 
 const MAIN_NAV = [
+  { href: '/explore', en: 'All', th: 'ทั้งหมด', icon: Compass, match: (p: string) => p === '/explore' },
   { href: '/feed', en: 'Feed', th: 'ฟีด', icon: Home, match: (p: string) => p === '/feed' },
   { href: '/surveys', en: 'Surveys', th: 'แบบสอบถาม', icon: FileText, match: (p: string) => p.startsWith('/surveys') },
   { href: '/events', en: 'Events', th: 'กิจกรรม', icon: CalendarDays, match: (p: string) => p.startsWith('/events') },
@@ -159,10 +160,11 @@ function AccountMenu({ me }: { me: MeResponse }) {
           <hr className="mx-2 my-1.5 border-border" />
           <MenuItem href="/me" label={t('Profile', 'โปรไฟล์')} icon={UserRound} />
           <MenuItem href="/coin" label={`Coin · ${me.balance.toLocaleString()}`} icon={Coins} />
-          <MenuItem href="/surveys?filter=mine" label={t('My surveys', 'แบบสอบถามของฉัน')} icon={ClipboardList} />
+          <MenuItem href="/surveys?tab=mine" label={t('My surveys', 'แบบสอบถามของฉัน')} icon={ClipboardList} />
+          <MenuItem href="/surveys?tab=history" label={t('Survey history', 'ประวัติการตอบแบบสอบถาม')} icon={History} />
           <MenuItem href="/events?filter=mine" label={t('My events', 'กิจกรรมของฉัน')} icon={Ticket} />
           <MenuItem href="/society/friends" label={t('My friends', 'เพื่อนของฉัน')} icon={UsersRound} />
-          <MenuItem href="/tutors?filter=booked" label={t('My bookings', 'การจองของฉัน')} icon={GraduationCap} />
+          <MenuItem href="/tutors?filter=bookings" label={t('My bookings', 'การจองของฉัน')} icon={GraduationCap} />
           <MenuItem href="/quests" label={t('Quest progress', 'ความคืบหน้าภารกิจ')} icon={Trophy} />
           {me.role === 'ADMIN' && <MenuItem href="/admin" label={t('Admin', 'แอดมิน')} icon={ShieldCheck} />}
           <hr className="mx-2 my-1.5 border-border" />
@@ -180,13 +182,13 @@ function Header({ me }: { me: MeResponse }) {
   const [q, setQ] = useState(params.get('q') ?? '');
   function search(e: FormEvent) {
     e.preventDefault();
-    router.push(q.trim() ? `/feed?q=${encodeURIComponent(q.trim())}` : '/feed');
+    router.push(q.trim() ? `/explore?q=${encodeURIComponent(q.trim())}` : '/explore');
   }
   return (
     <header className="sticky top-0 z-40 bg-card/95 backdrop-blur-xl">
       <div className="mx-auto flex h-[58px] max-w-2xl items-center gap-2 px-3 sm:px-5">
         <MoreMenu isAdmin={me.role === 'ADMIN'} />
-        <Link href="/feed" className="text-xl font-extrabold tracking-tight text-indigo">TEMBO</Link>
+        <Link href="/explore" className="text-xl font-extrabold tracking-tight text-indigo">TEMBO</Link>
         <form onSubmit={search} role="search" className="relative ml-auto min-w-0 flex-1 sm:max-w-[320px]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-5 -translate-y-1/2 text-muted-foreground" />
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search', 'ค้นหา')}
@@ -252,11 +254,12 @@ export const announceUnread = (n: number) => window.dispatchEvent(new CustomEven
 
 // ───────────── แท็บฟีด (ใช้ทั้งหน้า ฟีด / แบบสอบถาม / Event) ─────────────
 
+/** เมนูหลัก 5 หมวด (Navigation Menu Structure): All · Feed · Surveys · Events · Tutor */
 const FEED_TABS = [
-  { key: 'all', en: 'All', th: 'ทั้งหมด', href: '/feed' },
-  { key: 'foryou', en: 'Your Feed', th: 'ฟีดของคุณ', href: '/feed?tab=foryou' },
-  { key: 'survey', en: 'Survey', th: 'แบบสอบถาม', href: '/surveys' },
-  { key: 'event', en: 'Event', th: 'กิจกรรม', href: '/events' },
+  { key: 'all', en: 'All', th: 'ทั้งหมด', href: '/explore' },
+  { key: 'feed', en: 'Feed', th: 'ฟีด', href: '/feed' },
+  { key: 'survey', en: 'Surveys', th: 'แบบสอบถาม', href: '/surveys' },
+  { key: 'event', en: 'Events', th: 'กิจกรรม', href: '/events' },
   { key: 'tutor', en: 'Tutor', th: 'ติวเตอร์', href: '/tutors' },
 ] as const;
 
@@ -264,7 +267,7 @@ const FEED_TABS = [
 export function FeedTabs({ active }: { active: (typeof FEED_TABS)[number]['key'] }) {
   const { t: tr } = useT();
   return (
-    <nav aria-label={tr('Feed type', 'ประเภทฟีด')} className="-mx-5 flex gap-[7px] overflow-x-auto px-5 pb-0.5">
+    <nav aria-label={tr('Main menu', 'เมนูหลัก')} className="-mx-5 flex gap-[7px] overflow-x-auto px-5 pb-0.5">
       {FEED_TABS.map((t) => (
         <Link key={t.key} href={t.href} aria-current={active === t.key ? 'page' : undefined}
           className={cx('shrink-0 rounded-full px-3 py-2 text-xs font-bold whitespace-nowrap',
@@ -274,15 +277,30 @@ export function FeedTabs({ active }: { active: (typeof FEED_TABS)[number]['key']
   );
 }
 
+/** เมนูย่อยของแต่ละหมวด (ชิปสีม่วงอ่อน ใต้เมนูหลัก) */
+export function SubTabs<K extends string>({ items, active, onSelect, label }: { items: { key: K; en: string; th: string; count?: number }[]; active: K; onSelect: (k: K) => void; label: string }) {
+  const { t } = useT();
+  return (
+    <div role="tablist" aria-label={label} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
+      {items.map((x) => (
+        <button key={x.key} type="button" role="tab" aria-selected={active === x.key} onClick={() => onSelect(x.key)}
+          className={cx('shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap', active === x.key ? 'bg-primary text-white' : 'bg-lavender-soft text-primary hover:bg-lavender')}>
+          {t(x.en, x.th)}{x.count ? <span className="ml-1 opacity-75">{x.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** หัวหน้า: ชื่อ + ปุ่มสร้าง + Coin (Figma: Results heading) */
-export function PageHeading({ title, subtitle, create }: { title: string; subtitle?: string; create?: { href: string; label: string } }) {
+export function PageHeading({ title, subtitle, create }: { title: string; subtitle?: string; create?: { href?: string; label: string } }) {
   const { me } = useMe();
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h1 className="min-w-0 truncate text-[22px] font-extrabold tracking-tight">{title}</h1>
         <div className="flex shrink-0 items-center gap-2">
-          {create && <Link href={create.href} className="rounded-full bg-primary px-3 py-2 text-[13px] font-bold text-white hover:bg-primary/90">{create.label} +</Link>}
+          {create && <Link href={create.href ?? '/create'} className="rounded-full bg-primary px-3 py-2 text-[13px] font-bold text-white hover:bg-primary/90">{create.label} +</Link>}
           <Link href="/coin" className="flex items-center gap-1 rounded-full bg-coin-soft px-3 py-2 text-[13px] font-bold"><Coins className="size-4 text-warning" />{me.balance.toLocaleString()}</Link>
         </div>
       </div>

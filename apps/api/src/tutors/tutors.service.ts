@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
   availabilitySchema, bi, BookingOutcome, pick, CreateBookingInput, CreateTutorPostInput, fmtDMYTime, REVIEW_TAGS, ReviewTag, TUTOR_RULES,
-  TUTOR_SUBJECT_LABEL, tutorDeposit, TutorBoard, TutorBookingItem, TutorFilter, TutorPerson, TutorPostDetail, TutorPostSummary, tutorPrice,
+  TUTOR_SUBJECT_LABEL, tutorDeposit, TutorBoard, TutorBookingItem, TutorPerson, TutorPostDetail, TutorPostSummary, tutorPrice,
   TutorReviewInput, TutorSlot, TutorSubject, UpdateTutorPostInput, type Availability, type BookingPhase,
 } from '@tembo/shared';
 import { LedgerService, Tx } from '../ledger/ledger.service';
@@ -20,7 +20,7 @@ const bookingInclude = { post: { select: { id: true, topic: true, subject: true,
 type BookingRow = Prisma.TutorBookingGetPayload<{ include: typeof bookingInclude }>;
 type Busy = { startsAt: Date; endsAt: Date }[];
 
-export interface TutorListQuery { filter?: TutorFilter; q?: string; subject?: string; mode?: string; maxPrice?: number; minRating?: number; when?: string; part?: string; sort?: string }
+export interface TutorListQuery { filter?: 'all' | 'mytutor' | 'board' | 'saved'; q?: string; subject?: string; mode?: string; maxPrice?: number; minRating?: number; when?: string; part?: string; sort?: string }
 
 /** วันที่ตามเวลาไทย → เวลาเริ่มวัน (UTC) */
 const dayStart = (key: string) => { const [y, m, d] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d) - BKK); };
@@ -104,11 +104,11 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── โพสต์ ─────────────
 
-  private summary(p: PostRow, viewerId: string, busy: Busy, now: Date): TutorPostSummary {
+  private summary(p: PostRow, viewerId: string, busy: Busy, now: Date, saved = false): TutorPostSummary {
     return {
       id: p.id, tutor: this.person(p.tutor), subject: p.subject as TutorSubject, topic: p.topic, description: p.description, tags: p.tags,
       pricePerHour: p.pricePerHour, mode: p.mode, place: p.place, coverUrl: p.coverUrl, durations: p.durations,
-      rating: p.ratingCount ? Math.round((p.ratingSum / p.ratingCount) * 10) / 10 : null, ratingCount: p.ratingCount, bookingCount: p.bookingCount,
+      rating: p.ratingCount ? Math.round((p.ratingSum / p.ratingCount) * 10) / 10 : null, ratingCount: p.ratingCount, bookingCount: p.bookingCount, saved,
       open: p.open && !p.archivedAt, nextSlot: p.open && !p.archivedAt ? this.nextSlots(p, busy, now, 1)[0] ?? null : null,
       isMine: p.tutorId === viewerId, createdAt: p.createdAt.toISOString(),
     };
@@ -122,6 +122,9 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
       where = { id: { in: mine.map((m) => m.postId) }, archivedAt: null };
     } else if (filter === 'board') {
       where = { tutorId: viewerId, archivedAt: null };
+    } else if (filter === 'saved') {
+      const saved = await this.prisma.tutorSave.findMany({ where: { userId: viewerId }, select: { postId: true } });
+      where = { id: { in: saved.map((x) => x.postId) }, archivedAt: null };
     }
     if (q.subject) where.subject = q.subject;
     if (q.mode === 'ONLINE' || q.mode === 'ONSITE') where.mode = { in: [q.mode, 'BOTH'] };
@@ -135,7 +138,8 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     }
     const rows = await this.prisma.tutorPost.findMany({ where, include: postInclude, orderBy: { createdAt: 'desc' }, take: 100 });
     const busy = await this.busyOf([...new Set(rows.map((r) => r.tutorId))], now);
-    let list = rows.map((p) => ({ p, s: this.summary(p, viewerId, busy.get(p.tutorId) ?? [], now) }));
+    const savedIds = await this.savedIds(viewerId, rows.map((r) => r.id));
+    let list = rows.map((p) => ({ p, s: this.summary(p, viewerId, busy.get(p.tutorId) ?? [], now, savedIds.has(p.id)) }));
     if (q.minRating) list = list.filter((x) => (x.s.rating ?? 0) >= q.minRating!);
     if (q.when === 'today' || q.when === 'week' || (q.part && q.part !== 'any')) {
       const days = q.when === 'today' ? 0 : q.when === 'week' ? 6 : 13;
@@ -175,7 +179,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     const viewer = await this.prisma.user.findUnique({ where: { id: viewerId }, select: { cmuVerifiedAt: true } });
     const open = p.open && !p.archivedAt;
     return {
-      ...this.summary(p, viewerId, busy, now),
+      ...this.summary(p, viewerId, busy, now, (await this.savedIds(viewerId, [id])).has(id)),
       experience: p.experience, availability: this.av(p.availability), nextSlots: open ? this.nextSlots(p, busy, now, 3) : [],
       reviews: reviews.map((r) => ({ id: r.id, author: r.author.displayName ?? bi('Student', 'นักศึกษา'), rating: r.rating, tags: r.tags as ReviewTag[], comment: r.comment, createdAt: r.createdAt.toISOString(), mine: r.authorId === viewerId })),
       tagCounts: REVIEW_TAGS.map((tag) => ({ tag, count: counts.get(tag) ?? 0 })).filter((x) => x.count > 0).sort((a, b) => b.count - a.count),
@@ -183,6 +187,28 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
         : !open ? bi('Not taking bookings right now', 'ยังไม่เปิดรับจองตอนนี้')
           : !viewer?.cmuVerifiedAt ? bi('Verify your @cmu.ac.th email to book', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะจองได้') : null,
     };
+  }
+
+  private async savedIds(userId: string, postIds: string[]) {
+    if (!postIds.length) return new Set<string>();
+    const rows = await this.prisma.tutorSave.findMany({ where: { userId, postId: { in: postIds } }, select: { postId: true } });
+    return new Set(rows.map((r) => r.postId));
+  }
+
+  /** บันทึก / เลิกบันทึกโพสต์ติวเตอร์ */
+  async save(userId: string, id: string, on: boolean) {
+    const p = await this.prisma.tutorPost.findUnique({ where: { id } });
+    if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
+    if (on) await this.prisma.tutorSave.createMany({ data: [{ postId: id, userId }], skipDuplicates: true });
+    else await this.prisma.tutorSave.deleteMany({ where: { postId: id, userId } });
+    return { saved: on };
+  }
+
+  /** โพสต์ที่บันทึกไว้ + เวลาที่บันทึก (ใช้ในหน้า All › Saved) */
+  async savedWithTime(userId: string) {
+    const rows = await this.prisma.tutorSave.findMany({ where: { userId, post: { archivedAt: null } }, select: { postId: true, createdAt: true } });
+    const list = await this.list(userId, { filter: 'saved', sort: 'newest' });
+    return list.map((s) => ({ s, savedAt: rows.find((r) => r.postId === s.id)!.createdAt }));
   }
 
   async slots(viewerId: string, id: string, date: string, minutes: number, now = new Date()): Promise<TutorSlot[]> {
