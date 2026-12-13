@@ -14,6 +14,7 @@ import { config } from '../config';
 import { LedgerService, Tx } from '../ledger/ledger.service';
 import { NotificationsService } from '../notifications/notifications';
 import { PrismaService } from '../prisma/prisma.service';
+import { PolicyService } from '../policy/policy';
 
 const MIN = 60_000;
 /** ตัวอักษรของรหัสเช็กอิน — ไม่มี 0/O/1/I เพื่อกันอ่านผิด */
@@ -54,7 +55,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(EventsService.name);
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly prisma: PrismaService, private readonly ledger: LedgerService, private readonly notifications: NotificationsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly ledger: LedgerService, private readonly notifications: NotificationsService, private readonly policy: PolicyService) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
@@ -80,8 +81,15 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
 
   async create(userId: string, input: CreateEventInput): Promise<EventDetail> {
     await this.assertCategory(userId, input.category);
-    const q = quoteEvent(input);
     const id = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`post-create:${userId}`}))`;
+      const postFee = await this.policy.assertCanPost(tx, userId, 'event', input.rewardPerCheckIn);
+      const q = quoteEvent({ ...input, postFee });
+      const support = Math.min(input.supportAmount ?? 0, q.rewardPool);
+      if (support > 0) {
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('support-budget'))`;
+        await this.policy.checkSupportRequest(tx, userId, support, input.rewardSlots, q.rewardPool);
+      }
       const escrow = await tx.wallet.create({ data: { kind: 'ESCROW' } });
       const event = await tx.event.create({
         data: {
@@ -104,15 +112,19 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           rewardSlots: input.rewardPerCheckIn > 0 ? input.rewardSlots : 0,
           postFee: q.postFee,
           status: 'PENDING_REVIEW',
+          subsidyStatus: support > 0 ? 'PENDING' : 'NONE',
+          subsidyAmount: support,
+          supportReason: support > 0 ? input.supportReason || null : null,
           escrowWalletId: escrow.id,
           checkInSecret: randomBytes(32).toString('hex'),
         },
       });
       const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
-      await this.ledger.post(tx, {
+      const own = q.total - support;
+      if (own > 0) await this.ledger.post(tx, {
         type: 'ESCROW_FUND', idempotencyKey: `event:${event.id}:fund`,
         memo: bi(`Posting fee${q.rewardPool ? ' + reward Coin' : ''} for event "${event.title}" (held until admin review)`, `ค่าโพสต์${q.rewardPool ? ' + เหรียญรางวัล' : ''} กิจกรรม "${event.title}" (พักไว้รอแอดมินตรวจ)`),
-        entries: [{ walletId: wallet.id, delta: -q.total }, { walletId: escrow.id, delta: q.total }],
+        entries: [{ walletId: wallet.id, delta: -own }, { walletId: escrow.id, delta: own }],
       });
       return event.id;
     });
@@ -131,12 +143,50 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   private async refundEscrow(tx: Tx, e: { id: string; title: string; organizerId: string; escrowWalletId: string }, reason: string) {
     const escrow = await tx.wallet.findUniqueOrThrow({ where: { id: e.escrowWalletId } });
     if (escrow.balance <= 0) return 0;
+    const ev = await tx.event.findUniqueOrThrow({ where: { id: e.id }, select: { subsidyStatus: true, subsidyAmount: true, rewardPerCheckIn: true, rewardSlots: true, postFee: true, status: true } });
+    // เงินสนับสนุนจากแอดมินที่ยังไม่ได้แจก → คืนระบบตามสัดส่วนของยอดรางวัล (ส่วนที่เหลือคืนผู้จัด)
+    let toSystem = 0;
+    if (ev.subsidyStatus === 'APPROVED' && ev.subsidyAmount > 0) {
+      const pool = ev.rewardPerCheckIn * ev.rewardSlots;
+      const rewardLeft = escrow.balance - (ev.status === 'PENDING_REVIEW' ? ev.postFee : 0);
+      toSystem = pool > 0 ? Math.min(rewardLeft, Math.floor((rewardLeft * ev.subsidyAmount) / pool)) : 0;
+    }
+    const toOwner = escrow.balance - toSystem;
     const owner = await tx.wallet.findUniqueOrThrow({ where: { userId: e.organizerId } });
+    const entries = [{ walletId: e.escrowWalletId, delta: -escrow.balance }];
+    if (toOwner > 0) entries.push({ walletId: owner.id, delta: toOwner });
+    if (toSystem > 0) entries.push({ walletId: SYSTEM_WALLETS.MINT, delta: toSystem });
     await this.ledger.post(tx, {
       type: 'ESCROW_REFUND', idempotencyKey: `event:${e.id}:refund`, memo: bi(`Coin refund from event "${e.title}" (${pick(reason, 'en')})`, `คืนเหรียญจากกิจกรรม "${e.title}" (${pick(reason, 'th')})`),
-      entries: [{ walletId: e.escrowWalletId, delta: -escrow.balance }, { walletId: owner.id, delta: escrow.balance }],
+      entries,
     });
-    return escrow.balance;
+    return toOwner;
+  }
+
+  /** แอดมินตัดสินคำขอสนับสนุนของกิจกรรม — ไม่อนุมัติ = ลดจำนวนคนที่ได้รางวัลลงตามเหรียญที่ผู้จัดลงไว้ */
+  async reviewSupport(adminId: string, id: string, approve: boolean, note?: string, amount?: number) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('support-budget'))`;
+      const e = await this.lock(tx, id);
+      if (e.subsidyStatus !== 'PENDING') throw new ConflictException(bi('This event is not waiting for a support decision', 'กิจกรรมนี้ไม่ได้รอพิจารณาเงินสนับสนุน'));
+      const give = approve ? Math.min(amount ?? e.subsidyAmount, e.subsidyAmount) : 0;
+      if (approve && give <= 0) throw new BadRequestException(bi('Enter an amount greater than 0', 'ระบุจำนวนมากกว่า 0'));
+      if (approve) {
+        await this.policy.checkApprove(tx, give);
+        await this.ledger.post(tx, {
+          type: 'SUBSIDY', idempotencyKey: `event:${id}:subsidy`, memo: bi(`TEMBO support for event "${e.title}"`, `เงินสนับสนุนจาก TEMBO กิจกรรม "${e.title}"`),
+          entries: [{ walletId: SYSTEM_WALLETS.MINT, delta: -give }, { walletId: e.escrowWalletId, delta: give }],
+        });
+      }
+      // ยอดที่ขาด (ไม่อนุมัติ/อนุมัติบางส่วน) → ลดจำนวนคนที่ได้รางวัล
+      const short = e.subsidyAmount - give;
+      const slots = short > 0 && e.rewardPerCheckIn > 0 ? Math.max(0, e.rewardSlots - Math.ceil(short / e.rewardPerCheckIn)) : e.rewardSlots;
+      await tx.event.update({ where: { id }, data: { subsidyStatus: approve ? 'APPROVED' : 'REJECTED', subsidyAmount: give, subsidyNote: note || null, rewardSlots: slots } });
+      await this.notifications.notify(tx, [e.organizerId], approve
+        ? { type: 'SUBSIDY_APPROVED', title: bi('Support approved', 'ได้รับเงินสนับสนุน'), body: bi(`TEMBO added ${give} Coin to the rewards of "${e.title}"`, `TEMBO สนับสนุน ${give} เหรียญเป็นรางวัลของ "${e.title}"`), link: `/events/${id}` }
+        : { type: 'SUBSIDY_REJECTED', title: bi('Support not approved', 'ไม่ได้รับเงินสนับสนุน'), body: bi(`"${e.title}"${note ? ` — ${note}` : ''} · rewards now cover ${slots} people`, `"${e.title}"${note ? ` — ${note}` : ''} · รางวัลครอบคลุม ${slots} คน`), link: `/events/${id}` });
+      this.log.log(`event support ${approve ? `approved ${give}` : 'rejected'} event=${id} by admin=${adminId}`);
+    });
   }
 
   // ───────────── แอดมิน ─────────────
@@ -160,7 +210,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (e.status !== 'PENDING_REVIEW') throw new ConflictException(bi('This event is not waiting for review', 'กิจกรรมนี้ไม่ได้รอการตรวจ'));
       if (approve) {
         if (e.endsAt <= new Date()) throw new BadRequestException(bi('This event has already ended and cannot be approved', 'กิจกรรมนี้จบไปแล้ว อนุมัติไม่ได้'));
-        await this.ledger.post(tx, {
+        if (e.postFee > 0) await this.ledger.post(tx, {
           type: 'POST_FEE', idempotencyKey: `event:${id}:fee`, memo: bi(`Posting fee for event "${e.title}"`, `ค่าโพสต์กิจกรรม "${e.title}"`),
           entries: [{ walletId: e.escrowWalletId, delta: -e.postFee }, { walletId: SYSTEM_WALLETS.BURN, delta: e.postFee }],
         });
@@ -581,6 +631,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       checkInClosesAt: w.closesAt.toISOString(),
       registerBlockedReason: this.registerBlockedReason(e, viewer.id, await this.viewer(this.prisma, viewer.id)),
       postFee: e.postFee,
+      subsidyStatus: e.subsidyStatus, subsidyAmount: e.subsidyAmount, subsidyNote: e.subsidyNote,
       escrowBalance: isOrganizer || viewer.role === 'ADMIN' ? e.escrowWallet.balance : null,
       rewardSlots: e.rewardSlots,
       rewardedCount: e.rewardedCount,

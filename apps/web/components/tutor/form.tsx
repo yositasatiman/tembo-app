@@ -1,13 +1,14 @@
 'use client';
 import { ReactNode, useState } from 'react';
-import { BookOpen, Clock3, ImageIcon, MapPin, Plus, X } from 'lucide-react';
+import { BookOpen, Clock3, Coins, ImageIcon, MapPin, Plus, X } from 'lucide-react';
 import {
-  TUTOR_MODE_LABEL, TUTOR_MODES, TUTOR_RULES, TUTOR_SUBJECT_LABEL, TUTOR_SUBJECTS, WEEKDAY_LABEL, tutorDeposit,
+  TUTOR_MODE_LABEL, TUTOR_MODES, TUTOR_RULES, TUTOR_SUBJECT_LABEL, TUTOR_SUBJECTS, WEEKDAY_LABEL, tutorFee,
   type Availability, type TutorMode, type TutorPostDetail, type TutorSubject,
 } from '@tembo/shared';
 import { bareInput, FieldError, fieldBox, Req, Select } from '@/components/form';
 import { cx } from '@/components/ui';
 import { useT, type TFn } from '@/lib/i18n';
+import { feeOf, usePolicy } from '@/lib/policy';
 
 export interface TutorForm {
   subject: TutorSubject | ''; topic: string; description: string; experience: string; price: number;
@@ -36,7 +37,7 @@ export function tutorIssues(f: TutorForm, t: TFn): TutorIssue[] {
   need('topic', f.topic.trim().length >= 3, t('Topic', 'หัวข้อ'), t('Add a topic (at least 3 characters).', 'กรอกหัวข้อที่สอน (อย่างน้อย 3 ตัวอักษร)'));
   need('description', f.description.trim().length >= 20, t('Description', 'รายละเอียด'), t('Tell students a bit more (at least 20 characters).', 'เล่ารายละเอียดอย่างน้อย 20 ตัวอักษร'));
   need('experience', f.experience.trim().length >= 2, t('Experience', 'ประสบการณ์'), t('Add your experience.', 'กรอกประสบการณ์'));
-  if (!Number.isFinite(f.price) || f.price < 0 || f.price > TUTOR_RULES.MAX_PRICE) out.push({ field: 'price', message: t(`Between ฿0 and ฿${TUTOR_RULES.MAX_PRICE}.`, `ระหว่าง ฿0–${TUTOR_RULES.MAX_PRICE}`), missing: t('Price', 'ราคา') });
+  if (!Number.isFinite(f.price) || f.price < 0 || f.price > TUTOR_RULES.MAX_PRICE) out.push({ field: 'price', message: t(`Between 0 and ${TUTOR_RULES.MAX_PRICE} Coin.`, `ระหว่าง 0–${TUTOR_RULES.MAX_PRICE} เหรียญ`), missing: t('Price', 'ราคา') });
   if (f.mode !== 'ONLINE' && f.place.trim().length < 2) out.push({ field: 'place', message: t('Where do you meet students?', 'กรอกสถานที่สอน'), missing: t('Place', 'สถานที่') });
   if (f.coverUrl.trim() && !/^https:\/\/\S+$/.test(f.coverUrl.trim())) out.push({ field: 'coverUrl', message: t('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://') });
   if (!f.durations.length) out.push({ field: 'durations', message: t('Pick at least one lesson length.', 'เลือกความยาวคาบอย่างน้อย 1 แบบ') });
@@ -52,6 +53,7 @@ type SetFn = <K extends keyof TutorForm>(k: K, v: TutorForm[K]) => void;
 /** Figma: TUTOR / Create Post */
 export function TutorFields({ f, set, errOf }: { f: TutorForm; set: SetFn; errOf: (k: TutorField) => string | undefined }) {
   const { t, p } = useT();
+  const fee = feeOf(usePolicy());
   const [tag, setTag] = useState('');
   const addTag = () => {
     const v = tag.trim().slice(0, 24);
@@ -85,13 +87,13 @@ export function TutorFields({ f, set, errOf }: { f: TutorForm; set: SetFn; errOf
           </F>
           <F label={t('Price / hour', 'ราคา / ชั่วโมง')} required error={errOf('price')}>
             <div className={fieldBox(!!errOf('price'))}>
-              <span className="text-muted-foreground">฿</span>
-              <input aria-label={t('Price per hour (baht)', 'ราคาต่อชั่วโมง (บาท)')} type="number" inputMode="numeric" min={0} max={TUTOR_RULES.MAX_PRICE} className={bareInput}
+              <Coins className="size-[17px] shrink-0 text-muted-foreground" />
+              <input aria-label={t('Price per hour (Coin)', 'ราคาต่อชั่วโมง (เหรียญ)')} type="number" inputMode="numeric" min={0} max={TUTOR_RULES.MAX_PRICE} className={bareInput}
                 value={Number.isFinite(f.price) ? f.price : ''} onChange={(e) => set('price', e.target.value === '' ? NaN : Number(e.target.value))} />
             </div>
           </F>
         </div>
-        <p className="-mt-1.5 text-[11px] text-muted-foreground">{t('Students pay the lesson price to you directly. TEMBO only holds a Coin deposit so both sides show up.', 'ผู้เรียนจ่ายค่าเรียนให้คุณโดยตรง TEMBO เก็บแค่มัดจำเป็นเหรียญเพื่อให้ทั้ง 2 ฝ่ายมาตามนัด')}</p>
+        <p className="-mt-1.5 text-[11px] text-muted-foreground">{t(`Students pay the full price in Coin when they book. After the lesson you receive it minus the ${fee}% platform fee.`, `ผู้เรียนจ่ายค่าเรียนเต็มจำนวนเป็นเหรียญตอนจอง หลังเรียนเสร็จคุณได้รับเงินหลังหักค่าธรรมเนียมแพลตฟอร์ม ${fee}%`)}{Number.isFinite(f.price) && f.price > 0 && <b className="block text-indigo">{t(`e.g. 1 hour: ${f.price} − ${tutorFee(f.price, fee).fee} fee = you get ${tutorFee(f.price, fee).net} Coin`, `ตัวอย่าง 1 ชม.: ${f.price} − ค่าธรรมเนียม ${tutorFee(f.price, fee).fee} = คุณได้รับ ${tutorFee(f.price, fee).net} เหรียญ`)}</b>}</p>
       </section>
 
       <section className="space-y-3.5 rounded-[20px] bg-card p-4 shadow-card">
@@ -116,7 +118,7 @@ export function TutorFields({ f, set, errOf }: { f: TutorForm; set: SetFn; errOf
               <button key={d} type="button" aria-pressed={f.durations.includes(d)}
                 onClick={() => set('durations', f.durations.includes(d) ? f.durations.filter((x) => x !== d) : [...f.durations, d].sort((a, b) => a - b))}
                 className={cx('rounded-full px-3 py-1.5 text-xs font-bold', f.durations.includes(d) ? 'bg-primary text-white' : 'bg-lavender-soft text-primary')}>
-                {t(`${d} min`, `${d} นาที`)} · {t(`${tutorDeposit(d)} Coin deposit`, `มัดจำ ${tutorDeposit(d)}`)}
+                {t(`${d} min`, `${d} นาที`)}
               </button>
             ))}
           </div>
@@ -206,7 +208,7 @@ export function DepositNote() {
   return (
     <p className="flex items-start gap-2 rounded-[14px] bg-lavender-soft p-3 text-xs text-indigo">
       <BookOpen className="mt-0.5 size-4 shrink-0 text-primary" />
-      {t(`Students hold a deposit (${TUTOR_RULES.DEPOSIT_PER_HOUR} Coin per hour) when they book. It goes back to them after the lesson.`, `ผู้เรียนวางมัดจำ ${TUTOR_RULES.DEPOSIT_PER_HOUR} เหรียญต่อชั่วโมงตอนจอง และได้คืนหลังเรียนเสร็จ`)}
+      {t('Students pay the lesson price in Coin when they book. TEMBO holds it and pays you after the lesson, minus the platform fee.', 'ผู้เรียนจ่ายค่าเรียนเป็นเหรียญตอนจอง TEMBO พักไว้และจ่ายให้คุณหลังเรียนเสร็จ (หักค่าธรรมเนียมแพลตฟอร์ม)')}
     </p>
   );
 }

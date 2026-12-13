@@ -7,6 +7,7 @@ import { facultyLabel, FEED_TABS, interestLabel, type FeedItem, type FeedTab } f
 import { useT } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs, useMe } from '@/components/shell';
+import { AdBanners, useAds, withFeatured } from '@/components/ads';
 import { FeedList } from '@/components/feed-list';
 import { EmptyState, Spinner, Toast } from '@/components/ui';
 
@@ -30,6 +31,8 @@ function Feed() {
   const [items, setItems] = useState<FeedItem[] | null>(null);
   const [toast, setToast] = useState('');
   useEffect(() => { setItems(null); api<FeedItem[]>(`/feed?tab=${tab}`).then(setItems).catch(() => setItems([])); }, [tab]);
+  const ads = useAds();
+  const shown = tab === 'foryou' ? withFeatured(items, ads) : items;
 
   const subtitle = tab === 'foryou'
     ? `${t('Picked from your interests', 'เลือกจากความสนใจของคุณ')}: ${me.interests.map((i) => p(interestLabel(i))).join(', ')}`
@@ -51,11 +54,12 @@ function Feed() {
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><Building2 className="size-4 shrink-0 text-primary" />
           {t('Only approved organizers can post here.', 'โพสต์ในหมวดนี้มาจากผู้จัดที่ได้รับอนุญาตเท่านั้น')}</p>
       )}
-      {items === null ? <Spinner /> : !items.length ? (
+      {tab === 'foryou' && <AdBanners ads={ads} />}
+      {shown === null ? <Spinner /> : !shown.length ? (
         tab === 'foryou'
           ? <EmptyState icon={<Sparkles />} title={t('Nothing new yet', 'ยังไม่มีโพสต์ใหม่')} text={t('You are all caught up. Explore everything or pick more interests.', 'ดูครบแล้ว ลองไปที่หน้าทั้งหมด หรือเลือกความสนใจเพิ่ม')} action={<Link href="/explore" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Explore everything', 'ดูทั้งหมด')}</Link>} />
           : <EmptyState icon={tab === 'faculty' ? <GraduationCap /> : <Building2 />} title={tab === 'faculty' ? t('No faculty posts yet', 'ยังไม่มีโพสต์ของคณะ') : t('No university posts yet', 'ยังไม่มีโพสต์จากมหาวิทยาลัย')} text={t('Check back soon.', 'แวะมาดูใหม่เร็ว ๆ นี้')} />
-      ) : <FeedList items={items} showReason={tab === 'foryou'} onToast={setToast} />}
+      ) : <FeedList items={shown} showReason={tab === 'foryou'} onToast={setToast} />}
       {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
     </div>
   );

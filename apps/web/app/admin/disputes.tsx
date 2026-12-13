@@ -25,7 +25,7 @@ export function AdminDisputes() {
       {rows?.map((r) => (
         <Card key={r.id} className="space-y-2 p-5">
           <Link href={`/tutors/${r.post.id}`} className="font-extrabold hover:text-primary">{r.post.topic}</Link>
-          <p className="text-xs text-muted-foreground">{r.code} · {fmtDate(r.startsAt)} · {t('deposit', 'มัดจำ')} {r.deposit}</p>
+          <p className="text-xs text-muted-foreground">{r.code} · {fmtDate(r.startsAt)} · {t('paid', 'ค่าเรียน')} {r.deposit}</p>
           <p className="text-sm">{t('Student', 'ผู้เรียน')} <b>{r.learner.name}</b>: {label(r.learnerReport)}</p>
           <p className="text-sm">{t('Tutor', 'ติวเตอร์')} <b>{r.tutor.name}</b>: {label(r.tutorReport)}</p>
           <div className="flex flex-wrap gap-2 pt-1">

@@ -3,14 +3,14 @@ import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BadgeCheck, CalendarCheck, Flag, GraduationCap, MapPin, MessageCircle, Monitor, Pencil, Timer } from 'lucide-react';
 import {
-  REPORT_REASON_LABEL, REPORT_REASONS, REVIEW_TAG_LABEL, TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, tutorDeposit, tutorPrice,
+  REPORT_REASON_LABEL, REPORT_REASONS, REVIEW_TAG_LABEL, TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, tutorPrice,
   type ReportReason, type TutorPostDetail,
 } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell } from '@/components/shell';
 import { fmtSlot, RatingLine, Stars, TutorAvatar } from '@/components/tutor/ui';
 import { Button, cx, EmptyState, ErrorText, fmtDate, Modal, Spinner, Toast } from '@/components/ui';
-import { useT } from '@/lib/i18n';
+import { useT, CoinWord } from '@/lib/i18n';
 
 export default function TutorDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -57,7 +57,7 @@ function TutorDetail({ id }: { id: string }) {
             <RatingLine rating={p.rating} count={p.ratingCount} />
           </div>
           <div className="shrink-0 text-right leading-tight">
-            <p className="text-xl font-extrabold">฿{p.pricePerHour.toLocaleString()}</p>
+            <p className="text-xl font-extrabold">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
             <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
           </div>
         </div>
@@ -80,7 +80,7 @@ function TutorDetail({ id }: { id: string }) {
         <div className="space-y-1.5 pt-1 text-xs">
           <p className="flex items-start gap-2"><GraduationCap className="size-4 shrink-0 text-primary" /><span><b>{t('Experience', 'ประสบการณ์')}:</b> {p.experience}</span></p>
           <p className="flex items-start gap-2">{p.mode === 'ONLINE' ? <Monitor className="size-4 shrink-0 text-primary" /> : <MapPin className="size-4 shrink-0 text-primary" />}<span><b>{pick(TUTOR_MODE_LABEL[p.mode])}</b>{p.place ? ` · ${p.place}` : ''}</span></p>
-          <p className="flex items-start gap-2"><Timer className="size-4 shrink-0 text-primary" /><span>{p.durations.map((d) => t(`${d} min (฿${tutorPrice(p.pricePerHour, d)} · ${tutorDeposit(d)} Coin deposit)`, `${d} นาที (฿${tutorPrice(p.pricePerHour, d)} · มัดจำ ${tutorDeposit(d)} เหรียญ)`)).join(' · ')}</span></p>
+          <p className="flex items-start gap-2"><Timer className="size-4 shrink-0 text-primary" /><span>{p.durations.map((d) => t(`${d} min · ${tutorPrice(p.pricePerHour, d)} Coin`, `${d} นาที · ${tutorPrice(p.pricePerHour, d)} เหรียญ`)).join(' · ')}</span></p>
         </div>
       </section>
 
@@ -128,7 +128,7 @@ function TutorDetail({ id }: { id: string }) {
             {p.bookBlocked
               ? <span className="rounded-xl bg-muted px-4 py-3 text-xs font-bold text-muted-foreground">{p.bookBlocked}</span>
               : <Link href={`/tutors/${p.id}/book${slot ? `?start=${encodeURIComponent(slot)}&minutes=${minM}` : ''}`} className="flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-white hover:bg-primary/90">
-                <CalendarCheck className="size-4" />{t(`Book for ฿${tutorPrice(p.pricePerHour, minM)}`, `จอง ฿${tutorPrice(p.pricePerHour, minM)}`)}
+                <CalendarCheck className="size-4" />{t(`Book for ${tutorPrice(p.pricePerHour, minM)} Coin`, `จอง ${tutorPrice(p.pricePerHour, minM)} เหรียญ`)}
               </Link>}
           </div>
         </div>

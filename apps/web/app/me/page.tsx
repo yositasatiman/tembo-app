@@ -132,7 +132,7 @@ function CmuVerifyCard({ verified, cmuEmail: verifiedEmail, onVerified }: { veri
     <Card id="cmu" className="space-y-4 p-6">
       <div>
         <h3 className="flex items-center gap-2 font-extrabold"><ShieldCheck className="size-5 text-primary" />{t('Verify you are from CMU', 'ยืนยันว่าเป็นชาว มช.')}</h3>
-        <p className="text-sm text-muted-foreground">{t('Verify your @cmu.ac.th email to earn Coin from surveys and request the launch subsidy.', 'ยืนยันอีเมล @cmu.ac.th เพื่อรับเหรียญจากการตอบแบบสอบถาม และขอระบบสมทบได้')}</p>
+        <p className="text-sm text-muted-foreground">{t('Verify your @cmu.ac.th email to earn Coin from surveys, get 5 free posts every month and request support from TEMBO.', 'ยืนยันอีเมล @cmu.ac.th เพื่อรับเหรียญจากการตอบแบบสอบถาม โพสต์ฟรีเดือนละ 5 ครั้ง และขอการสนับสนุนจาก TEMBO ได้')}</p>
       </div>
       {!sent ? (
         <form onSubmit={send} className="flex flex-col gap-3 sm:flex-row sm:items-end">

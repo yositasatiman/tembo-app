@@ -251,7 +251,7 @@ function ShareModal({ onClose, onPick }: { onClose: () => void; onPick: (s: { ty
     if (!kind) return;
     setRows(null);
     if (kind === 'SURVEY') api<SurveySummary[]>('/surveys').then((r) => setRows(r.map((s) => ({ id: s.id, title: s.title, meta: s.ownerName ?? '' })))).catch(() => setRows([]));
-    else if (kind === 'TUTOR') api<TutorPostSummary[]>('/tutors').then((r) => setRows(r.map((x) => ({ id: x.id, title: x.topic, meta: `${x.tutor.name} · ฿${x.pricePerHour}` })))).catch(() => setRows([]));
+    else if (kind === 'TUTOR') api<TutorPostSummary[]>('/tutors').then((r) => setRows(r.map((x) => ({ id: x.id, title: x.topic, meta: `${x.tutor.name} · ${x.pricePerHour} 🪙/h` })))).catch(() => setRows([]));
     else api<EventSummary[]>('/events').then((r) => setRows(r.map((e) => ({ id: e.id, title: e.title, meta: `${new Date(e.startsAt).toLocaleDateString()} · ${e.location}` })))).catch(() => setRows([]));
   }, [kind]);
   const opts = [

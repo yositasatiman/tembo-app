@@ -12,12 +12,7 @@ import { GrantCoins } from './grant-coins';
 import { AdminReports } from './reports';
 import { AdminDisputes } from './disputes';
 import { OfficialPosters } from './official';
-
-interface Pending {
-  id: string; title: string; description: string | null; questionCount: number; rewardPerResponse: number;
-  quota: number; targetPool: number; subsidyAmount: number; createdAt: string;
-  owner: { displayName: string | null; email: string; cmuEmail: string | null; faculty: string | null };
-}
+import { AdminAds, AdminSettings, AdminSupport } from './policy';
 
 interface PendingEvent {
   id: string; title: string; description: string; hostName: string; category: EventCategory; location: string;
@@ -33,10 +28,12 @@ export default function AdminPage() {
       <div className="space-y-6">
         <div>
           <h1 className="text-[22px] font-extrabold tracking-tight">{t('Admin', 'แอดมิน')}</h1>
-          <p className="text-xs text-muted-foreground">{t('Review events before they go live, review subsidy requests and manage rewards', 'ตรวจกิจกรรมก่อนขึ้นฟีด ตรวจการขอระบบสมทบ และจัดการร้านรางวัล')}</p>
+          <p className="text-xs text-muted-foreground">{t('Review events, support requests, platform settings, ads and rewards', 'ตรวจกิจกรรม คำขอสนับสนุน ตั้งค่าแพลตฟอร์ม โฆษณา และร้านรางวัล')}</p>
         </div>
         <AdminEvents />
-        <Admin />
+        <AdminSupport />
+        <AdminSettings />
+        <AdminAds />
         <AdminRewards />
         <GrantCoins />
         <OfficialPosters />
@@ -90,41 +87,3 @@ function AdminEvents() {
   );
 }
 
-function Admin() {
-  const { t } = useT();
-  const [rows, setRows] = useState<Pending[] | null>(null);
-  const [error, setError] = useState('');
-  const load = useCallback(() => api<Pending[]>('/admin/subsidies').then(setRows).catch((e) => {
-    setError(e instanceof ApiError && e.status === 403 ? t('This page is for admins only', 'หน้านี้สำหรับแอดมินเท่านั้น') : (e as Error).message);
-  }), []);
-  useEffect(() => { load(); }, [load]);
-
-  async function review(id: string, approve: boolean) {
-    const note = approve ? undefined : window.prompt(t('Reason for rejecting (the owner will see this)', 'เหตุผลที่ไม่อนุมัติ (ผู้โพสต์จะเห็น)')) ?? undefined;
-    if (!approve && note === undefined) return;
-    try { await post(`/admin/surveys/${id}/subsidy`, { approve, note }); load(); }
-    catch (e) { setError((e as Error).message); }
-  }
-
-  return (
-    <div className="space-y-4">
-      <SectionHeader title={t('Subsidy requests', 'ขอระบบสมทบ')} subtitle={t('Check that it is real research before approving. TEMBO adds the Coin to the reward pool right away.', 'ตรวจว่าเป็นงานวิจัยจริงก่อนอนุมัติ — ระบบจะเพิ่มเหรียญเข้ารางวัลทันที')} />
-      <ErrorText>{error}</ErrorText>
-      {rows?.length === 0 && <Card className="py-10 text-center text-sm text-muted-foreground">{t('Nothing waiting for review', 'ไม่มีรายการรอตรวจ')}</Card>}
-      {rows?.map((r) => (
-        <Card key={r.id} className="space-y-3 p-6">
-          <Link href={`/surveys/${r.id}`} className="font-extrabold hover:text-primary">{r.title}</Link>
-          {r.description && <p className="whitespace-pre-line text-sm">{r.description}</p>}
-          <p className="text-xs text-muted-foreground">
-            {r.owner.displayName} · {r.owner.faculty} · {r.owner.cmuEmail}<br />
-            {t(`${r.questionCount} questions`, `${r.questionCount} ข้อ`)} · {r.rewardPerResponse} × {r.quota} = {r.targetPool} <CoinWord /> · {t('requested', 'ขอสมทบ')} <b>{r.subsidyAmount}</b> · {fmtDate(r.createdAt)}
-          </p>
-          <div className="flex gap-2">
-            <Button className="flex-1" onClick={() => review(r.id, true)}>{t('Approve', 'อนุมัติ')}</Button>
-            <Button variant="outline" className="flex-1" onClick={() => review(r.id, false)}>{t('Reject', 'ไม่อนุมัติ')}</Button>
-          </div>
-        </Card>
-      ))}
-    </div>
-  );
-}

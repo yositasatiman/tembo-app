@@ -8,11 +8,15 @@ import { TutorCard } from '@/components/tutor/ui';
 export function FeedList({ items, showReason, onToast }: { items: FeedItem[]; showReason?: boolean; onToast: (m: string) => void }) {
   return (
     <div className="space-y-2.5">
-      {items.map((i) => i.kind === 'survey'
-        ? <SurveyCard key={`s-${i.id}`} s={i.survey} reason={showReason ? i.reasons[0] : undefined} onToast={onToast} />
-        : i.kind === 'event'
-          ? <EventCard key={`e-${i.id}`} e={i.event} reason={showReason ? i.reasons[0] : undefined} onToast={onToast} />
-          : <TutorCard key={`t-${i.id}`} p={i.tutor} reason={showReason ? i.reasons[0] : undefined} onToast={onToast} />)}
+      {items.map((i) => {
+        // โพสต์แนะนำ (โฆษณา) แสดงป้าย "ได้รับการสนับสนุน" เสมอ
+        const reason = showReason || 'adId' in i ? i.reasons[0] : undefined;
+        return i.kind === 'survey'
+          ? <SurveyCard key={`s-${i.id}`} s={i.survey} reason={reason} onToast={onToast} />
+          : i.kind === 'event'
+            ? <EventCard key={`e-${i.id}`} e={i.event} reason={reason} onToast={onToast} />
+            : <TutorCard key={`t-${i.id}`} p={i.tutor} reason={reason} onToast={onToast} />;
+      })}
     </div>
   );
 }

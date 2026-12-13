@@ -10,6 +10,7 @@ import { bareInput, DateField, FieldError, fieldBox, Req, Select } from '@/compo
 import { cx } from '@/components/ui';
 import { EventCover } from './cover';
 import { useMe } from '@/components/shell';
+import { usePolicy } from '@/lib/policy';
 
 /** ค่าในฟอร์มกิจกรรม (ใช้ทั้งหน้าสร้าง หน้าแก้ไข และฉบับร่าง) — วันที่ YYYY-MM-DD, เวลา HH:MM ตามเวลาเครื่อง */
 export interface EventForm {
@@ -19,6 +20,8 @@ export interface EventForm {
   limited: boolean; capacity: number; registrationUrl: string;
   faculties: string[]; years: number[];
   withReward: boolean; reward: number; slots: number;
+  /** Request Support: เหรียญที่ขอให้แอดมินสนับสนุนรางวัล (0 = ไม่ขอ) */
+  support: number; supportReason: string;
 }
 export type EventField = 'title' | 'hostName' | 'category' | 'description' | 'coverUrl' | 'location' | 'start' | 'end' | 'close'
   | 'capacity' | 'registrationUrl' | 'reward' | 'slots';
@@ -42,7 +45,7 @@ export function blankEventForm(): EventForm {
     location: '', startDay: dayOf(start), startTime: '17:00', endDay: dayOf(start), endTime: '20:00',
     limitClose: false, closeDay: '', closeTime: '12:00',
     limited: true, capacity: 50, registrationUrl: '', faculties: [], years: [],
-    withReward: false, reward: 5, slots: 20,
+    withReward: false, reward: 5, slots: 20, support: 0, supportReason: '',
   };
 }
 
@@ -54,7 +57,7 @@ export function eventFormOf(e: EventDetail): EventForm {
     limitClose: !!c, closeDay: c ? dayOf(c) : '', closeTime: c ? timeOf(c) : '12:00',
     limited: e.capacity !== null, capacity: e.capacity ?? Math.max(50, e.registeredCount), registrationUrl: e.registrationUrl ?? '',
     faculties: e.eligibleFaculties, years: e.eligibleYears,
-    withReward: e.rewardPerCheckIn > 0, reward: e.rewardPerCheckIn || 5, slots: e.rewardSlots || 20,
+    withReward: e.rewardPerCheckIn > 0, reward: e.rewardPerCheckIn || 5, slots: e.rewardSlots || 20, support: 0, supportReason: '',
   };
 }
 
@@ -68,6 +71,7 @@ export function createBody(f: EventForm) {
     capacity: f.limited ? f.capacity : null, registrationUrl: f.registrationUrl.trim(),
     eligibleFaculties: f.faculties, eligibleYears: f.years,
     rewardPerCheckIn: f.withReward ? f.reward : 0, rewardSlots: f.withReward ? f.slots : 0,
+    supportAmount: f.withReward ? f.support || 0 : 0, supportReason: f.withReward && f.support ? f.supportReason.trim() : '',
   };
 }
 
@@ -97,7 +101,7 @@ export function updateBody(f: EventForm, o: EventForm): UpdateEventInput {
 }
 
 /** ตรวจฟอร์ม — missing = ชื่อช่องที่ยังไม่กรอก (รวมเป็นข้อความเดียวในสรุปด้านล่าง) */
-export function eventIssues(f: EventForm, t: TFn, ctx: { mode: 'create' | 'edit'; balance: number; registeredCount?: number; rewardSlots?: number; startChanged?: boolean }): EventIssue[] {
+export function eventIssues(f: EventForm, t: TFn, ctx: { mode: 'create' | 'edit'; balance: number; postFee?: number; registeredCount?: number; rewardSlots?: number; startChanged?: boolean }): EventIssue[] {
   const out: EventIssue[] = [];
   const need = (field: EventField, ok: boolean, name: string, message: string) => { if (!ok) out.push({ field, message, missing: name }); };
   need('title', !!f.title.trim(), t('Event name', 'ชื่อกิจกรรม'), t('Event name is required.', 'กรุณากรอกชื่อกิจกรรม'));
@@ -137,9 +141,9 @@ export function eventIssues(f: EventForm, t: TFn, ctx: { mode: 'create' | 'edit'
     if (!Number.isFinite(f.reward) || f.reward < 1 || f.reward > EVENT_RULES.MAX_REWARD) out.push({ field: 'reward', message: t(`Between 1 and ${EVENT_RULES.MAX_REWARD} Coin.`, `ระหว่าง 1–${EVENT_RULES.MAX_REWARD} เหรียญ`) });
     if (!Number.isFinite(f.slots) || f.slots < 1) out.push({ field: 'slots', message: t('Enter how many people get the reward.', 'ระบุจำนวนคนที่ได้รางวัล') });
     else if (f.limited && Number.isFinite(f.capacity) && f.slots > f.capacity) out.push({ field: 'slots', message: t('Cannot be more than the spots.', 'ต้องไม่เกินจำนวนที่รับ') });
-    else if (Number.isFinite(f.reward) && quoteEvent({ rewardPerCheckIn: f.reward, rewardSlots: f.slots }).total > ctx.balance) out.push({ field: 'slots', message: t('Not enough Coin for this reward.', 'เหรียญไม่พอสำหรับรางวัลนี้') });
-  } else if (ctx.mode === 'create' && quoteEvent({ rewardPerCheckIn: 0, rewardSlots: 0 }).total > ctx.balance) {
-    out.push({ field: 'title', message: t(`You need ${EVENT_RULES.POST_FEE} Coin to post an event.`, `ต้องมี ${EVENT_RULES.POST_FEE} เหรียญสำหรับค่าโพสต์`) });
+    else if (Number.isFinite(f.reward) && quoteEvent({ rewardPerCheckIn: f.reward, rewardSlots: f.slots, postFee: ctx.postFee }).total - (f.support || 0) > ctx.balance) out.push({ field: 'slots', message: t('Not enough Coin for this reward.', 'เหรียญไม่พอสำหรับรางวัลนี้') });
+  } else if (ctx.mode === 'create' && (ctx.postFee ?? 0) > ctx.balance) {
+    out.push({ field: 'title', message: t(`You need ${ctx.postFee} Coin for the posting fee.`, `ต้องมี ${ctx.postFee} เหรียญสำหรับค่าโพสต์`) });
   }
   return out;
 }
@@ -168,7 +172,11 @@ type SetFn = <K extends keyof EventForm>(k: K, v: EventForm[K]) => void;
 export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set: SetFn; errOf: (k: EventField) => string | undefined; mode: 'create' | 'edit'; locked?: ReactNode }) {
   const { t, p } = useT();
   const { me } = useMe();
-  const q = quoteEvent({ rewardPerCheckIn: f.withReward ? f.reward || 0 : 0, rewardSlots: f.withReward ? f.slots || 0 : 0 });
+  const policy = usePolicy();
+  const a = policy?.allowance;
+  const q = quoteEvent({ rewardPerCheckIn: f.withReward ? f.reward || 0 : 0, rewardSlots: f.withReward ? f.slots || 0 : 0, postFee: a?.nextFee ?? 0 });
+  const supportCap = policy && a?.verified ? Math.max(0, Math.min(policy.support.maxPerPost, policy.support.maxPerParticipant * (f.slots || 0), policy.support.remaining, q.rewardPool)) : 0;
+  const support = Math.min(f.support || 0, supportCap);
   return (
     <>
       <section className="space-y-3.5 rounded-[20px] bg-card p-4 shadow-card">
@@ -280,11 +288,37 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
               </F>
             </div>
           )}
+          {f.withReward && q.rewardPool > 0 && (
+            <div className={cx('space-y-2 rounded-xl border p-3', supportCap > 0 ? 'border-primary/30 bg-lavender-soft/50' : 'border-border opacity-60')}>
+              <label className="flex gap-3">
+                <input type="checkbox" className="mt-0.5 accent-primary" disabled={supportCap <= 0} checked={support > 0}
+                  onChange={(e) => set('support', e.target.checked ? Math.min(supportCap, Math.ceil(q.rewardPool / 2)) : 0)} />
+                <span className="text-xs">
+                  <b>{t('Request support from TEMBO', 'ขอการสนับสนุนจาก TEMBO')}</b> — {t(`up to ${supportCap} Coin`, `ขอได้สูงสุด ${supportCap} เหรียญ`)}
+                  <span className="mt-0.5 block text-muted-foreground">{a && !a.verified ? t('Verify your @cmu.ac.th email to request support.', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะขอสนับสนุนได้') : t('An admin may approve, reject or adjust the amount. If less is approved, fewer people get the reward.', 'แอดมินอาจอนุมัติ ปฏิเสธ หรือปรับจำนวน · ถ้าได้น้อยกว่าที่ขอ จำนวนคนที่ได้รางวัลจะลดลงตามเหรียญที่มี')}</span>
+                </span>
+              </label>
+              {support > 0 && (
+                <div className="space-y-2 pl-7">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="flex-1">{t('Coin requested', 'จำนวนที่ขอ')}</span>
+                    <input type="number" aria-label={t('Coin requested', 'จำนวนเหรียญที่ขอ')} min={1} max={supportCap} value={support}
+                      onChange={(e) => set('support', Math.max(0, Math.min(supportCap, Number(e.target.value) || 0)))} className="h-9 w-24 rounded-xl border border-[#ddd4f7] px-2 text-right font-bold outline-none focus:border-primary" />
+                  </div>
+                  <textarea aria-label={t('Why should TEMBO support this?', 'เหตุผลที่ขอการสนับสนุน')} maxLength={500} rows={2} value={f.supportReason} onChange={(e) => set('supportReason', e.target.value)}
+                    placeholder={t('Why should TEMBO support this event?', 'เหตุผลที่ขอ เช่น ประโยชน์ต่อนักศึกษา/มหาวิทยาลัย')}
+                    className="w-full rounded-xl border border-[#ddd4f7] bg-card p-2 text-xs outline-none focus:border-primary" />
+                </div>
+              )}
+            </div>
+          )}
           <div className="space-y-1 rounded-[14px] bg-lavender-soft p-3 text-[13px]">
-            <Row label={t('Posting fee', 'ค่าโพสต์')} value={q.postFee} />
+            <Row label={!a ? t('Posting fee', 'ค่าโพสต์') : a.nextFee === 0 ? t(`Posting fee — free post (${a.freeLeft} of ${a.freePerMonth} left this month)`, `ค่าโพสต์ — ใช้สิทธิ์โพสต์ฟรี (เหลือ ${a.freeLeft} จาก ${a.freePerMonth} เดือนนี้)`)
+              : a.verified ? t('Posting fee (monthly free posts used up)', 'ค่าโพสต์ (ใช้สิทธิ์โพสต์ฟรีเดือนนี้ครบแล้ว)') : t('Service fee (not CMU-verified)', 'ค่าบริการโพสต์ (ยังไม่ยืนยันอีเมล มช.)')} value={q.postFee} />
             {q.rewardPool > 0 && <Row label={t(`Reward Coin (${f.reward} × ${f.slots}), held until paid out`, `เหรียญรางวัล (${f.reward} × ${f.slots} คน) พักไว้จนกว่าจะจ่าย`)} value={q.rewardPool} />}
-            <div className="flex justify-between border-t border-primary/15 pt-1 font-extrabold"><span>{t('Total', 'รวมที่ต้องใช้')}</span><span>{q.total.toLocaleString()} <CoinWord /></span></div>
-            <p className="text-[11px] text-muted-foreground">{t('The posting fee is refunded if an admin does not approve the event.', 'ค่าโพสต์คืนให้ถ้าแอดมินไม่อนุมัติ')}</p>
+            {support > 0 && <Row label={t('TEMBO support (if approved)', 'TEMBO สนับสนุน (เมื่ออนุมัติ)')} value={-support} />}
+            <div className="flex justify-between border-t border-primary/15 pt-1 font-extrabold"><span>{t('Total', 'รวมที่ต้องใช้')}</span><span>{(q.total - support).toLocaleString()} <CoinWord /></span></div>
+            <p className="text-[11px] text-muted-foreground">{t('The posting fee is a service charge (not reward money) and is refunded if an admin does not approve the event.', 'ค่าโพสต์เป็นค่าบริการ (ไม่ใช่เงินรางวัล) และคืนให้ถ้าแอดมินไม่อนุมัติ')}</p>
           </div>
         </section>
       ) : locked}

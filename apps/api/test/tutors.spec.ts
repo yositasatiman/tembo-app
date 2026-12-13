@@ -1,3 +1,4 @@
+import { SYSTEM_WALLETS } from '@tembo/db';
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { TutorsService } from '../src/tutors/tutors.service';
@@ -6,7 +7,7 @@ import { assertLedgerInvariant, balanceOf, createTestApp, makeUser, resetDb } fr
 const allWeek = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, start: '08:00', end: '20:00' }));
 const post = (o: Record<string, unknown> = {}) => ({
   subject: 'PROGRAMMING', topic: 'Algorithms & Data Structures', description: 'ติวโจทย์ algorithm ให้เข้าใจเป็นภาพ พร้อมแบบฝึกหัด',
-  experience: 'TA วิชา 261217 2 ปี', pricePerHour: 250, mode: 'ONLINE', tags: ['Python', 'C++'], durations: [60, 90], availability: allWeek, ...o,
+  experience: 'TA วิชา 261217 2 ปี', pricePerHour: 100, mode: 'ONLINE', tags: ['Python', 'C++'], durations: [60, 90], availability: allWeek, ...o,
 });
 const bkkKey = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 
@@ -17,7 +18,7 @@ describe('ติวเตอร์ + การจอง', () => {
   beforeEach(async () => resetDb(prisma));
   afterAll(async () => app.close());
 
-  async function setup(balance = 100) {
+  async function setup(balance = 200) {
     const tutor = await makeUser(app, { name: 'Pimchanok' });
     const learner = await makeUser(app, { name: 'Maya', balance });
     const p = (await tutor.agent.post('/tutors').send(post()).expect(201)).body;
@@ -37,14 +38,14 @@ describe('ติวเตอร์ + การจอง', () => {
     const p = (await t.agent.post('/tutors').send(post()).expect(201)).body;
     expect(p).toMatchObject({ topic: 'Algorithms & Data Structures', isMine: true, rating: null, open: true, bookBlocked: 'นี่คือโพสต์ของคุณ' });
     expect(p.nextSlots).toHaveLength(3);
-    await t.agent.post('/tutors').send(post({ subject: 'MATH', topic: 'Calculus 1', pricePerHour: 150, mode: 'ONSITE', place: 'ห้องสมุดคณะวิศวะ', tags: ['Calculus'] })).expect(201);
+    await t.agent.post('/tutors').send(post({ subject: 'MATH', topic: 'Calculus 1', pricePerHour: 50, mode: 'ONSITE', place: 'ห้องสมุดคณะวิศวะ', tags: ['Calculus'] })).expect(201);
     const u = await makeUser(app);
     expect((await u.agent.get('/tutors?q=python').expect(200)).body.map((x: { topic: string }) => x.topic)).toEqual([]); // แท็กต้องตรงตัว
     expect((await u.agent.get('/tutors?q=Python').expect(200)).body).toHaveLength(1);
     expect((await u.agent.get('/tutors?q=calc').expect(200)).body[0].topic).toBe('Calculus 1');
-    expect((await u.agent.get('/tutors?maxPrice=200').expect(200)).body).toHaveLength(1);
+    expect((await u.agent.get('/tutors?maxPrice=80').expect(200)).body).toHaveLength(1);
     expect((await u.agent.get('/tutors?mode=ONLINE').expect(200)).body).toHaveLength(1);
-    expect((await u.agent.get('/tutors?sort=price_low').expect(200)).body[0].pricePerHour).toBe(150);
+    expect((await u.agent.get('/tutors?sort=price_low').expect(200)).body[0].pricePerHour).toBe(50);
     expect((await u.agent.get('/tutors?when=week&part=morning').expect(200)).body).toHaveLength(2);
     await u.agent.patch(`/tutors/${p.id}`).send({ pricePerHour: 1 }).expect(403);
     await t.agent.patch(`/tutors/${p.id}`).send({ open: false }).expect(200);
@@ -63,9 +64,10 @@ describe('ติวเตอร์ + การจอง', () => {
     await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: slot.startsAt, minutes: 45 }).expect(400);
     await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: new Date(new Date(slot.startsAt).getTime() + 10 * 60_000).toISOString(), minutes: 60 }).expect(400);
     const b = (await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: slot.startsAt, minutes: 60, note: 'อยากทวน DP' }).expect(200)).body;
-    expect(b).toMatchObject({ role: 'LEARNER', status: 'CONFIRMED', phase: 'UPCOMING', deposit: 50, price: 250, cancelRefund: 50, note: 'อยากทวน DP' });
+    // ผู้เรียนจ่ายค่าเรียนเต็มจำนวนเป็นเหรียญ (พักใน Escrow) · ค่าธรรมเนียม 5% หักตอนจ่ายติวเตอร์
+    expect(b).toMatchObject({ role: 'LEARNER', status: 'CONFIRMED', phase: 'UPCOMING', deposit: 100, price: 100, feePercent: 5, feePreview: { fee: 5, net: 95 }, cancelRefund: 100, note: 'อยากทวน DP' });
     expect(b.code).toMatch(/^TB-\d{4}-\d{4}$/);
-    expect(await balanceOf(prisma, learner.wallet.id)).toBe(50);
+    expect(await balanceOf(prisma, learner.wallet.id)).toBe(100);
     // เวลาเดียวกัน → คนอื่นจองไม่ได้ และช่องนั้นไม่ว่างแล้ว
     const other = await makeUser(app);
     await other.agent.post(`/tutors/${p.id}/book`).send({ startsAt: slot.startsAt, minutes: 90 }).expect(400);
@@ -79,8 +81,8 @@ describe('ติวเตอร์ + การจอง', () => {
     expect((await learner.agent.get('/tutors?filter=mytutor').expect(200)).body.map((x: { id: string }) => x.id)).toEqual([p.id]);
     // ยกเลิกล่วงหน้า > 24 ชม. → คืนเต็ม
     const c = (await learner.agent.post(`/bookings/${b.id}/cancel`).send({ reason: 'ติดสอบ' }).expect(200)).body;
-    expect(c).toMatchObject({ status: 'CANCELLED', refunded: 50, forfeited: 0, cancelledByMe: true, cancelRefund: null });
-    expect(await balanceOf(prisma, learner.wallet.id)).toBe(100);
+    expect(c).toMatchObject({ status: 'CANCELLED', refunded: 100, forfeited: 0, platformFee: 0, tutorPayout: 0, cancelledByMe: true, cancelRefund: null });
+    expect(await balanceOf(prisma, learner.wallet.id)).toBe(200);
     expect((await tutor.agent.get('/notifications').expect(200)).body.items[0].type).toBe('TUTOR_CANCELLED');
     await learner.agent.post(`/bookings/${b.id}/cancel`).send({}).expect(400);
     await assertLedgerInvariant(prisma);
@@ -94,15 +96,18 @@ describe('ติวเตอร์ + การจอง', () => {
     expect(await balanceOf(prisma, learner.wallet.id)).toBe(0);
     await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: free[8].startsAt, minutes: 60 }).expect(400); // เหรียญไม่พอ
     await prisma.tutorBooking.update({ where: { id: b1.id }, data: { startsAt: new Date(Date.now() + 5 * 3_600_000), endsAt: new Date(Date.now() + 6 * 3_600_000) } });
-    expect((await learner.agent.get(`/bookings/${b1.id}`).expect(200)).body.cancelRefund).toBe(25);
-    expect((await learner.agent.post(`/bookings/${b1.id}/cancel`).send({}).expect(200)).body).toMatchObject({ refunded: 25, forfeited: 25 });
-    expect((await tutor.agent.post(`/bookings/${b2.id}/cancel`).send({ reason: 'ป่วย' }).expect(200)).body).toMatchObject({ refunded: 50, cancelledByMe: true });
-    expect(await balanceOf(prisma, learner.wallet.id)).toBe(75);
+    expect((await learner.agent.get(`/bookings/${b1.id}`).expect(200)).body.cancelRefund).toBe(50);
+    // ยกเลิกกระชั้นชิด: คืน 50% · อีก 50% เป็นค่าชดเชยติวเตอร์ (หักค่าธรรมเนียม 5%)
+    expect((await learner.agent.post(`/bookings/${b1.id}/cancel`).send({}).expect(200)).body).toMatchObject({ refunded: 50, forfeited: 50, platformFee: 3, tutorPayout: 47 });
+    expect((await tutor.agent.post(`/bookings/${b2.id}/cancel`).send({ reason: 'ป่วย' }).expect(200)).body).toMatchObject({ refunded: 100, tutorPayout: 0, cancelledByMe: true });
+    expect(await balanceOf(prisma, learner.wallet.id)).toBe(150);
+    expect(await balanceOf(prisma, tutor.wallet.id)).toBe(147);
+    expect(await balanceOf(prisma, SYSTEM_WALLETS.BURN)).toBe(3);
     await assertLedgerInvariant(prisma);
   });
 
-  it('หลังเรียน: ยืนยันตรงกัน → คืนมัดจำ + รีวิว (ได้ 10 เหรียญ, รีวิวซ้ำไม่ได้), แจ้งไม่ตรง → แอดมินตัดสิน, ไม่มีใครแจ้ง 48 ชม. → ระบบสรุป', async () => {
-    const { tutor, learner, p, slots } = await setup(200);
+  it('หลังเรียน: ยืนยันตรงกัน → ติวเตอร์ได้ค่าเรียนหักค่าธรรมเนียม + รีวิว (ได้ 10 เหรียญ, รีวิวซ้ำไม่ได้), แจ้งไม่ตรง → แอดมินตัดสิน, ไม่มีใครแจ้ง 48 ชม. → ระบบสรุป', async () => {
+    const { tutor, learner, p, slots } = await setup(500);
     const free = slots.filter((s: { available: boolean }) => s.available);
     const b = (await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: free[0].startsAt, minutes: 60 }).expect(200)).body;
     await learner.agent.post(`/bookings/${b.id}/report`).send({ outcome: 'HAPPENED' }).expect(400); // ยังไม่ถึงเวลา
@@ -111,18 +116,20 @@ describe('ติวเตอร์ + การจอง', () => {
     await learner.agent.post(`/bookings/${b.id}/review`).send({ rating: 5 }).expect(400);
     expect((await learner.agent.post(`/bookings/${b.id}/report`).send({ outcome: 'HAPPENED' }).expect(200)).body).toMatchObject({ status: 'CONFIRMED', myReport: 'HAPPENED' });
     await learner.agent.post(`/bookings/${b.id}/report`).send({ outcome: 'HAPPENED' }).expect(400);
-    expect((await tutor.agent.post(`/bookings/${b.id}/report`).send({ outcome: 'HAPPENED' }).expect(200)).body).toMatchObject({ status: 'COMPLETED', refunded: 50 });
-    expect(await balanceOf(prisma, learner.wallet.id)).toBe(200);
+    expect((await tutor.agent.post(`/bookings/${b.id}/report`).send({ outcome: 'HAPPENED' }).expect(200)).body).toMatchObject({ status: 'COMPLETED', refunded: 0, forfeited: 100, platformFee: 5, tutorPayout: 95 });
+    expect(await balanceOf(prisma, learner.wallet.id)).toBe(400);
+    expect(await balanceOf(prisma, tutor.wallet.id)).toBe(195);
+    expect(await balanceOf(prisma, SYSTEM_WALLETS.BURN)).toBe(5);
     await tutor.agent.post(`/bookings/${b.id}/review`).send({ rating: 5 }).expect(403);
     const r = (await learner.agent.post(`/bookings/${b.id}/review`).send({ rating: 4, tags: ['CLEAR', 'PATIENT'], comment: 'อธิบายเข้าใจง่ายมาก' }).expect(200)).body;
     expect(r).toMatchObject({ reward: 10, booking: { reviewed: true, canReview: false } });
     await learner.agent.post(`/bookings/${b.id}/review`).send({ rating: 5 }).expect(400);
-    expect(await balanceOf(prisma, learner.wallet.id)).toBe(210);
+    expect(await balanceOf(prisma, learner.wallet.id)).toBe(410);
     const d = (await learner.agent.get(`/tutors/${p.id}`).expect(200)).body;
     expect(d).toMatchObject({ rating: 4, ratingCount: 1, bookingCount: 1, reviews: [{ author: 'Maya', rating: 4, comment: 'อธิบายเข้าใจง่ายมาก' }], tagCounts: [{ tag: 'CLEAR', count: 1 }, { tag: 'PATIENT', count: 1 }] });
-    expect((await tutor.agent.get('/tutors/board').expect(200)).body.stats).toMatchObject({ completed: 1, students: 1, earnedBaht: 250, rating: 4 });
+    expect((await tutor.agent.get('/tutors/board').expect(200)).body.stats).toMatchObject({ completed: 1, students: 1, earned: 95, rating: 4 });
 
-    // แจ้งไม่ตรงกัน → DISPUTED → แอดมินตัดสินว่าผู้เรียนไม่มา (ริบมัดจำ)
+    // แจ้งไม่ตรงกัน → DISPUTED → แอดมินตัดสินว่าผู้เรียนไม่มา (ติวเตอร์ได้ค่าเรียน)
     const b2 = (await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: free[4].startsAt, minutes: 60 }).expect(200)).body;
     await toPast(b2.id, 5);
     await learner.agent.post(`/bookings/${b2.id}/report`).send({ outcome: 'OTHER_NO_SHOW' }).expect(200);
@@ -131,13 +138,13 @@ describe('ติวเตอร์ + การจอง', () => {
     await learner.agent.get('/admin/tutor/disputes').expect(403);
     expect((await admin.agent.get('/admin/tutor/disputes').expect(200)).body).toMatchObject([{ id: b2.id, learnerReport: 'TUTOR_NO_SHOW', tutorReport: 'HAPPENED' }]);
     await admin.agent.post(`/admin/tutor/bookings/${b2.id}/resolve`).send({ outcome: 'NO_SHOW' }).expect(200);
-    expect((await learner.agent.get(`/bookings/${b2.id}`).expect(200)).body).toMatchObject({ status: 'NO_SHOW', forfeited: 50, refunded: 0 });
+    expect((await learner.agent.get(`/bookings/${b2.id}`).expect(200)).body).toMatchObject({ status: 'NO_SHOW', forfeited: 100, refunded: 0, tutorPayout: 95 });
     await admin.agent.post(`/admin/tutor/bookings/${b2.id}/resolve`).send({ outcome: 'COMPLETED' }).expect(400);
 
     // ติวเตอร์ยอมรับว่าไม่ได้มา → คืนทันที
     const b3 = (await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: free[8].startsAt, minutes: 60 }).expect(200)).body;
     await toPast(b3.id, 8);
-    expect((await tutor.agent.post(`/bookings/${b3.id}/report`).send({ outcome: 'MY_NO_SHOW' }).expect(200)).body).toMatchObject({ status: 'REFUNDED', refunded: 50 });
+    expect((await tutor.agent.post(`/bookings/${b3.id}/report`).send({ outcome: 'MY_NO_SHOW' }).expect(200)).body).toMatchObject({ status: 'REFUNDED', refunded: 100, tutorPayout: 0 });
 
     // ไม่มีใครแจ้ง / แจ้งฝ่ายเดียว → ครบ 48 ชม. ระบบสรุป
     const b4 = (await learner.agent.post(`/tutors/${p.id}/book`).send({ startsAt: free[12].startsAt, minutes: 60 }).expect(200)).body;
@@ -145,8 +152,9 @@ describe('ติวเตอร์ + การจอง', () => {
     await toPast(b4.id, 60); await toPast(b5.id, 70);
     await tutor.agent.post(`/bookings/${b5.id}/report`).send({ outcome: 'OTHER_NO_SHOW' }).expect(200);
     await app.get(TutorsService).sweep();
-    expect((await learner.agent.get(`/bookings/${b4.id}`).expect(200)).body).toMatchObject({ status: 'COMPLETED', refunded: 50 });
-    expect((await learner.agent.get(`/bookings/${b5.id}`).expect(200)).body).toMatchObject({ status: 'NO_SHOW', forfeited: 50 });
+    expect((await learner.agent.get(`/bookings/${b4.id}`).expect(200)).body).toMatchObject({ status: 'COMPLETED', refunded: 0, tutorPayout: 95 });
+    expect((await learner.agent.get(`/bookings/${b5.id}`).expect(200)).body).toMatchObject({ status: 'NO_SHOW', forfeited: 100 });
+    expect(await balanceOf(prisma, learner.wallet.id)).toBe(110);
     await assertLedgerInvariant(prisma);
   });
 

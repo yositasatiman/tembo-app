@@ -36,9 +36,9 @@ function SurveyView({ id }: { id: string }) {
   const total = s.targetPool || 1;
   const seg = [
     { v: s.funded.owner, cls: 'bg-primary', label: t('Owner', 'ผู้โพสต์') },
-    { v: s.funded.system, cls: 'bg-success', label: t('Subsidy', 'ระบบสมทบ') },
+    { v: s.funded.system, cls: 'bg-success', label: t('TEMBO support', 'TEMBO สนับสนุน') },
     { v: s.funded.sponsors, cls: 'bg-sky', label: t(`${s.funded.sponsorCount} sponsor(s)`, `เพื่อน ${s.funded.sponsorCount} คน`) },
-    { v: s.subsidyStatus === 'PENDING' ? s.subsidyAmount : 0, cls: 'bg-success/40', label: t('Subsidy (pending)', 'สมทบ (รอตรวจ)') },
+    { v: s.subsidyStatus === 'PENDING' ? s.subsidyAmount : 0, cls: 'bg-success/40', label: t('Support (pending)', 'สนับสนุน (รอพิจารณา)') },
   ];
 
   return (
@@ -120,8 +120,8 @@ function SurveyView({ id }: { id: string }) {
           {s.remainingToFund > 0 && <li className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-muted-foreground/30" />{t('Still needed', 'ยังขาด')} {s.remainingToFund}</li>}
         </ul>
         <p className="text-xs text-muted-foreground">{t(`${s.escrowBalance.toLocaleString()} Coin left in escrow`, `คงเหลือในกองรางวัล ${s.escrowBalance.toLocaleString()} เหรียญ`)}{s.postFee ? t(` · posting fee ${s.postFee} Coin`, ` · ค่าโพสต์ ${s.postFee} เหรียญ`) : t(' · first post free', ' · โพสต์แรกฟรี')}</p>
-        {s.subsidyStatus === 'PENDING' && <Notice tone="warning">{t('Waiting for an admin to review your subsidy request. Responses are paused until then, but friends can still sponsor.', 'รอแอดมินตรวจการขอระบบสมทบ — ระหว่างนี้ยังไม่รับคำตอบ แต่เพื่อนช่วยสนับสนุนได้')}</Notice>}
-        {s.subsidyStatus === 'REJECTED' && s.subsidyNote && <Notice>{t('Subsidy not approved', 'ไม่ได้รับการสมทบ')}: {s.subsidyNote}</Notice>}
+        {s.subsidyStatus === 'PENDING' && <Notice tone="warning">{t('Waiting for an admin to review your support request. Responses are paused until then, but friends can still sponsor.', 'รอแอดมินพิจารณาคำขอสนับสนุน — ระหว่างนี้ยังไม่รับคำตอบ แต่เพื่อนช่วยสนับสนุนได้')}</Notice>}
+        {s.subsidyStatus === 'REJECTED' && s.subsidyNote && <Notice>{t('Support not approved', 'ไม่ได้รับการสนับสนุน')}: {s.subsidyNote}</Notice>}
       </Card>
 
       {s.isOwner && (

@@ -8,6 +8,7 @@ import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
 import { LedgerService } from '../ledger/ledger.service';
 import { NotificationsService } from '../notifications/notifications';
 import { PrismaService } from '../prisma/prisma.service';
+import { PolicyService } from '../policy/policy';
 
 type Window = { key: string; start: Date; end: Date };
 
@@ -23,7 +24,15 @@ export class QuestsService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly notifications: NotificationsService,
+    private readonly policy: PolicyService,
   ) {}
+
+  /** ภารกิจหลังปรับค่าโดยแอดมิน (รางวัล / เป้าหมาย / ปิดใช้งาน) */
+  private async defs(): Promise<QuestDef[]> {
+    const { quests } = await this.policy.settings();
+    return QUESTS.filter((q) => quests[q.id]?.enabled !== false)
+      .map((q) => ({ ...q, reward: quests[q.id]?.reward ?? q.reward, target: quests[q.id]?.target ?? q.target }));
+  }
 
   /** บันทึกว่าผู้ใช้เปิดแอปวันนี้ + เวลาออนไลน์ล่าสุด (เรียกตอนโหลดหน้า /me) */
   async touch(userId: string, now = new Date()) {
@@ -99,7 +108,7 @@ export class QuestsService {
     let prevClaimed = true;
     let stage = 0;
     const quests: QuestView[] = [];
-    for (const q of QUESTS) {
+    for (const q of await this.defs()) {
       const c = claimOf(q);
       const progress = Math.min(q.target, await progressOf(q));
       const isMap = q.period === 'SEMESTER';
@@ -130,7 +139,7 @@ export class QuestsService {
   }
 
   async claim(userId: string, questId: string, now = new Date()): Promise<QuestClaimResult> {
-    const def = QUESTS.find((q) => q.id === questId);
+    const def = (await this.defs()).find((q) => q.id === questId);
     if (!def) throw new NotFoundException(bi('Quest not found', 'ไม่พบภารกิจ'));
     const before = await this.overview(userId, now);
     const view = before.quests.find((q) => q.id === questId)!;

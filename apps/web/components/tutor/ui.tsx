@@ -5,7 +5,7 @@ import { BadgeCheck, Bookmark, CalendarDays, Clock3, Star } from 'lucide-react';
 import { api, post } from '@/lib/api';
 import { TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, type BookingPhase, type TutorBookingItem, type TutorPostSummary, type TutorBookingStatus } from '@tembo/shared';
 import { cx } from '@/components/ui';
-import { useT, type TFn } from '@/lib/i18n';
+import { useT, type TFn, CoinWord } from '@/lib/i18n';
 import { initialsOf } from '@/components/chat/ui';
 
 const TZ = 'Asia/Bangkok';
@@ -76,7 +76,7 @@ export function TutorCard({ p, reason, onToast }: { p: TutorPostSummary; reason?
           <RatingLine rating={p.rating} count={p.ratingCount} />
         </div>
         <div className="shrink-0 text-right leading-tight">
-          <p className="text-lg font-extrabold">฿{p.pricePerHour.toLocaleString()}</p>
+          <p className="text-lg font-extrabold">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
           <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
         </div>
       </div>
@@ -108,7 +108,7 @@ export function statusLabel(b: { status: TutorBookingStatus; phase: BookingPhase
   if (b.phase === 'AWAITING') return t('Confirm lesson', 'รอยืนยันผล');
   if (b.phase === 'DISPUTED') return t('Under review', 'แอดมินกำลังตรวจ');
   if (b.phase === 'CANCELLED') return t('Cancelled', 'ยกเลิกแล้ว');
-  return { COMPLETED: t('Completed', 'เรียนเสร็จแล้ว'), REFUNDED: t('Refunded', 'คืนมัดจำแล้ว'), NO_SHOW: t('No-show', 'ไม่มาเรียน') }[b.status as 'COMPLETED'] ?? b.status;
+  return { COMPLETED: t('Completed', 'เรียนเสร็จแล้ว'), REFUNDED: t('Refunded', 'คืนค่าเรียนแล้ว'), NO_SHOW: t('No-show', 'ไม่มาเรียน') }[b.status as 'COMPLETED'] ?? b.status;
 }
 export function StatusPill({ b }: { b: TutorBookingItem }) {
   const { t } = useT();
@@ -131,7 +131,7 @@ export function BookingCard({ b }: { b: TutorBookingItem }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="flex items-center gap-1 font-bold"><CalendarDays className="size-3.5 text-primary" />{fmtSlot(b.startsAt, t, lang)}</span>
         <span className="flex items-center gap-1 text-muted-foreground"><Clock3 className="size-3.5" />{minutesLabel(b.minutes, t)}</span>
-        <span className="text-muted-foreground">฿{b.price.toLocaleString()} · {t(`${b.deposit} Coin deposit`, `มัดจำ ${b.deposit} เหรียญ`)}</span>
+        <span className="text-muted-foreground">{b.price.toLocaleString()} <CoinWord /> · {t('paid in Coin', 'ชำระด้วยเหรียญ')}</span>
       </div>
     </Link>
   );

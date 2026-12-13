@@ -44,7 +44,7 @@ export function SurveyCard({ s, reason, onToast }: { s: SurveySummary; reason?: 
       <h3 className="text-lg leading-snug font-extrabold"><Link href={href} className="hover:text-primary">{s.title}</Link></h3>
       {s.description && <p className="line-clamp-2 text-[13px] text-muted-foreground">{s.description}</p>}
       <div className="flex flex-wrap gap-1.5 pt-0.5 text-xs">
-        <span className="rounded-xl bg-coin-soft px-2.5 py-1.5 font-extrabold">{s.rewardMode === 'DRAW' ? t(`Win ${s.rewardPerResponse} Coins`, `ลุ้น ${s.rewardPerResponse} เหรียญ`) : t(`+ ${s.rewardPerResponse} Coins`, `+ ${s.rewardPerResponse} เหรียญ`)}</span>
+        <span className="rounded-xl bg-coin-soft px-2.5 py-1.5 font-extrabold">{s.rewardPerResponse === 0 ? t('No reward · quest progress', 'ไม่มีรางวัล · นับภารกิจ') : s.rewardMode === 'DRAW' ? t(`Win ${s.rewardPerResponse} Coins`, `ลุ้น ${s.rewardPerResponse} เหรียญ`) : t(`+ ${s.rewardPerResponse} Coins`, `+ ${s.rewardPerResponse} เหรียญ`)}</span>
         <span className="flex items-center gap-1 rounded-xl bg-lavender-soft px-2.5 py-1.5 text-muted-foreground"><Clock className="size-3.5" />{est ? p(est) : t(`${s.questionCount} questions`, `${s.questionCount} ข้อ`)}</span>
         <span className="flex items-center gap-1 rounded-xl bg-lavender-soft px-2.5 py-1.5 text-muted-foreground"><Users className="size-3.5" />{t(`${s.payableResponses} slots left`, `เหลือ ${s.payableResponses} ที่`)}</span>
       </div>

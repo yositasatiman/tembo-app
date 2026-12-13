@@ -14,6 +14,7 @@ import { LedgerService, Tx } from '../ledger/ledger.service';
 import { NotificationsService } from '../notifications/notifications';
 import { PrismaService } from '../prisma/prisma.service';
 import { proRata } from './pro-rata';
+import { PolicyService } from '../policy/policy';
 
 const SYSTEM_KEY = 'SYSTEM';
 /** ไม่มี 0/O/1/I เพื่อกันอ่านผิด */
@@ -51,7 +52,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(SurveysService.name);
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly prisma: PrismaService, private readonly ledger: LedgerService, private readonly notifications: NotificationsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly ledger: LedgerService, private readonly notifications: NotificationsService, private readonly policy: PolicyService) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
@@ -63,43 +64,28 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── ราคา / สิทธิ์ ─────────────
 
-  private async isFirstPost(db: Db, userId: string) {
-    return (await db.survey.count({ where: { ownerId: userId } })) === 0;
-  }
-
-  async subsidyEligibility(db: Db, userId: string) {
-    const used = await db.survey.count({ where: { subsidyStatus: { in: ['PENDING', 'APPROVED'] } } });
-    const remainingSlots = Math.max(0, SURVEY_RULES.SUBSIDY_MAX_SURVEYS - used);
-    const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { cmuVerifiedAt: true } });
-    let reason: string | null = null;
-    if (!user.cmuVerifiedAt) reason = bi('Verify your @cmu.ac.th email to request the launch subsidy', 'ต้องยืนยันอีเมล @cmu.ac.th ก่อนจึงจะขอระบบสมทบได้');
-    else if (await db.survey.count({ where: { ownerId: userId, subsidyStatus: { in: ['PENDING', 'APPROVED'] } } })) reason = bi('You have already used your launch subsidy (once per person)', 'คุณใช้สิทธิ์ระบบสมทบไปแล้ว (1 คนได้ 1 ครั้ง)');
-    else if (remainingSlots === 0) reason = bi(`The launch subsidy has been used by all ${SURVEY_RULES.SUBSIDY_MAX_SURVEYS} surveys`, `สิทธิ์ระบบสมทบครบ ${SURVEY_RULES.SUBSIDY_MAX_SURVEYS} แบบสอบถามแล้ว`);
-    return { eligible: !reason, reason, remainingSlots };
-  }
-
   async quoteInfo(userId: string): Promise<SurveyQuoteResponse> {
-    return { isFirstPost: await this.isFirstPost(this.prisma, userId), subsidy: await this.subsidyEligibility(this.prisma, userId) };
+    const [posting, budget] = await Promise.all([this.policy.allowance(this.prisma, userId), this.policy.budget()]);
+    const reason = !posting.verified ? bi('Verify your @cmu.ac.th email to request support', 'ต้องยืนยันอีเมล @cmu.ac.th ก่อนจึงจะขอสนับสนุนได้')
+      : budget.remaining - budget.pending <= 0 ? bi('The support budget is used up for now', 'งบสนับสนุนหมดแล้วในตอนนี้') : null;
+    return { posting, support: { ...budget, remaining: Math.max(0, budget.remaining - budget.pending), eligible: !reason, reason } };
   }
 
   // ───────────── สร้าง ─────────────
 
   async create(userId: string, input: CreateSurveyInput): Promise<SurveyDetail> {
     const id = await this.prisma.$transaction(async (tx) => {
-      // กันกดสร้างพร้อมกันหลายอัน (สิทธิ์โพสต์แรกฟรี) และแย่งสิทธิ์สมทบ
-      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`survey-create:${userId}`}))`;
-      if (input.requestSubsidy) await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('survey-subsidy'))`;
-
-      if (input.requestSubsidy) {
-        const elig = await this.subsidyEligibility(tx, userId);
-        if (!elig.eligible) throw new BadRequestException(elig.reason);
-      }
-      const isFirstPost = await this.isFirstPost(tx, userId);
-      const questionCount = surveyQuestionCount(input);
-      const external = input.mode === 'EXTERNAL';
+      // กันกดสร้างพร้อมกันหลายอัน (โควตาโพสต์ฟรีรายเดือน) และแย่งงบสนับสนุน
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`post-create:${userId}`}))`;
+      const support = input.supportAmount > 0;
+      if (support) await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('support-budget'))`;
       const draw = input.rewardMode === 'DRAW';
       const prizes = draw ? [...input.prizes].sort((a, b) => b - a) : [];
-      const q = quoteSurvey({ ...input, questionCount, isFirstPost, withSubsidy: input.requestSubsidy, prizes })!;
+      const postFee = await this.policy.assertCanPost(tx, userId, 'survey', draw ? Math.min(...prizes) : input.rewardPerResponse);
+      const questionCount = surveyQuestionCount(input);
+      const external = input.mode === 'EXTERNAL';
+      const q = quoteSurvey({ ...input, questionCount, postFee, supportAmount: input.supportAmount, prizes })!;
+      if (support) await this.policy.checkSupportRequest(tx, userId, input.supportAmount, input.quota, q.targetPool);
       const script = external && input.externalVerify === 'SCRIPT';
       if (input.ownerContribution < q.minOwnerContribution) {
         throw new BadRequestException(draw
@@ -134,9 +120,10 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
           quota: input.quota,
           targetPool: q.targetPool,
           postFee: q.postFee,
-          status: input.requestSubsidy ? 'PENDING_REVIEW' : 'OPEN',
-          subsidyStatus: input.requestSubsidy ? 'PENDING' : 'NONE',
+          status: support ? 'PENDING_REVIEW' : 'OPEN',
+          subsidyStatus: support ? 'PENDING' : 'NONE',
           subsidyAmount: q.subsidyAmount,
+          supportReason: support ? input.supportReason || null : null,
           escrowWalletId: escrow.id,
           closesAt: input.closesAt,
           coverUrl: input.coverUrl || null,
@@ -158,7 +145,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
           entries: [{ walletId: owner.id, delta: -q.postFee }, { walletId: SYSTEM_WALLETS.BURN, delta: q.postFee }],
         });
       }
-      await this.fund(tx, survey, userId, owner.id, input.ownerContribution, 'OWNER');
+      if (input.ownerContribution > 0) await this.fund(tx, survey, userId, owner.id, input.ownerContribution, 'OWNER');
       return survey.id;
     });
     return this.detail(id, userId);
@@ -229,13 +216,20 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
-  async reviewSubsidy(adminId: string, id: string, approve: boolean, note?: string) {
+  /** แอดมินตัดสินคำขอสนับสนุน — อนุมัติ / ปฏิเสธ / ปรับจำนวน (amount) */
+  async reviewSubsidy(adminId: string, id: string, approve: boolean, note?: string, amount?: number) {
     await this.prisma.$transaction(async (tx) => {
-      const s = await this.lock(tx, id);
-      if (s.subsidyStatus !== 'PENDING') throw new ConflictException(bi('This survey is not waiting for review', 'แบบสอบถามนี้ไม่ได้รอการตรวจ'));
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('support-budget'))`;
+      const s0 = await this.lock(tx, id);
+      if (s0.subsidyStatus !== 'PENDING') throw new ConflictException(bi('This survey is not waiting for review', 'แบบสอบถามนี้ไม่ได้รอการตรวจ'));
+      const funded = s0.contributions.reduce((t, c) => t + c.amount, 0);
+      const give = approve ? Math.min(amount ?? s0.subsidyAmount, Math.max(0, s0.targetPool - funded)) : 0;
+      if (approve && give <= 0) throw new BadRequestException(bi('Nothing left to support — the reward pool is already full', 'ไม่มีส่วนที่ต้องสนับสนุนแล้ว ยอดรางวัลครบแล้ว'));
+      if (approve) await this.policy.checkApprove(tx, give);
+      const s = { ...s0, subsidyAmount: give };
       if (approve) {
         await this.ledger.post(tx, {
-          type: 'SUBSIDY', idempotencyKey: `survey:${id}:subsidy`, memo: bi(`Launch subsidy for survey "${s.title}"`, `ระบบสมทบแบบสอบถาม "${s.title}"`),
+          type: 'SUBSIDY', idempotencyKey: `survey:${id}:subsidy`, memo: bi(`TEMBO support for survey "${s.title}"`, `เงินสนับสนุนจาก TEMBO แบบสอบถาม "${s.title}"`),
           entries: [{ walletId: SYSTEM_WALLETS.MINT, delta: -s.subsidyAmount }, { walletId: s.escrowWalletId, delta: s.subsidyAmount }],
         });
         await tx.surveyContribution.create({ data: { surveyId: id, kind: 'SUBSIDY', key: SYSTEM_KEY, amount: s.subsidyAmount } });
@@ -250,8 +244,8 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
         },
       });
       await this.notifications.notify(tx, [s.ownerId], approve
-        ? { type: 'SUBSIDY_APPROVED', title: bi('Subsidy approved', 'ได้รับระบบสมทบ'), body: bi(`TEMBO added ${s.subsidyAmount} Coin to "${s.title}". It is now open for responses.`, `TEMBO สมทบ ${s.subsidyAmount} เหรียญให้ "${s.title}" แล้ว เปิดรับคำตอบได้`), link: `/surveys/${id}` }
-        : { type: 'SUBSIDY_REJECTED', title: bi('Subsidy not approved', 'ไม่ได้รับระบบสมทบ'), body: bi(`"${s.title}"${note ? ` — ${note}` : ''} · open for responses as usual`, `"${s.title}"${note ? ` — ${note}` : ''} · เปิดรับคำตอบตามปกติ`), link: `/surveys/${id}` });
+        ? { type: 'SUBSIDY_APPROVED', title: bi('Support approved', 'ได้รับเงินสนับสนุน'), body: bi(`TEMBO added ${s.subsidyAmount} Coin to "${s.title}". It is now open for responses.`, `TEMBO สนับสนุน ${s.subsidyAmount} เหรียญให้ "${s.title}" แล้ว เปิดรับคำตอบได้`), link: `/surveys/${id}` }
+        : { type: 'SUBSIDY_REJECTED', title: bi('Support not approved', 'ไม่ได้รับเงินสนับสนุน'), body: bi(`"${s.title}"${note ? ` — ${note}` : ''} · open for responses as usual`, `"${s.title}"${note ? ` — ${note}` : ''} · เปิดรับคำตอบตามปกติ`), link: `/surveys/${id}` });
       this.log.log(`subsidy ${approve ? 'approved' : 'rejected'} survey=${id} by admin=${adminId}`);
     });
   }
@@ -287,7 +281,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
       const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
       return { reward: 0, entered: true, balance: after.balance };
     }
-    await this.ledger.post(tx, {
+    if (s.rewardPerResponse > 0) await this.ledger.post(tx, {
       type: 'SURVEY_REWARD', idempotencyKey: `survey:${s.id}:resp:${userId}`, memo: bi(`Reward for answering "${s.title}"`, `รางวัลตอบแบบสอบถาม "${s.title}"`),
       entries: [{ walletId: s.escrowWalletId, delta: -s.rewardPerResponse }, { walletId: wallet.id, delta: s.rewardPerResponse }],
     });
@@ -509,7 +503,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
       id: s.id, isMine: s.ownerId === viewerId, mode: s.mode, title: s.title, description: s.description, tags: s.tags, ownerName: s.owner.displayName, ownerFaculty: s.owner.faculty, questionCount: s.questionCount,
       rewardPerResponse: s.rewardPerResponse, quota: s.quota, responsesCount: s.responsesCount,
       status: s.status, closesAt: s.closesAt.toISOString(),
-      payableResponses: s.status === 'CLOSED' ? 0 : s.rewardMode === 'DRAW' ? left : Math.min(left, Math.floor(s.escrowWallet.balance / s.rewardPerResponse)),
+      payableResponses: s.status === 'CLOSED' ? 0 : s.rewardMode === 'DRAW' ? left : s.rewardPerResponse === 0 ? left : Math.min(left, Math.floor(s.escrowWallet.balance / s.rewardPerResponse)),
       responded, saved, createdAt: s.createdAt.toISOString(),
       category: (s.category as SurveyCategory | null) ?? null, estMinutes: s.estMinutes,
       eligibleFaculties: s.eligibleFaculties, eligibleYears: s.eligibleYears,

@@ -6,6 +6,7 @@ import { Bookmark, Compass, Search, ShieldAlert } from 'lucide-react';
 import { EXPLORE_SORTS, type ExploreSort, type FeedItem } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs, useMe } from '@/components/shell';
+import { AdBanners, useAds, withFeatured } from '@/components/ads';
 import { FeedList, itemText } from '@/components/feed-list';
 import { EmptyState, Spinner, Toast } from '@/components/ui';
 import { useT } from '@/lib/i18n';
@@ -41,7 +42,8 @@ function Explore() {
     setItems(null);
     api<FeedItem[]>(`/explore?sort=${q ? 'newest' : sort}`).then(setItems).catch(() => setItems([]));
   }, [sort, q]);
-  const list = useMemo(() => (items && q ? items.filter((i) => itemText(i).toLowerCase().includes(q.toLowerCase())) : items), [items, q]);
+  const ads = useAds();
+  const list = useMemo(() => (items && q ? items.filter((i) => itemText(i).toLowerCase().includes(q.toLowerCase())) : sort === 'newest' ? withFeatured(items, ads) : items), [items, q, sort, ads]);
 
   return (
     <div className="space-y-3">
@@ -54,6 +56,7 @@ function Explore() {
           <span><b>{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to earn Coin from surveys and event check-ins', 'เพื่อรับเหรียญจากการตอบแบบสอบถามและเช็กอินกิจกรรม')}</span>
         </Link>
       )}
+      {!q && sort !== 'saved' && <AdBanners ads={ads} />}
       {list === null ? <Spinner /> : !list.length ? (
         q ? <EmptyState icon={<Search />} title={t('No results', 'ไม่พบผลลัพธ์')} text={t('Try another keyword', 'ลองค้นด้วยคำอื่น')} />
           : sort === 'saved' ? <EmptyState icon={<Bookmark />} title={t('Nothing saved yet', 'ยังไม่มีรายการที่บันทึก')} text={t('Tap the bookmark on a survey, event or tutor to keep it here.', 'กดรูปบุ๊กมาร์กบนแบบสอบถาม กิจกรรม หรือติวเตอร์ เพื่อเก็บไว้ที่นี่')} />

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight, Calendar, Check, CheckCircle2, Clock3, Coins, FilePen, Gift, Globe2, Link2, Minus, Plus, Send, Shapes,
-  ImageIcon, ShieldCheck, Tag, UserCheck, Users,
+  Heart, ImageIcon, ShieldCheck, Tag, UserCheck, Users,
 } from 'lucide-react';
 import {
   DRAW_RULES, EST_MINUTES, estMinutesLabel, FACULTIES, facultyLabel, fmtDMY, INTERESTS, interestLabel, isGoogleFormUrl, quoteSurvey,
@@ -30,7 +30,10 @@ interface Draft {
   quota: number; rewardMode: RewardMode; reward: number; prizes: number[];
   formUrl: string; questionCount: number;
   limitFaculty: boolean; faculties: string[]; limitYear: boolean; years: number[];
-  requestSubsidy: boolean;
+  /** ไม่มีรางวัล (No Reward) — ผู้ตอบยังได้ความคืบหน้าภารกิจ */
+  noReward: boolean;
+  /** Request Support: เหรียญที่ขอให้แอดมินสนับสนุน (0 = ไม่ขอ) */
+  support: number; supportReason: string;
   /** EQUAL: ลง Coin เอง (ที่เหลือให้เพื่อนช่วยสนับสนุน) — null = ลงเต็มเท่าที่มี */
   contribution: number | null;
 }
@@ -41,7 +44,7 @@ const blank = (): Draft => ({
   quota: 50, rewardMode: 'EQUAL', reward: 5, prizes: [50, 30, 20],
   formUrl: '', questionCount: 10,
   limitFaculty: false, faculties: [], limitYear: false, years: [],
-  requestSubsidy: false, contribution: null,
+  noReward: false, support: 0, supportReason: '', contribution: null,
 });
 /** ปิดรับสิ้นวันที่เลือก (เวลาเครื่องผู้ใช้) */
 const closesAtOf = (d: Draft) => new Date(`${d.closesOn}T23:59:00`);
@@ -75,16 +78,15 @@ function issuesOf(step: number, d: Draft, t: TFn): Issue[] {
     if (draw) {
       if (d.prizes.some((p) => !num(p) || p < 1)) out.push({ field: 'prizes', message: t('Each prize needs at least 1 Coin.', 'รางวัลแต่ละอันดับต้องอย่างน้อย 1 เหรียญ'), missing: t('Prizes', 'รางวัล') });
       else if (num(d.quota) && d.prizes.length > d.quota) out.push({ field: 'prizes', message: t('There cannot be more prizes than participants.', 'จำนวนรางวัลต้องไม่เกินจำนวนผู้ตอบ') });
-    } else if (!num(d.reward)) need('reward', false, t('Reward / participant', 'รางวัล / คน'), t('Enter the reward per participant.', 'กรุณากรอกรางวัลต่อคน'));
-    else if (d.reward < 1) out.push({ field: 'reward', message: t('At least 1 Coin.', 'อย่างน้อย 1 เหรียญ') });
+    } else if (d.noReward) { /* ไม่มีรางวัล */ }
+    else if (!num(d.reward)) need('reward', false, t('Reward / participant', 'รางวัล / คน'), t('Enter the reward per participant.', 'กรุณากรอกรางวัลต่อคน'));
+    else if (d.reward < 1) out.push({ field: 'reward', message: t('At least 1 Coin — or choose No reward.', 'อย่างน้อย 1 เหรียญ — หรือเลือก "ไม่มีรางวัล"') });
   }
   if (step === 1) {
     if (!d.formUrl.trim()) need('formUrl', false, t('Google Form link', 'ลิงก์ Google Form'), t('Please enter your survey link.', 'กรุณากรอกลิงก์แบบสอบถามของคุณ'));
     else if (!isGoogleFormUrl(d.formUrl)) out.push({ field: 'formUrl', message: t('Please enter a Google Form link (forms.gle or docs.google.com/forms).', 'กรุณากรอกลิงก์ Google Form (forms.gle หรือ docs.google.com/forms)') });
     if (!num(d.questionCount)) need('questionCount', false, t('Number of questions', 'จำนวนข้อ'), t('Enter how many questions the form has.', 'กรุณากรอกจำนวนข้อในฟอร์ม'));
     else if (d.questionCount < 1 || d.questionCount > SURVEY_RULES.MAX_QUESTIONS) out.push({ field: 'questionCount', message: t(`Between 1 and ${SURVEY_RULES.MAX_QUESTIONS}.`, `ระหว่าง 1–${SURVEY_RULES.MAX_QUESTIONS} ข้อ`) });
-    else if (band && !draw && num(d.reward) && d.reward < band.minReward) out.push({ field: 'questionCount', message: t(`A ${d.questionCount}-question survey needs at least ${band.minReward} Coin per person. Change the reward in Info.`, `แบบสอบถาม ${d.questionCount} ข้อ ต้องให้รางวัลอย่างน้อย ${band.minReward} เหรียญ/คน แก้ได้ในขั้นข้อมูล`) });
-    else if (band && draw && d.prizes.some((p) => p < band.minReward)) out.push({ field: 'questionCount', message: t(`A ${d.questionCount}-question survey needs each prize to be at least ${band.minReward} Coin. Change the prizes in Info.`, `แบบสอบถาม ${d.questionCount} ข้อ แต่ละรางวัลต้องอย่างน้อย ${band.minReward} เหรียญแก้ได้ในขั้นข้อมูล`) });
   }
   if (step === 2) {
     if (d.limitFaculty && !d.faculties.length) out.push({ field: 'faculties', message: t('Choose at least 1 faculty, or turn off this limit.', 'เลือกอย่างน้อย 1 คณะ หรือปิดการจำกัดคณะ') });
@@ -130,10 +132,11 @@ function CreateSurvey() {
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const band = surveyBand(num(d.questionCount) ? d.questionCount : 0);
   const draw = d.rewardMode === 'DRAW';
+  const supportCap = info && !draw && !d.noReward ? Math.max(0, Math.min(info.support.maxPerPost, info.support.maxPerParticipant * (num(d.quota) ? d.quota : 0), info.support.remaining)) : 0;
   const q = useMemo(() => info && band && num(d.quota) && d.quota >= 1 ? quoteSurvey({
-    questionCount: d.questionCount, rewardPerResponse: draw ? Math.max(0, ...d.prizes) : d.reward, quota: d.quota,
-    isFirstPost: info.isFirstPost, withSubsidy: d.requestSubsidy, prizes: draw ? d.prizes : undefined,
-  }) : null, [info, d, draw, band]);
+    questionCount: d.questionCount, rewardPerResponse: draw ? Math.max(0, ...d.prizes) : d.noReward ? 0 : d.reward, quota: d.quota,
+    postFee: info.posting.nextFee, supportAmount: info.support.eligible ? Math.min(d.support, supportCap) : 0, prizes: draw ? d.prizes : undefined,
+  }) : null, [info, d, draw, band, supportCap]);
 
   const issues = issuesOf(step, d, t);
   const visible = shown.has(step) ? issues : [];
@@ -176,9 +179,9 @@ function CreateSurvey() {
         externalUrl: d.formUrl.trim(), externalQuestionCount: d.questionCount, questions: [],
         category: d.category, estMinutes: d.estMinutes, tags: d.tags, coverUrl: d.coverUrl.trim(),
         closesAt: closesAtOf(d).toISOString(), quota: d.quota,
-        rewardMode: d.rewardMode, rewardPerResponse: draw ? Math.max(...d.prizes) : d.reward, prizes: draw ? d.prizes : [],
+        rewardMode: d.rewardMode, rewardPerResponse: draw ? Math.max(...d.prizes) : d.noReward ? 0 : d.reward, prizes: draw ? d.prizes : [],
         eligibleFaculties: d.limitFaculty ? d.faculties : [], eligibleYears: d.limitYear ? d.years : [],
-        ownerContribution: own, requestSubsidy: d.requestSubsidy,
+        ownerContribution: own, supportAmount: q.subsidyAmount, supportReason: q.subsidyAmount ? d.supportReason.trim() : '',
       });
       if (draftId) await api(`/survey-drafts/${draftId}`, { method: 'DELETE' }).catch(() => undefined);
       setCreated(s);
@@ -221,7 +224,7 @@ function CreateSurvey() {
       {step === 0 && <InfoStep d={d} set={set} band={band} errOf={errOf} done={issues.length === 0} />}
       {step === 1 && <LinkStep d={d} set={set} errOf={errOf} />}
       {step === 2 && <EligibilityStep d={d} set={set} errOf={errOf} />}
-      {step === 3 && q && <PreviewStep d={d} set={set} q={q} isFirstPost={info.isFirstPost} subsidy={info.subsidy} balance={me.balance} />}
+      {step === 3 && q && <PreviewStep d={d} set={set} q={q} info={info} supportCap={supportCap} balance={me.balance} />}
 
       {/* สรุปข้อผิดพลาดรวมกล่องเดียว สีแดง */}
       <ErrorSummary title={t('Your survey needs a little more detail!', 'แบบสอบถามยังกรอกไม่ครบ!')} items={summary} />
@@ -385,21 +388,27 @@ function InfoStep({ d, set, band, errOf, done }: { d: Draft; set: SetFn; band: R
       {/* รูปแบบรางวัล: เท่ากัน / สุ่มจับรางวัล */}
       <div className="flex flex-col gap-[5px]">
         <span className="text-xs font-bold text-indigo">{t('Reward type', 'รูปแบบรางวัล')}<Req /></span>
-        <div role="radiogroup" aria-label={t('Reward type', 'รูปแบบรางวัล')} className="grid grid-cols-2 gap-1 rounded-[14px] bg-lavender-soft p-1">
-          {(['EQUAL', 'DRAW'] as const).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={d.rewardMode === m} onClick={() => set('rewardMode', m)}
-              className={cx('flex h-10 items-center justify-center gap-1.5 rounded-[11px] text-[13px] font-bold', d.rewardMode === m ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground')}>
-              {m === 'EQUAL' ? <Coins className="size-4" /> : <Gift className="size-4" />}{p(REWARD_MODE_LABEL[m])}
-            </button>
-          ))}
+        <div role="radiogroup" aria-label={t('Reward type', 'รูปแบบรางวัล')} className="grid grid-cols-3 gap-1 rounded-[14px] bg-lavender-soft p-1">
+          {(['NONE', 'EQUAL', 'DRAW'] as const).map((m) => {
+            const on = m === 'NONE' ? d.noReward : !d.noReward && d.rewardMode === m;
+            return (
+              <button key={m} type="button" role="radio" aria-checked={on}
+                onClick={() => { set('noReward', m === 'NONE'); set('rewardMode', m === 'DRAW' ? 'DRAW' : 'EQUAL'); }}
+                className={cx('flex h-10 items-center justify-center gap-1.5 rounded-[11px] text-[13px] font-bold', on ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground')}>
+                {m === 'NONE' ? <Heart className="size-4" /> : m === 'EQUAL' ? <Coins className="size-4" /> : <Gift className="size-4" />}
+                {m === 'NONE' ? t('No reward', 'ไม่มีรางวัล') : p(REWARD_MODE_LABEL[m])}
+              </button>
+            );
+          })}
         </div>
+        {d.noReward && <p className="text-[11px] text-muted-foreground">{t('Participants still progress in quests. You can post for free within your monthly quota.', 'ผู้ตอบยังได้ความคืบหน้าภารกิจ · โพสต์ได้ฟรีตามโควตารายเดือน')}</p>}
       </div>
       <div className="flex gap-2">
         <F label={t('Participant count', 'จำนวนผู้ตอบ')} required error={errOf('quota')}>
           <NumberBox label={t('Participant count', 'จำนวนผู้ตอบ')} icon={<Users />} value={d.quota} max={SURVEY_RULES.MAX_QUOTA} invalid={!!errOf('quota')}
             onChange={(n) => set('quota', n)} suffix={t('people', 'คน')} />
         </F>
-        {draw ? (
+        {d.noReward ? null : draw ? (
           <F label={t('Total prizes', 'รางวัลรวม')}>
             <div className={cx(fieldBox(false), 'bg-lavender-soft/60')}><Coins className="size-[17px] text-muted-foreground" /><span className="flex-1">{total.toLocaleString()} <CoinWord /></span></div>
           </F>
@@ -410,7 +419,7 @@ function InfoStep({ d, set, band, errOf, done }: { d: Draft; set: SetFn; band: R
           </F>
         )}
       </div>
-      {draw ? (
+      {d.noReward ? null : draw ? (
         <div className="space-y-1.5 rounded-[14px] bg-lavender-soft p-2.5">
           <p className="text-[11px] text-muted-foreground">{t('Winners are drawn from everyone who submitted when the survey closes. Everyone has the same chance.', 'ระบบสุ่มผู้ได้รางวัลจากทุกคนที่ส่งแบบสอบถามตอนปิดรับ — ทุกคนมีโอกาสเท่ากัน')}</p>
           {d.prizes.map((pz, i) => (
@@ -430,7 +439,7 @@ function InfoStep({ d, set, band, errOf, done }: { d: Draft; set: SetFn; band: R
           )}
           <FieldError>{errOf('prizes')}</FieldError>
         </div>
-      ) : band && <p className="text-[11px] text-muted-foreground">{t(`Suggested ${band.suggestedReward} Coin per person for ${d.questionCount} questions (minimum ${band.minReward}; set the question count in the next step).`, `แนะนำ ${band.suggestedReward} เหรียญ/คน สำหรับ ${d.questionCount} ข้อ (ขั้นต่ำ ${band.minReward} — ตั้งจำนวนข้อในขั้นถัดไป)`)}</p>}
+      ) : band && <p className="text-[11px] text-muted-foreground">{t(`Suggested ${band.suggestedReward} Coin per person for ${d.questionCount} questions (no minimum).`, `แนะนำ ${band.suggestedReward} เหรียญ/คน สำหรับ ${d.questionCount} ข้อ (ไม่มีขั้นต่ำ)`)}</p>}
       {done && <p className="text-[11px] font-semibold text-success">✓ {t('All required details are complete', 'กรอกข้อมูลที่จำเป็นครบแล้ว')}</p>}
     </Panel>
   );
@@ -549,9 +558,10 @@ function Requirement({ checked, locked, onToggle, label, description }: { checke
 
 // ───────── ขั้นที่ 4: ตรวจทาน (Figma: SURVEY / Create — Preview) ─────────
 
-function PreviewStep({ d, set, q, isFirstPost, subsidy, balance }: {
-  d: Draft; set: SetFn; q: Quote; isFirstPost: boolean; subsidy: SurveyQuoteResponse['subsidy']; balance: number;
+function PreviewStep({ d, set, q, info, supportCap, balance }: {
+  d: Draft; set: SetFn; q: Quote; info: SurveyQuoteResponse; supportCap: number; balance: number;
 }) {
+  const posting = info.posting;
   const { t, p } = useT();
   const draw = d.rewardMode === 'DRAW';
   const own = ownContribution(d, q, balance);
@@ -567,7 +577,7 @@ function PreviewStep({ d, set, q, isFirstPost, subsidy, balance }: {
       <Panel className="space-y-3">
         <div className="flex items-center justify-between">
           <span className="rounded-full bg-lavender px-2.5 py-1 text-[11px] font-bold text-primary">{d.category ? p(SURVEY_CATEGORIES[d.category]) : '—'}</span>
-          <span className="flex items-center gap-1.5 rounded-full bg-coin-soft px-2.5 py-1.5 text-[13px] font-extrabold"><span className="size-[17px] rounded-full bg-coin" />{draw ? t(`Win up to ${Math.max(...d.prizes)}`, `ลุ้น ${Math.max(...d.prizes)}`) : `+${d.reward}`} <CoinWord /></span>
+          <span className="flex items-center gap-1.5 rounded-full bg-coin-soft px-2.5 py-1.5 text-[13px] font-extrabold"><span className="size-[17px] rounded-full bg-coin" />{d.noReward ? t('No reward', 'ไม่มีรางวัล') : <>{draw ? t(`Win up to ${Math.max(...d.prizes)}`, `ลุ้น ${Math.max(...d.prizes)}`) : `+${d.reward}`} <CoinWord /></>}</span>
         </div>
         <div>
           <h2 className="text-lg leading-snug font-extrabold">{d.title}</h2>
@@ -578,7 +588,7 @@ function PreviewStep({ d, set, q, isFirstPost, subsidy, balance }: {
         <Detail icon={<Clock3 />} label={t('Est. completion', 'เวลาทำโดยประมาณ')} value={est ? p(est) : '—'} />
         <Detail icon={<Calendar />} label={t('Expiration', 'ปิดรับ')} value={d.closesOn ? fmtDMY(`${d.closesOn}T12:00:00+07:00`) : '—'} />
         <Detail icon={<Users />} label={t('Participants', 'จำนวนผู้ตอบ')} value={t(`${d.quota} people`, `${d.quota} คน`)} />
-        <Detail icon={<Coins />} label={draw ? t(`Lucky draw · ${d.prizes.length} prizes`, `สุ่มจับรางวัล ${d.prizes.length} รางวัล`) : t('Reward per participant', 'รางวัลต่อคน')} value={draw ? d.prizes.join(' / ') : `${d.reward} Coin`} />
+        <Detail icon={<Coins />} label={draw ? t(`Lucky draw · ${d.prizes.length} prizes`, `สุ่มจับรางวัล ${d.prizes.length} รางวัล`) : t('Reward per participant', 'รางวัลต่อคน')} value={d.noReward ? t('No reward', 'ไม่มีรางวัล') : draw ? d.prizes.join(' / ') : `${d.reward} Coin`} />
         <hr className="border-border" />
         <p className="flex items-center gap-2 text-xs"><Link2 className="size-[17px] shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate text-muted-foreground">{d.formUrl}</span><CheckCircle2 className="size-[17px] shrink-0 text-success" /></p>
         <p className="flex items-center gap-2 text-xs"><UserCheck className="size-[17px] shrink-0 text-primary" /><span className="text-muted-foreground">{t('CMU verified', 'ยืนยัน มช. แล้ว')}{who.length ? ` · ${who.join(' · ')}` : ` · ${t('All faculties and years', 'ทุกคณะ ทุกชั้นปี')}`}</span></p>
@@ -586,18 +596,36 @@ function PreviewStep({ d, set, q, isFirstPost, subsidy, balance }: {
 
       <Panel>
         <h3 className="text-[15px] font-extrabold">{t('Coin needed', 'เหรียญที่ใช้')}</h3>
-        <label className={cx('flex gap-3 rounded-xl border p-3', subsidy.eligible ? 'border-primary/30 bg-lavender-soft/50' : 'border-border opacity-60')}>
-          <input type="checkbox" className="mt-0.5 accent-primary" disabled={!subsidy.eligible} checked={d.requestSubsidy} onChange={(e) => set('requestSubsidy', e.target.checked)} />
-          <span className="text-xs">
-            <b>{t('Request the launch subsidy', 'ขอระบบสมทบช่วงเปิดตัว')}</b> — {t(`TEMBO pays half, up to ${SURVEY_RULES.SUBSIDY_MAX_AMOUNT} Coin`, `TEMBO ช่วยครึ่งหนึ่ง สูงสุด ${SURVEY_RULES.SUBSIDY_MAX_AMOUNT} เหรียญ`)}
-            <span className="mt-0.5 block text-muted-foreground">{subsidy.reason ?? t('An admin checks that it is real research first. Responses open after the review.', 'แอดมินตรวจก่อนว่าเป็นงานวิจัยจริง ระหว่างนั้นยังไม่รับคำตอบ')}</span>
-          </span>
-        </label>
+        {!draw && !d.noReward && (
+          <div className={cx('space-y-2 rounded-xl border p-3', info.support.eligible ? 'border-primary/30 bg-lavender-soft/50' : 'border-border opacity-60')}>
+            <label className="flex gap-3">
+              <input type="checkbox" className="mt-0.5 accent-primary" disabled={!info.support.eligible || supportCap <= 0} checked={d.support > 0}
+                onChange={(e) => set('support', e.target.checked ? Math.min(supportCap, Math.ceil(q.targetPool / 2)) : 0)} />
+              <span className="text-xs">
+                <b>{t('Request support from TEMBO', 'ขอการสนับสนุนจาก TEMBO')}</b> — {t(`up to ${supportCap} Coin for this post`, `โพสต์นี้ขอได้สูงสุด ${supportCap} เหรียญ`)}
+                <span className="mt-0.5 block text-muted-foreground">{info.support.reason ?? t('An admin reviews your request and may approve, reject or adjust the amount. Responses open after the review.', 'แอดมินพิจารณาคำขอ อาจอนุมัติ ปฏิเสธ หรือปรับจำนวน · ระหว่างรอยังไม่รับคำตอบ')}</span>
+              </span>
+            </label>
+            {d.support > 0 && (
+              <div className="space-y-2 pl-7">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="flex-1">{t('Coin requested', 'จำนวนที่ขอ')}</span>
+                  <input type="number" aria-label={t('Coin requested', 'จำนวนเหรียญที่ขอ')} min={1} max={supportCap} value={d.support}
+                    onChange={(e) => set('support', Math.max(0, Math.min(supportCap, Number(e.target.value) || 0)))} className="h-9 w-24 rounded-xl border border-[#ddd4f7] px-2 text-right font-bold outline-none focus:border-primary" />
+                </div>
+                <textarea aria-label={t('Why should TEMBO support this?', 'เหตุผลที่ขอการสนับสนุน')} maxLength={500} rows={2} value={d.supportReason} onChange={(e) => set('supportReason', e.target.value)}
+                  placeholder={t('Why should TEMBO support this? (research topic, benefit to the university …)', 'เหตุผลที่ขอ เช่น หัวข้อวิจัย ประโยชน์ต่อมหาวิทยาลัย …')}
+                  className="w-full rounded-xl border border-[#ddd4f7] bg-card p-2 text-xs outline-none focus:border-primary" />
+              </div>
+            )}
+          </div>
+        )}
         <dl className="space-y-1.5 text-[13px]">
           <Row k={draw ? t('Total prizes (paid up front)', 'รางวัลรวม (ลงครบตั้งแต่แรก)') : t(`Reward pool (${d.reward} × ${d.quota} people)`, `รางวัลรวม (${d.reward} × ${d.quota} คน)`)} v={q.targetPool} />
-          {q.subsidyAmount > 0 && <Row k={t('Subsidy (once approved)', 'ระบบสมทบ (เมื่ออนุมัติ)')} v={-q.subsidyAmount} />}
-          <Row k={isFirstPost ? t('Posting fee (first post free)', 'ค่าโพสต์ (โพสต์แรกฟรี)') : t('Posting fee', 'ค่าโพสต์')} v={q.postFee} />
-          {!draw && (
+          {q.subsidyAmount > 0 && <Row k={t('TEMBO support (if approved)', 'TEMBO สนับสนุน (เมื่ออนุมัติ)')} v={-q.subsidyAmount} />}
+          <Row k={posting.nextFee === 0 ? t(`Posting fee — free post (${posting.freeLeft} of ${posting.freePerMonth} left this month)`, `ค่าโพสต์ — ใช้สิทธิ์โพสต์ฟรี (เหลือ ${posting.freeLeft} จาก ${posting.freePerMonth} เดือนนี้)`)
+            : posting.verified ? t('Posting fee (monthly free posts used up)', 'ค่าโพสต์ (ใช้สิทธิ์โพสต์ฟรีเดือนนี้ครบแล้ว)') : t('Service fee (not CMU-verified)', 'ค่าบริการโพสต์ (ยังไม่ยืนยันอีเมล มช.)')} v={q.postFee} />
+          {!draw && q.targetPool > 0 && (
             <div className="flex items-center justify-between gap-3 pt-1">
               <dt>{t('You put in', 'คุณลงเหรียญเอง')}<span className="block text-[11px] text-muted-foreground">{q.minOwnerContribution}–{q.maxOwnerContribution} · {t('friends can sponsor the rest', 'ที่ขาดให้เพื่อนช่วยสนับสนุนได้')}</span></dt>
               <dd><input type="number" aria-label={t('Coin you put in', 'เหรียญที่ลงเอง')} min={q.minOwnerContribution} max={q.maxOwnerContribution} value={own}
@@ -609,7 +637,7 @@ function PreviewStep({ d, set, q, isFirstPost, subsidy, balance }: {
           <Row k={t('Balance after publishing', 'คงเหลือหลังโพสต์')} v={balance - cost} />
         </dl>
         {balance < cost && <ErrorText>{t(`Not enough Coin (you have ${balance.toLocaleString()})`, `เหรียญไม่พอ (มี ${balance.toLocaleString()})`)}</ErrorText>}
-        <p className="text-[11px] text-muted-foreground">{t('Leftover Coin comes back to you when the survey closes. The posting fee is not refunded.', 'เหรียญที่เหลือตอนปิดรับคืนให้คุณ · ค่าโพสต์ไม่คืน')}</p>
+        <p className="text-[11px] text-muted-foreground">{t('Leftover Coin comes back to you when the survey closes. The posting fee is a service charge, not reward money, and is not refunded. Editing later is free.', 'เหรียญที่เหลือตอนปิดรับคืนให้คุณ · ค่าโพสต์เป็นค่าบริการ ไม่ใช่เงินรางวัล และไม่คืน · แก้ไขภายหลังไม่เสียซ้ำ')}</p>
       </Panel>
     </>
   );

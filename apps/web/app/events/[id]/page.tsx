@@ -260,6 +260,13 @@ function OrganizerPanel({ e, editable }: { e: EventDetail; editable: boolean }) 
         {e.rewardPerCheckIn > 0 && t(` · rewards paid ${e.rewardedCount}/${e.rewardSlots}`, ` · จ่ายรางวัลแล้ว ${e.rewardedCount}/${e.rewardSlots} คน`)}
         {' '}· {t('check-in', 'เปิดเช็กอิน')} {timeOnly(e.checkInOpensAt)}–{timeOnly(e.checkInClosesAt)}{t('', ' น.')}
       </p>
+      {e.subsidyStatus !== 'NONE' && (
+        <p className={cx('rounded-xl p-2.5 text-xs', e.subsidyStatus === 'APPROVED' ? 'bg-success-soft text-success' : e.subsidyStatus === 'PENDING' ? 'bg-coin-soft text-warning-foreground' : 'bg-muted text-muted-foreground')}>
+          {e.subsidyStatus === 'PENDING' ? t(`Support request: ${e.subsidyAmount} Coin — waiting for an admin`, `ขอสนับสนุน ${e.subsidyAmount} เหรียญ — รอแอดมินพิจารณา`)
+            : e.subsidyStatus === 'APPROVED' ? t(`TEMBO supported ${e.subsidyAmount} Coin of the rewards`, `TEMBO สนับสนุนรางวัล ${e.subsidyAmount} เหรียญ`)
+              : t(`Support not approved${e.subsidyNote ? ` — ${e.subsidyNote}` : ''}`, `ไม่ได้รับการสนับสนุน${e.subsidyNote ? ` — ${e.subsidyNote}` : ''}`)}
+        </p>
+      )}
     </section>
   );
 }

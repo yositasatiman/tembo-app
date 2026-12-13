@@ -49,11 +49,11 @@ function Booking({ id }: { id: string }) {
   const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`TEMBO: ${b.post.topic}`)}&dates=${b.startsAt.replace(/[-:]|\.\d{3}/g, '')}/${b.endsAt.replace(/[-:]|\.\d{3}/g, '')}&details=${encodeURIComponent(`${t('Tutor', 'ติวเตอร์')}: ${b.tutor.name} · ${b.code}`)}`;
   const hero = (() => {
     if (b.phase === 'UPCOMING' && isNew) return { icon: <CalendarCheck className="size-7" />, tone: 'bg-lavender text-primary', title: t('Booking confirmed', 'จองสำเร็จ'), text: learner ? t('Your lesson is reserved and the tutor has been notified.', 'ล็อกเวลาเรียนแล้ว และแจ้งติวเตอร์แล้ว') : '' };
-    if (b.status === 'COMPLETED') return { icon: <CircleCheck className="size-7" />, tone: 'bg-success-soft text-success', title: t('Lesson completed', 'เรียนเสร็จแล้ว'), text: learner ? t('Thanks for learning with TEMBO. Your deposit is released.', 'ขอบคุณที่เรียนกับ TEMBO มัดจำคืนให้คุณแล้ว') : t('The student’s deposit was returned.', 'คืนมัดจำให้ผู้เรียนแล้ว') };
-    if (b.status === 'REFUNDED') return { icon: <RotateCcw className="size-7" />, tone: 'bg-coin-soft text-warning-foreground', title: t('Deposit refunded', 'คืนมัดจำแล้ว'), text: t('The lesson did not happen. The refund is complete under TEMBO rules.', 'ไม่ได้เรียน คืนมัดจำเรียบร้อยตามกฎของ TEMBO') };
-    if (b.status === 'NO_SHOW') return { icon: <UserX className="size-7" />, tone: 'bg-destructive/10 text-destructive', title: t('Student no-show', 'ผู้เรียนไม่มา'), text: t('The deposit was forfeited.', 'มัดจำถูกริบ') };
+    if (b.status === 'COMPLETED') return { icon: <CircleCheck className="size-7" />, tone: 'bg-success-soft text-success', title: t('Lesson completed', 'เรียนเสร็จแล้ว'), text: learner ? t('Thanks for learning with TEMBO. The tutor has been paid.', 'ขอบคุณที่เรียนกับ TEMBO จ่ายค่าเรียนให้ติวเตอร์แล้ว') : t(`You received ${b.tutorPayout} Coin (after the platform fee).`, `คุณได้รับ ${b.tutorPayout} เหรียญ (หลังหักค่าธรรมเนียม)`) };
+    if (b.status === 'REFUNDED') return { icon: <RotateCcw className="size-7" />, tone: 'bg-coin-soft text-warning-foreground', title: t('Payment refunded', 'คืนค่าเรียนแล้ว'), text: t('The lesson did not happen. The refund is complete under TEMBO rules.', 'ไม่ได้เรียน คืนค่าเรียนเรียบร้อยตามกฎของ TEMBO') };
+    if (b.status === 'NO_SHOW') return { icon: <UserX className="size-7" />, tone: 'bg-destructive/10 text-destructive', title: t('Student no-show', 'ผู้เรียนไม่มา'), text: t('The tutor was paid for the reserved time.', 'ติวเตอร์ได้รับค่าเรียนสำหรับเวลาที่จองไว้') };
     if (b.status === 'CANCELLED') return { icon: <Ban className="size-7" />, tone: 'bg-muted text-muted-foreground', title: t('Booking cancelled', 'ยกเลิกการจองแล้ว'), text: b.cancelledByMe ? t('You cancelled this booking.', 'คุณยกเลิกการจองนี้') : t(`${other.name} cancelled this booking.`, `${other.name} ยกเลิกการจองนี้`) };
-    if (b.status === 'DISPUTED') return { icon: <Scale className="size-7" />, tone: 'bg-destructive/10 text-destructive', title: t('Under review', 'แอดมินกำลังตรวจสอบ'), text: t('You and the other person reported different outcomes. An admin will decide and settle the deposit.', 'ทั้ง 2 ฝ่ายแจ้งผลไม่ตรงกัน แอดมินจะตรวจสอบและสรุปมัดจำให้') };
+    if (b.status === 'DISPUTED') return { icon: <Scale className="size-7" />, tone: 'bg-destructive/10 text-destructive', title: t('Under review', 'แอดมินกำลังตรวจสอบ'), text: t('You and the other person reported different outcomes. An admin will decide and settle the payment.', 'ทั้ง 2 ฝ่ายแจ้งผลไม่ตรงกัน แอดมินจะตรวจสอบและสรุปมัดจำให้') };
     return null;
   })();
 
@@ -82,7 +82,7 @@ function Booking({ id }: { id: string }) {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-extrabold">{b.tutor.name}</p>
           <p className="truncate text-xs font-bold text-primary">{b.post.topic}</p>
-          <p className="text-[11px] text-muted-foreground">{t(`${b.minutes} minutes`, `${b.minutes} นาที`)} · ฿{b.price.toLocaleString()}{!learner && ` · ${t('Student', 'ผู้เรียน')}: ${b.learner.name}`}</p>
+          <p className="text-[11px] text-muted-foreground">{t(`${b.minutes} minutes`, `${b.minutes} นาที`)} · {b.price.toLocaleString()} <CoinWord />{!learner && ` · ${t('Student', 'ผู้เรียน')}: ${b.learner.name}`}</p>
         </div>
       </Link>
 
@@ -96,14 +96,27 @@ function Booking({ id }: { id: string }) {
 
       <section className="space-y-1.5 rounded-[20px] bg-card p-4 text-xs shadow-card">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-extrabold">{t('Coin deposit', 'มัดจำเหรียญ')}</h2>
-          <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-bold', b.settledAt ? (b.forfeited && !b.refunded ? 'bg-destructive/10 text-destructive' : 'bg-success-soft text-success') : 'bg-coin-soft text-warning-foreground')}>
-            {b.settledAt ? (b.refunded && !b.forfeited ? t('Released', 'คืนแล้ว') : b.refunded ? t('Partly refunded', 'คืนบางส่วน') : t('Forfeited', 'ถูกริบ')) : t(`${b.deposit} held`, `พักไว้ ${b.deposit}`)}
+          <h2 className="text-sm font-extrabold">{t('Lesson payment', 'ค่าเรียน')}</h2>
+          <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-bold', b.settledAt ? 'bg-success-soft text-success' : 'bg-coin-soft text-warning-foreground')}>
+            {b.settledAt ? (b.refunded === b.deposit ? t('Refunded', 'คืนเงินแล้ว') : b.refunded ? t('Partly refunded', 'คืนบางส่วน') : t('Paid to tutor', 'จ่ายติวเตอร์แล้ว')) : t(`${b.deposit} held by TEMBO`, `TEMBO พักไว้ ${b.deposit}`)}
           </span>
         </div>
-        {b.refunded > 0 && <p className="flex items-center gap-1.5 text-base font-extrabold text-success"><Coins className="size-4 text-warning" />+{b.refunded} <CoinWord /> {learner ? t('back to you', 'คืนให้คุณแล้ว') : t('back to the student', 'คืนผู้เรียนแล้ว')}</p>}
-        {b.forfeited > 0 && <p className="font-bold text-destructive">{t(`${b.forfeited} Coin forfeited`, `ริบ ${b.forfeited} เหรียญ`)}</p>}
-        {!b.settledAt && <p className="text-muted-foreground">{t('The deposit stays protected until the lesson is completed or a refund decision is made.', 'มัดจำถูกพักไว้อย่างปลอดภัยจนกว่าจะเรียนเสร็จหรือมีการตัดสินคืนเงิน')}</p>}
+        <dl className="space-y-1">
+          <div className="flex justify-between"><dt>{t('Lesson price (paid in Coin)', 'ค่าเรียน (ชำระด้วยเหรียญ)')}</dt><dd className="font-bold">{b.deposit.toLocaleString()} <CoinWord /></dd></div>
+          {b.settledAt ? (
+            <>
+              {b.refunded > 0 && <div className="flex justify-between text-success"><dt>{learner ? t('Refunded to you', 'คืนให้คุณ') : t('Refunded to the student', 'คืนผู้เรียน')}</dt><dd className="font-bold">+{b.refunded}</dd></div>}
+              {b.forfeited > 0 && <div className="flex justify-between"><dt>{t(`Platform fee ${b.feePercent}%`, `ค่าธรรมเนียมแพลตฟอร์ม ${b.feePercent}%`)}</dt><dd>−{b.platformFee}</dd></div>}
+              {b.forfeited > 0 && <div className="flex justify-between font-extrabold"><dt>{t('Tutor received', 'ติวเตอร์ได้รับ')}</dt><dd>{b.tutorPayout.toLocaleString()} <CoinWord /></dd></div>}
+            </>
+          ) : (
+            <>
+              <div className="flex justify-between text-muted-foreground"><dt>{t(`Platform fee ${b.feePercent}% (from the tutor)`, `ค่าธรรมเนียมแพลตฟอร์ม ${b.feePercent}% (หักจากติวเตอร์)`)}</dt><dd>−{b.feePreview.fee}</dd></div>
+              <div className="flex justify-between font-bold"><dt>{t('Tutor receives after the lesson', 'ติวเตอร์ได้รับหลังเรียนเสร็จ')}</dt><dd>{b.feePreview.net.toLocaleString()} <CoinWord /></dd></div>
+            </>
+          )}
+        </dl>
+        {!b.settledAt && <p className="text-muted-foreground">{t('TEMBO holds the payment until the lesson is completed or a refund decision is made.', 'TEMBO พักค่าเรียนไว้จนกว่าจะเรียนเสร็จหรือมีการตัดสินคืนเงิน')}</p>}
         {b.cancelReason && <p className="text-muted-foreground">{t('Reason', 'เหตุผล')}: {b.cancelReason}</p>}
       </section>
 
@@ -157,7 +170,7 @@ function Booking({ id }: { id: string }) {
           <p className="text-lg font-extrabold">{confirmOutcome === 'OTHER_NO_SHOW' ? (learner ? t('Tutor didn’t show up?', 'ติวเตอร์ไม่มาใช่ไหม?') : t('Student didn’t show up?', 'ผู้เรียนไม่มาใช่ไหม?')) : t('You couldn’t make it?', 'คุณไม่ได้ไปใช่ไหม?')}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             {confirmOutcome === 'MY_NO_SHOW'
-              ? (learner ? t('Your deposit will be forfeited.', 'มัดจำของคุณจะถูกริบ') : t('The student gets the full deposit back.', 'ผู้เรียนจะได้มัดจำคืนเต็มจำนวน'))
+              ? (learner ? t('The tutor will still be paid for the lesson.', 'ติวเตอร์จะยังได้รับค่าเรียน') : t('The student gets the full payment back.', 'ผู้เรียนจะได้ค่าเรียนคืนเต็มจำนวน'))
               : t('If they agree or don’t respond within 48 hours, it’s settled this way. If they disagree, an admin decides.', 'ถ้าอีกฝ่ายยอมรับหรือไม่ตอบภายใน 48 ชม. จะสรุปตามนี้ ถ้าไม่ตรงกัน แอดมินจะตัดสิน')}
           </p>
           <div className="mt-4 flex gap-2">
@@ -186,9 +199,9 @@ function CancelModal({ b, busy, onClose, onConfirm }: { b: TutorBookingItem; bus
       <p className="mt-2 text-lg font-extrabold">{t('Cancel this booking?', 'ยกเลิกการจองนี้?')}</p>
       <p className="mt-1 text-sm text-muted-foreground">
         {learner
-          ? full ? t(`You’ll get all ${b.deposit} Coin back.`, `คุณจะได้มัดจำคืนเต็ม ${b.deposit} เหรียญ`)
-            : t(`Less than ${TUTOR_RULES.FREE_CANCEL_HOURS} hours before the lesson: you’ll get ${b.cancelRefund} of ${b.deposit} Coin back.`, `เหลือไม่ถึง ${TUTOR_RULES.FREE_CANCEL_HOURS} ชม. จะได้คืน ${b.cancelRefund} จาก ${b.deposit} เหรียญ`)
-          : t(`The student gets all ${b.deposit} Coin back and is notified.`, `ผู้เรียนจะได้มัดจำคืนเต็ม ${b.deposit} เหรียญ และได้รับแจ้งเตือน`)}
+          ? full ? t(`You’ll get all ${b.deposit} Coin back.`, `คุณจะได้ค่าเรียนคืนเต็ม ${b.deposit} เหรียญ`)
+            : t(`Less than ${TUTOR_RULES.FREE_CANCEL_HOURS} hours before the lesson: you’ll get ${b.cancelRefund} of ${b.deposit} Coin back (the rest compensates the tutor).`, `เหลือไม่ถึง ${TUTOR_RULES.FREE_CANCEL_HOURS} ชม. จะได้คืน ${b.cancelRefund} จาก ${b.deposit} เหรียญ (ที่เหลือเป็นค่าชดเชยติวเตอร์)`)
+          : t(`The student gets all ${b.deposit} Coin back and is notified.`, `ผู้เรียนจะได้ค่าเรียนคืนเต็ม ${b.deposit} เหรียญ และได้รับแจ้งเตือน`)}
       </p>
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} rows={2} placeholder={t('Reason (optional)', 'เหตุผล (ไม่บังคับ)')} className="mt-3 w-full resize-none rounded-xl border border-border p-3 text-sm outline-none focus:border-primary" />
       <div className="mt-3 flex gap-2">

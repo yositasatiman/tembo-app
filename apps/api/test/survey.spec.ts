@@ -38,27 +38,61 @@ describe('Surveys: escrow / ค่าโพสต์ / ระบบสมทบ 
     expect(proRata(0, [5, 5])).toEqual([0, 0]);
   });
 
-  it('ตรวจรางวัลขั้นต่ำตามจำนวนข้อ และจำนวนข้อสูงสุด 50', async () => {
+  it('ไม่มีรางวัลขั้นต่ำตามจำนวนข้อ · จำนวนข้อสูงสุด 50 · เปิดรับไม่เกิน 60 วัน', async () => {
     const { agent } = await makeUser(app);
-    const r1 = await agent.post('/surveys').send({ ...base, questions: qs(25), rewardPerResponse: 5, ownerContribution: 50 }).expect(400);
-    expect(r1.body.message).toMatch(/อย่างน้อย 6 เหรียญ/);
+    // นโยบายใหม่ไม่มีรางวัลขั้นต่ำตามจำนวนข้อ
+    await agent.post('/surveys').send({ ...base, questions: qs(25), rewardPerResponse: 1, quota: 10, ownerContribution: 10 }).expect(201);
     await agent.post('/surveys').send({ ...base, questions: qs(51), rewardPerResponse: 20, ownerContribution: 50 }).expect(400);
     await agent.post('/surveys').send({ ...base, closesAt: inDays(61), ownerContribution: 50 }).expect(400);
   });
 
-  it('โพสต์แรกฟรี โพสต์ที่สองเสียค่าโพสต์ และ Coin ถูกล็อกใน Escrow', async () => {
-    const { agent, wallet } = await makeUser(app, { balance: 200 });
-    expect((await agent.get('/surveys/quote').expect(200)).body.isFirstPost).toBe(true);
+  it('โพสต์ฟรี 5 ครั้ง/เดือน (แบบสอบถาม + กิจกรรม รวมกัน) แล้วเสียค่าโพสต์ 50 · ไม่ยืนยันเสียทุกโพสต์ · ไม่มีรางวัลก็โพสต์ได้', async () => {
+    const { agent, wallet } = await makeUser(app, { balance: 300 });
+    const q0 = (await agent.get('/surveys/quote').expect(200)).body;
+    expect(q0.posting).toMatchObject({ verified: true, freePerMonth: 5, usedThisMonth: 0, freeLeft: 5, nextFee: 0 });
 
     const s1 = (await agent.post('/surveys').send({ ...base, ownerContribution: 100 }).expect(201)).body;
     expect(s1).toMatchObject({ status: 'OPEN', postFee: 0, targetPool: 200, escrowBalance: 100, remainingToFund: 100, payableResponses: 50 });
-    expect(await balanceOf(prisma, wallet.id)).toBe(100);
+    expect(await balanceOf(prisma, wallet.id)).toBe(200);
+    // ไม่มีรางวัล (No Reward) — ไม่ต้องลงเหรียญ และรับคำตอบได้ทันที
+    const free = (await agent.post('/surveys').send({ ...base, rewardPerResponse: 0, quota: 30, ownerContribution: 0 }).expect(201)).body;
+    expect(free).toMatchObject({ status: 'OPEN', postFee: 0, targetPool: 0, payableResponses: 30 });
+    const r = await makeUser(app, { balance: 0 });
+    expect((await r.agent.post(`/surveys/${free.id}/responses`).send({ answers: await ans(free.id) }).expect(200)).body).toMatchObject({ reward: 0, balance: 0 });
+    for (let i = 0; i < 3; i++) await agent.post('/surveys').send({ ...base, rewardPerResponse: 0, ownerContribution: 0 }).expect(201);
+    expect((await agent.get('/surveys/quote')).body.posting).toMatchObject({ usedThisMonth: 5, freeLeft: 0, nextFee: 50 });
+    const paid = (await agent.post('/surveys').send({ ...base, rewardPerResponse: 0, ownerContribution: 0 }).expect(201)).body;
+    expect(paid.postFee).toBe(50);
+    expect(await balanceOf(prisma, wallet.id)).toBe(150);
+    expect(await balanceOf(prisma, SYSTEM_WALLETS.BURN)).toBe(50);
 
-    expect((await agent.get('/surveys/quote').expect(200)).body.isFirstPost).toBe(false);
-    const s2 = (await agent.post('/surveys').send({ ...base, questions: qs(15), rewardPerResponse: 4, quota: 10, ownerContribution: 40 }).expect(201)).body;
-    expect(s2.postFee).toBe(20);
-    expect(await balanceOf(prisma, wallet.id)).toBe(40);
-    expect(await balanceOf(prisma, SYSTEM_WALLETS.BURN)).toBe(20);
+    // ยังไม่ยืนยันอีเมลมหาวิทยาลัย: เสียค่าบริการ 50 ทุกโพสต์ (เลือกให้รางวัลหรือไม่ก็ได้)
+    const guest = await makeUser(app, { cmu: false, balance: 60 });
+    expect((await guest.agent.get('/surveys/quote')).body.posting).toMatchObject({ verified: false, freeLeft: 0, nextFee: 50 });
+    const g = (await guest.agent.post('/surveys').send({ ...base, rewardPerResponse: 0, ownerContribution: 0 }).expect(201)).body;
+    expect(g.postFee).toBe(50);
+    await guest.agent.post('/surveys').send({ ...base, rewardPerResponse: 0, ownerContribution: 0 }).expect(400); // เหรียญไม่พอ
+    // แก้ไขโพสต์เดิมไม่เสียค่าโพสต์ซ้ำ
+    await guest.agent.patch(`/surveys/${g.id}`).send({ title: 'แก้ชื่อแบบสอบถาม' }).expect(200);
+    expect(await balanceOf(prisma, guest.wallet.id)).toBe(10);
+  });
+
+  it('แอดมินปรับค่าตั้ง: โควตาฟรี / ค่าโพสต์ / รางวัลต่ำสุด / สิทธิ์ผู้ไม่ยืนยัน', async () => {
+    const admin = await makeUser(app, { role: 'ADMIN' });
+    const user = await makeUser(app, { balance: 100 });
+    await user.agent.get('/admin/policy/settings').expect(403);
+    const cur = (await admin.agent.get('/admin/policy/settings').expect(200)).body;
+    expect(cur).toMatchObject({ freePostsPerMonth: 5, postFee: 50, tutorFeePercent: 5 });
+    await admin.agent.put('/admin/policy/settings').send({ ...cur, minReward: 10, maxReward: 5 }).expect(400);
+    await admin.agent.put('/admin/policy/settings').send({ ...cur, freePostsPerMonth: 0, postFee: 20, minReward: 3, unverifiedCanPost: { survey: false, event: true, tutor: false } }).expect(200);
+
+    expect((await user.agent.get('/policy').expect(200)).body.allowance).toMatchObject({ freeLeft: 0, nextFee: 20 });
+    const low = await user.agent.post('/surveys').send({ ...base, ownerContribution: 100 }).expect(400); // 2 < 3
+    expect(low.body.message).toMatch(/3/);
+    const s = (await user.agent.post('/surveys').send({ ...base, rewardPerResponse: 3, quota: 10, ownerContribution: 30 }).expect(201)).body;
+    expect(s.postFee).toBe(20);
+    const guest = await makeUser(app, { cmu: false });
+    expect((await guest.agent.post('/surveys').send({ ...base, rewardPerResponse: 3, ownerContribution: 3 }).expect(403)).body.message).toMatch(/cmu\.ac\.th/);
   });
 
   it('Coin ไม่พอ = ไม่สร้างอะไรเลย และลงเกินยอดรางวัลรวมไม่ได้', async () => {
@@ -71,61 +105,54 @@ describe('Surveys: escrow / ค่าโพสต์ / ระบบสมทบ 
     await agent.post('/surveys').send({ ...base, ownerContribution: 1 }).expect(400); // ต่ำกว่ารางวัล 1 คน
   });
 
-  it('ระบบสมทบ: ต้องยืนยัน CMU, รอแอดมินอนุมัติ, สมทบครึ่งหนึ่งสูงสุด 100 และใช้ได้ครั้งเดียว', async () => {
+  it('Request Support: ต้องยืนยัน CMU, รอแอดมิน, อนุมัติ/ปรับจำนวนได้, ใช้งบสนับสนุน และมีเพดานต่อโพสต์/ต่อคน', async () => {
     const nonCmu = await makeUser(app, { cmu: false });
-    const r = await nonCmu.agent.post('/surveys').send({ ...base, ownerContribution: 100, requestSubsidy: true }).expect(400);
+    const r = await nonCmu.agent.post('/surveys').send({ ...base, ownerContribution: 100, supportAmount: 100 }).expect(400);
     expect(r.body.message).toMatch(/cmu\.ac\.th/);
 
     const owner = await makeUser(app, { balance: 300 });
     const admin = await makeUser(app, { role: 'ADMIN' });
-    // กรณี A: 2 Coin × 100 คน = 200 → ระบบสมทบ 100, ผู้โพสต์ลง 100
-    const s = (await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, requestSubsidy: true }).expect(201)).body;
+    // เพดาน: 20/คน × 10 คน = 200 · ต่อโพสต์ 500
+    const cap = await owner.agent.post('/surveys').send({ ...base, rewardPerResponse: 30, quota: 10, ownerContribution: 30, supportAmount: 250 }).expect(400);
+    expect(cap.body.message).toMatch(/200/);
+    // 2 × 100 = 200 → ขอสนับสนุน 100, ผู้โพสต์ลง 100
+    const s = (await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, supportAmount: 100, supportReason: 'งานวิจัยสุขภาพจิตของนักศึกษา' }).expect(201)).body;
     expect(s).toMatchObject({ status: 'PENDING_REVIEW', subsidyStatus: 'PENDING', subsidyAmount: 100, remainingToFund: 0 });
-
     const respondent = await makeUser(app);
     await respondent.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(400); // ยังรอตรวจ
 
-    await owner.agent.get('/admin/subsidies').expect(403);
-    const pending = (await admin.agent.get('/admin/subsidies').expect(200)).body;
-    expect(pending.map((p: { id: string }) => p.id)).toEqual([s.id]);
-    await admin.agent.post(`/admin/surveys/${s.id}/subsidy`).send({ approve: true }).expect(200);
-    await admin.agent.post(`/admin/surveys/${s.id}/subsidy`).send({ approve: true }).expect(409);
-
+    await owner.agent.get('/admin/policy/support').expect(403);
+    const queue = (await admin.agent.get('/admin/policy/support').expect(200)).body;
+    expect(queue).toEqual([expect.objectContaining({ id: s.id, kind: 'SURVEY', requested: 100, participants: 100, reason: 'งานวิจัยสุขภาพจิตของนักศึกษา' })]);
+    expect((await admin.agent.get('/admin/policy/overview').expect(200)).body.budget).toMatchObject({ total: 5000, used: 0, pending: 100 });
+    // แอดมินปรับลดเหลือ 60 → ผู้โพสต์/เพื่อนเติมส่วนที่ขาดได้
+    await admin.agent.post(`/admin/policy/support/survey/${s.id}`).send({ approve: true, amount: 60 }).expect(200);
+    await admin.agent.post(`/admin/policy/support/survey/${s.id}`).send({ approve: true }).expect(409);
     const after = (await owner.agent.get(`/surveys/${s.id}`).expect(200)).body;
-    expect(after).toMatchObject({ status: 'OPEN', subsidyStatus: 'APPROVED', escrowBalance: 200, funded: { owner: 100, system: 100, sponsors: 0 } });
-
-    // ขอซ้ำไม่ได้
-    const again = await owner.agent.post('/surveys').send({ ...base, ownerContribution: 50, requestSubsidy: true }).expect(400);
-    expect(again.body.message).toMatch(/ใช้สิทธิ์/);
-    // เพดาน 100: 5 × 100 = 500 → สมทบ 100 ไม่ใช่ 250
-    const other = await makeUser(app, { balance: 500 });
-    const big = (await other.agent.post('/surveys').send({ ...base, rewardPerResponse: 5, ownerContribution: 100, requestSubsidy: true }).expect(201)).body;
-    expect(big.subsidyAmount).toBe(100);
-    expect(big.remainingToFund).toBe(300);
+    expect(after).toMatchObject({ status: 'OPEN', subsidyStatus: 'APPROVED', subsidyAmount: 60, escrowBalance: 160, remainingToFund: 40, funded: { owner: 100, system: 60, sponsors: 0 } });
+    expect((await admin.agent.get('/admin/policy/overview')).body.budget).toMatchObject({ used: 60, pending: 0, remaining: 4940 });
   });
 
-  it('แอดมินปฏิเสธการสมทบ → เปิดรับได้ตามปกติ และยอดที่จองไว้กลับมาให้เพื่อนเติมได้', async () => {
+  it('แอดมินปฏิเสธคำขอสนับสนุน → เปิดรับได้ตามปกติ และยอดที่ขอไว้กลับมาให้เพื่อนเติมได้', async () => {
     const owner = await makeUser(app);
     const admin = await makeUser(app, { role: 'ADMIN' });
-    const s = (await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, requestSubsidy: true }).expect(201)).body;
-    await admin.agent.post(`/admin/surveys/${s.id}/subsidy`).send({ approve: false, note: 'ไม่ใช่งานวิจัย' }).expect(200);
+    const s = (await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, supportAmount: 100 }).expect(201)).body;
+    await admin.agent.post(`/admin/policy/support/survey/${s.id}`).send({ approve: false, note: 'ไม่ใช่งานวิจัย' }).expect(200);
     const d = (await owner.agent.get(`/surveys/${s.id}`).expect(200)).body;
     expect(d).toMatchObject({ status: 'OPEN', subsidyStatus: 'REJECTED', subsidyAmount: 0, remainingToFund: 100, subsidyNote: 'ไม่ใช่งานวิจัย' });
   });
 
-  it('สิทธิ์สมทบหมดเมื่อครบ 50 แบบสอบถาม', async () => {
-    const filler = await makeUser(app, { balance: 0 });
-    const escrows = await Promise.all(Array.from({ length: 50 }, () => prisma.wallet.create({ data: { kind: 'ESCROW' } })));
-    await prisma.survey.createMany({
-      data: escrows.map((w) => ({
-        ownerId: filler.user.id, title: 'x', questionCount: 1, rewardPerResponse: 2, quota: 1, targetPool: 2,
-        postFee: 0, status: 'CLOSED', subsidyStatus: 'APPROVED', escrowWalletId: w.id, closesAt: new Date(),
-      })),
-    });
+  it('งบสนับสนุนไม่พอ → ขอเกินงบที่เหลือไม่ได้', async () => {
+    const admin = await makeUser(app, { role: 'ADMIN' });
+    const cur = (await admin.agent.get('/admin/policy/settings')).body;
+    await admin.agent.put('/admin/policy/settings').send({ ...cur, supportTotalBudget: 150 }).expect(200);
+    const a = await makeUser(app);
+    await a.agent.post('/surveys').send({ ...base, ownerContribution: 100, supportAmount: 100 }).expect(201);
     const owner = await makeUser(app);
     const q = (await owner.agent.get('/surveys/quote').expect(200)).body;
-    expect(q.subsidy).toMatchObject({ eligible: false, remainingSlots: 0 });
-    await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, requestSubsidy: true }).expect(400);
+    expect(q.support).toMatchObject({ total: 150, pending: 100, remaining: 50, eligible: true });
+    const r = await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, supportAmount: 100 }).expect(400);
+    expect(r.body.message).toMatch(/50/);
   });
 
   it('เพื่อนสนับสนุนได้ไม่เกินยอดที่ขาด ผู้สนับสนุนตอบไม่ได้ และตอบแล้วสนับสนุนไม่ได้', async () => {
@@ -171,8 +198,8 @@ describe('Surveys: escrow / ค่าโพสต์ / ระบบสมทบ 
     const owner = await makeUser(app, { balance: 100 });
     const admin = await makeUser(app, { role: 'ADMIN' });
     const friends = await Promise.all([1, 2, 3].map(() => makeUser(app, { balance: 100 })));
-    const s = (await owner.agent.post('/surveys').send({ ...base, rewardPerResponse: 5, ownerContribution: 100, requestSubsidy: true }).expect(201)).body;
-    await admin.agent.post(`/admin/surveys/${s.id}/subsidy`).send({ approve: true }).expect(200);
+    const s = (await owner.agent.post('/surveys').send({ ...base, rewardPerResponse: 5, ownerContribution: 100, supportAmount: 100 }).expect(201)).body;
+    await admin.agent.post(`/admin/policy/support/survey/${s.id}`).send({ approve: true }).expect(200);
     for (const f of friends) await f.agent.post(`/surveys/${s.id}/sponsor`).send({ amount: 100 }).expect(200);
     expect((await owner.agent.get(`/surveys/${s.id}`)).body).toMatchObject({ escrowBalance: 500, remainingToFund: 0 });
 
@@ -208,11 +235,11 @@ describe('Surveys: escrow / ค่าโพสต์ / ระบบสมทบ 
     await owner.agent.post(`/surveys/${s2.id}/close`).expect(400);
   });
 
-  it('ปิดก่อนแอดมินตรวจ → สิทธิ์สมทบไม่ถูกใช้', async () => {
+  it('ปิดก่อนแอดมินตรวจ → คำขอสนับสนุนถูกยกเลิก ไม่กินงบ', async () => {
     const owner = await makeUser(app);
-    const s = (await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, requestSubsidy: true }).expect(201)).body;
+    const s = (await owner.agent.post('/surveys').send({ ...base, ownerContribution: 100, supportAmount: 100 }).expect(201)).body;
     await owner.agent.post(`/surveys/${s.id}/close`).expect(200);
-    expect((await owner.agent.get('/surveys/quote')).body.subsidy.eligible).toBe(true);
+    expect((await owner.agent.get('/surveys/quote')).body.support).toMatchObject({ pending: 0, used: 0, remaining: 5000 });
     expect(await balanceOf(prisma, owner.wallet.id)).toBe(100);
   });
 

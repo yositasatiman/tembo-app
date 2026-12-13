@@ -52,6 +52,10 @@ enum TxType {
   TUTOR_FORFEIT
   /// รางวัลเขียนรีวิว
   REVIEW_REWARD
+  /// ค่าเรียนส่วนที่ติวเตอร์ได้รับ (Escrow → ติวเตอร์)
+  TUTOR_PAYOUT
+  /// ค่าธรรมเนียมแพลตฟอร์มจากค่าเรียน (Escrow → SYSTEM_BURN)
+  PLATFORM_FEE
 }
 
 enum SurveyStatus {
@@ -325,6 +329,8 @@ model Survey {
   /// ยอดที่ระบบจะสมทบ/สมทบแล้ว
   subsidyAmount      Int              @default(0)
   subsidyNote        String?
+  /// เหตุผลที่ขอเงินสนับสนุนจากแอดมิน (Request Support)
+  supportReason      String?
   /// กระเป๋า Escrow ของแบบสอบถามนี้ (ถือ Coin รางวัลที่ยังไม่จ่าย)
   escrowWalletId     String           @unique
   escrowWallet       Wallet           @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
@@ -455,6 +461,11 @@ model Event {
   escrowWallet         Wallet        @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
   /// ใช้สร้างรหัสเช็กอินที่เปลี่ยนทุกนาที (HMAC) — ไม่ส่งออกนอกเซิร์ฟเวอร์
   checkInSecret        String
+  /// Request Support: ขอเหรียญสนับสนุนจากแอดมิน
+  subsidyStatus        SubsidyStatus @default(NONE)
+  subsidyAmount        Int           @default(0)
+  subsidyNote          String?
+  supportReason        String?
   registeredCount      Int           @default(0)
   checkedInCount       Int           @default(0)
   rewardedCount        Int           @default(0)
@@ -788,6 +799,10 @@ model TutorBooking {
   /// เหรียญที่คืนผู้เรียน / ที่ถูกริบ
   refunded       Int                @default(0)
   forfeited      Int                @default(0)
+  /// ค่าธรรมเนียมแพลตฟอร์ม (%) ณ เวลาที่จอง และยอดที่หัก/ติวเตอร์ได้รับจริงตอนปิดการจอง
+  feePercent     Float              @default(0)
+  platformFee    Int                @default(0)
+  tutorPayout    Int                @default(0)
   remindedAt     DateTime?
   endedNoticeAt  DateTime?
   settledAt      DateTime?
@@ -851,4 +866,41 @@ model TutorSave {
 
   @@id([postId, userId])
   @@index([userId, createdAt])
+}
+
+/// ค่าตั้งของแพลตฟอร์มที่แอดมินปรับได้ (แถวเดียว id = "default")
+model PlatformSetting {
+  id        String   @id @default("default")
+  data      Json
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+}
+
+enum AdKind {
+  BANNER
+  FEATURED
+}
+
+/// โฆษณา / ประชาสัมพันธ์ที่แอดมินจัดการ (ไม่มีระบบชำระเงินในแอป)
+model Ad {
+  id          String   @id @default(cuid())
+  kind        AdKind
+  title       String
+  body        String?
+  advertiser  String
+  imageUrl    String?
+  linkUrl     String?
+  /// FEATURED: โพสต์ที่ปักหมุด (SURVEY / EVENT / TUTOR)
+  targetType  String?
+  targetId    String?
+  startsAt    DateTime
+  endsAt      DateTime
+  active      Boolean  @default(true)
+  priceNote   String?
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([kind, active, startsAt, endsAt])
 }

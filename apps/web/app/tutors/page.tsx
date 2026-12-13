@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
 import { BookingCard, fmtSlot, RatingLine, TutorAvatar, TutorCard } from '@/components/tutor/ui';
 import { cx, EmptyState, Spinner } from '@/components/ui';
-import { useT } from '@/lib/i18n';
+import { useT, CoinWord } from '@/lib/i18n';
 
 /** เมนู Tutor: All (รายชื่อติวเตอร์) / Classes (คลาสเรียน) / My Bookings / My Classes */
 const TABS: Record<TutorFilter, { en: string; th: string }> = {
@@ -94,7 +94,7 @@ function PostList({ filter, params, go }: { filter: TutorFilter; params: URLSear
               <Group label={t('Format', 'รูปแบบ')} value={v('mode')} onChange={(x) => go({ mode: x })}
                 options={[{ value: '', label: t('Any', 'ทั้งหมด') }, { value: 'ONLINE', label: t('Online', 'ออนไลน์') }, { value: 'ONSITE', label: t('On-site', 'เจอตัว') }]} />
               <Group label={t('Price per hour', 'ราคาต่อชั่วโมง')} value={v('maxPrice')} onChange={(x) => go({ maxPrice: x })}
-                options={[{ value: '', label: t('Any', 'ทุกราคา') }, { value: '150', label: '≤ ฿150' }, { value: '250', label: '≤ ฿250' }, { value: '400', label: '≤ ฿400' }]} />
+                options={[{ value: '', label: t('Any', 'ทุกราคา') }, { value: '150', label: '≤ 150' }, { value: '250', label: '≤ 250' }, { value: '400', label: '≤ 400' }]} />
               <Group label={t('Rating', 'คะแนนรีวิว')} value={v('minRating')} onChange={(x) => go({ minRating: x })}
                 options={[{ value: '', label: t('Any', 'ทั้งหมด') }, { value: '4', label: '4+ ★' }, { value: '4.5', label: '4.5+ ★' }]} />
               <Group label={t('Sort by', 'เรียงตาม')} value={v('sort', 'rating')} onChange={(x) => go({ sort: x === 'rating' ? null : x })}
@@ -137,7 +137,7 @@ function TutorPersonCard({ g, onOpen }: { g: TutorGroup; onOpen: () => void }) {
         </div>
         <div className="shrink-0 text-right leading-tight">
           <p className="text-[10px] text-muted-foreground">{t('from', 'เริ่มต้น')}</p>
-          <p className="text-lg font-extrabold">฿{g.minPrice.toLocaleString()}</p>
+          <p className="text-lg font-extrabold">{g.minPrice.toLocaleString()} <CoinWord /></p>
           <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
         </div>
       </div>
@@ -207,7 +207,7 @@ function Board() {
   const [b, setB] = useState<TutorBoard | null>(null);
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   useEffect(() => { api<DraftSummary[]>('/tutor-drafts').then(setDrafts).catch(() => undefined); }, []);
-  useEffect(() => { api<TutorBoard>('/tutors/board').then(setB).catch(() => setB({ posts: [], stats: { upcoming: 0, completed: 0, students: 0, earnedBaht: 0, rating: null, ratingCount: 0 } })); }, []);
+  useEffect(() => { api<TutorBoard>('/tutors/board').then(setB).catch(() => setB({ posts: [], stats: { upcoming: 0, completed: 0, students: 0, earned: 0, rating: null, ratingCount: 0 } })); }, []);
   if (!b) return <Spinner />;
   const s = b.stats;
   const stat = (icon: React.ReactNode, label: string, value: string) => (
@@ -219,7 +219,7 @@ function Board() {
         {stat(<CalendarDays className="size-3.5" />, t('Upcoming classes', 'คลาสที่จะถึง'), String(s.upcoming))}
         {stat(<BookOpen className="size-3.5" />, t('Lessons taught', 'สอนไปแล้ว'), String(s.completed))}
         {stat(<Users className="size-3.5" />, t('Students', 'ผู้เรียน'), String(s.students))}
-        {stat(<Wallet className="size-3.5" />, t('Earned (paid directly)', 'รายได้ (รับตรง)'), `฿${s.earnedBaht.toLocaleString()}`)}
+        {stat(<Wallet className="size-3.5" />, t('Earned (after fee)', 'รายได้ (หลังหักค่าธรรมเนียม)'), t(`${s.earned.toLocaleString()} Coin`, `${s.earned.toLocaleString()} เหรียญ`))}
       </div>
       {s.rating !== null && <p className="flex items-center gap-1 text-sm"><Star className="size-4 fill-warning text-warning" /><b>{s.rating.toFixed(1)}</b><span className="text-muted-foreground">{t(`from ${s.ratingCount} reviews`, `จาก ${s.ratingCount} รีวิว`)}</span></p>}
       <div className="flex items-center justify-between">

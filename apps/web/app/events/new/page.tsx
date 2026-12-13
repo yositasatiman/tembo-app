@@ -3,8 +3,9 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarDays, CheckCircle2, Eye, FilePen, Send, ShieldCheck } from 'lucide-react';
-import { EVENT_RULES, quoteEvent, type DraftDetail, type DraftSummary, type EventDetail } from '@tembo/shared';
+import { quoteEvent, type DraftDetail, type DraftSummary, type EventDetail } from '@tembo/shared';
 import { api, post } from '@/lib/api';
+import { usePolicy } from '@/lib/policy';
 import { AppShell, useMe } from '@/components/shell';
 import { ErrorSummary } from '@/components/form';
 import { Button, ErrorText, fmtDate, Modal, Spinner } from '@/components/ui';
@@ -42,9 +43,12 @@ function NewEvent() {
   }, [params, loaded]);
 
   const set = <K extends keyof EventForm>(k: K, v: EventForm[K]) => setF((x) => ({ ...x, [k]: v }));
-  const issues = eventIssues(f, t, { mode: 'create', balance: me.balance });
+  const policy = usePolicy();
+  const postFee = policy?.allowance.nextFee ?? 0;
+  const issues = eventIssues(f, t, { mode: 'create', balance: me.balance, postFee });
   const errOf = (k: EventField) => (tried ? issues.find((i) => i.field === k)?.message : undefined);
-  const q = quoteEvent({ rewardPerCheckIn: f.withReward ? f.reward || 0 : 0, rewardSlots: f.withReward ? f.slots || 0 : 0 });
+  const q = quoteEvent({ rewardPerCheckIn: f.withReward ? f.reward || 0 : 0, rewardSlots: f.withReward ? f.slots || 0 : 0, postFee });
+  const ownCost = q.total - (f.withReward ? Math.min(f.support || 0, q.rewardPool) : 0);
 
   function review() {
     setTried(true);
@@ -92,7 +96,7 @@ function NewEvent() {
       </div>
       <p className="flex items-start gap-2 rounded-[14px] bg-lavender-soft p-3 text-xs text-indigo">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-        {t(`An admin reviews your event before it goes live. Posting fee ${EVENT_RULES.POST_FEE} Coin, refunded if it isn’t approved.`, `แอดมินจะตรวจก่อนขึ้นฟีด · ค่าโพสต์ ${EVENT_RULES.POST_FEE} เหรียญ คืนให้ถ้าไม่ผ่าน`)}
+        {t(`An admin reviews your event before it goes live. ${postFee ? `Posting fee ${postFee} Coin, refunded if it isn’t approved.` : 'This post uses one of your free monthly posts.'}`, `แอดมินจะตรวจก่อนขึ้นฟีด · ${postFee ? `ค่าโพสต์ ${postFee} เหรียญ คืนให้ถ้าไม่ผ่าน` : 'ใช้สิทธิ์โพสต์ฟรีประจำเดือน'}`)}
       </p>
 
       {tried && <ErrorSummary title={t('Your event needs a little more detail!', 'กิจกรรมยังกรอกไม่ครบ!')} items={issueSummary(issues, t)} />}
@@ -113,7 +117,7 @@ function NewEvent() {
         <Modal label={t('Preview', 'ตรวจทาน')} onClose={() => setPreview(false)}>
           <p className="text-lg font-extrabold">{t('This is how your event will look', 'หน้าตากิจกรรมของคุณในฟีด')}</p>
           <div className="mt-3 text-left"><EventCard e={previewSummary(f)} preview /></div>
-          <div className="mt-3 flex justify-between rounded-xl bg-lavender-soft p-3 text-sm"><span className="text-muted-foreground">{t('Coin used now', 'เหรียญที่ใช้ตอนนี้')}</span><b>{q.total.toLocaleString()} <CoinWord /></b></div>
+          <div className="mt-3 flex justify-between rounded-xl bg-lavender-soft p-3 text-sm"><span className="text-muted-foreground">{t('Coin used now', 'เหรียญที่ใช้ตอนนี้')}</span><b>{ownCost.toLocaleString()} <CoinWord /></b></div>
           <div className="mt-4 flex gap-2">
             <Button type="button" variant="outline" className="flex-1" onClick={() => setPreview(false)}>{t('Keep editing', 'แก้ไขต่อ')}</Button>
             <Button type="button" className="flex-1" disabled={busy} onClick={submit}><Send />{busy ? t('Sending…', 'กำลังส่ง…') : t('Submit for review', 'ส่งให้แอดมินตรวจ')}</Button>

@@ -54,12 +54,13 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
   });
 
   it('สร้าง → ล็อกค่าโพสต์ + รางวัลใน Escrow, ยังไม่ขึ้นฟีดจนแอดมินอนุมัติ แล้วค่าโพสต์เข้า BURN', async () => {
-    const org = await makeUser(app, { balance: 100 });
+    // ผู้ยังไม่ยืนยันอีเมลมหาวิทยาลัย: ค่าบริการโพสต์ 50 (พักใน Escrow จนแอดมินอนุมัติ)
+    const org = await makeUser(app, { balance: 150, cmu: false });
     const viewer = await makeUser(app);
     const admin = await makeUser(app, { role: 'ADMIN', balance: 0 });
     const ev = (await org.agent.post('/events').send({ ...base, rewardPerCheckIn: 5, rewardSlots: 10 }).expect(201)).body;
-    expect(ev).toMatchObject({ status: 'PENDING_REVIEW', postFee: 10, escrowBalance: 60, isOrganizer: true });
-    expect(await balanceOf(prisma, org.wallet.id)).toBe(40);
+    expect(ev).toMatchObject({ status: 'PENDING_REVIEW', postFee: 50, escrowBalance: 100, isOrganizer: true });
+    expect(await balanceOf(prisma, org.wallet.id)).toBe(50);
 
     expect((await viewer.agent.get('/events').expect(200)).body).toHaveLength(0);
     await viewer.agent.get(`/events/${ev.id}`).expect(404);
@@ -69,7 +70,7 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     expect((await admin.agent.get('/admin/events').expect(200)).body).toHaveLength(1);
     await admin.agent.post(`/admin/events/${ev.id}/review`).send({ approve: true }).expect(200);
     await admin.agent.post(`/admin/events/${ev.id}/review`).send({ approve: true }).expect(409);
-    expect(await balanceOf(prisma, SYSTEM_WALLETS.BURN)).toBe(10);
+    expect(await balanceOf(prisma, SYSTEM_WALLETS.BURN)).toBe(50);
     const list = (await viewer.agent.get('/events').expect(200)).body;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ status: 'PUBLISHED', rewardPerCheckIn: 5, rewardsLeft: 10, isFull: false });
@@ -80,7 +81,7 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     const admin = await makeUser(app, { role: 'ADMIN', balance: 0 });
     const e1 = (await org.agent.post('/events').send({ ...base, rewardPerCheckIn: 2, rewardSlots: 10 }).expect(201)).body;
     const e2 = (await org.agent.post('/events').send(base).expect(201)).body;
-    expect(await balanceOf(prisma, org.wallet.id)).toBe(100 - 30 - 10);
+    expect(await balanceOf(prisma, org.wallet.id)).toBe(100 - 20); // ผู้ยืนยันแล้ว: อยู่ในโควตาโพสต์ฟรี
     await admin.agent.post(`/admin/events/${e1.id}/review`).send({ approve: false, note: 'ข้อมูลไม่ครบ' }).expect(200);
     const after = (await org.agent.post(`/events/${e2.id}/cancel`).expect(200)).body;
     expect(after.status).toBe('CANCELLED');
@@ -90,7 +91,7 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
 
   it('Coin ไม่พอจ่ายค่าโพสต์ + รางวัล → สร้างไม่ได้', async () => {
     const { agent } = await makeUser(app, { balance: 50 });
-    await agent.post('/events').send({ ...base, rewardPerCheckIn: 5, rewardSlots: 10 }).expect(400);
+    await agent.post('/events').send({ ...base, rewardPerCheckIn: 5, rewardSlots: 11 }).expect(400);
     expect(await prisma.event.count()).toBe(0);
   });
 
@@ -180,9 +181,9 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
 
   it('จบงาน → ENDED + คืน Coin รางวัลที่เหลือให้ผู้จัด / Event ที่ไม่ได้ตรวจทันเวลาถูกปฏิเสธและคืนทั้งหมด', async () => {
     const { org, ev } = await publish({ rewardPerCheckIn: 5, rewardSlots: 10 });
+    expect(await balanceOf(prisma, org.wallet.id)).toBe(50);
+    const pending = (await org.agent.post('/events').send({ ...base, rewardPerCheckIn: 1, rewardSlots: 10 }).expect(201)).body;
     expect(await balanceOf(prisma, org.wallet.id)).toBe(40);
-    const pending = (await org.agent.post('/events').send(base).expect(201)).body;
-    expect(await balanceOf(prisma, org.wallet.id)).toBe(30);
 
     await prisma.event.update({ where: { id: ev.id }, data: { startsAt: new Date(Date.now() - 6 * 3_600_000), endsAt: new Date(Date.now() - 3 * 3_600_000) } });
     await prisma.event.update({ where: { id: pending.id }, data: { startsAt: new Date(Date.now() - 60_000) } });
@@ -190,8 +191,8 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     expect(await events.sweep()).toBe(0);
     expect((await prisma.event.findUniqueOrThrow({ where: { id: ev.id } })).status).toBe('ENDED');
     expect((await prisma.event.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('REJECTED');
-    // ค่าโพสต์ของงานที่อนุมัติแล้วไม่คืน (10) ส่วนรางวัล 50 และงานที่ไม่ได้ตรวจ 10 คืน
-    expect(await balanceOf(prisma, org.wallet.id)).toBe(90);
+    // อยู่ในโควตาโพสต์ฟรี (ไม่มีค่าโพสต์) — รางวัล 50 ที่ไม่ได้แจก และงานที่ไม่ได้ตรวจ 10 คืนทั้งหมด
+    expect(await balanceOf(prisma, org.wallet.id)).toBe(100);
   });
 
   it('ไม่สนใจ → ซ่อนจากฟีด, แสดงใน "ของฉัน" เมื่อลงทะเบียน, ค้นหาและกรองตามประเภท', async () => {
