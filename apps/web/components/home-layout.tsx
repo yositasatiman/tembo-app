@@ -11,6 +11,7 @@ import {
 } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { useMe } from '@/components/shell';
+import { useChatPopup } from '@/components/chat/popup';
 import { cx, ErrorText } from '@/components/ui';
 import { CoinWord, useT } from '@/lib/i18n';
 
@@ -288,6 +289,7 @@ const AV = ['bg-[#dff5e8] text-success', 'bg-coin-soft text-warning-foreground',
 
 function ChatPanel() {
   const { t, lang } = useT();
+  const popup = useChatPopup();
   const { rows, unread } = useChats();
   return (
     <div className="space-y-2">
@@ -299,7 +301,7 @@ function ChatPanel() {
       {rows === null ? <div className={cx(card, 'h-32 animate-pulse')} /> : !rows.length ? (
         <div className={cx(card, 'p-4 text-center text-xs text-muted-foreground')}>{t('No chats yet', 'ยังไม่มีแชท')}</div>
       ) : rows.slice(0, 3).map((c, i) => (
-        <Link key={c.id} href={`/chat/${c.id}`} className={cx(card, 'flex items-center gap-3 p-3 hover:ring-2 hover:ring-primary/20')}>
+        <Link key={c.id} href={`/chat/${c.id}`} onClick={(e) => { if (window.matchMedia('(min-width: 768px)').matches) { e.preventDefault(); popup.open(c.id); } }} className={cx(card, 'flex items-center gap-3 p-3 hover:ring-2 hover:ring-primary/20')}>
           <span className={cx('flex size-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold', AV[i % 3])}>{c.other.name.slice(0, 1).toUpperCase()}</span>
           <span className="min-w-0 flex-1 leading-tight">
             <span className="flex items-center justify-between gap-2"><b className="truncate text-sm">{c.other.name}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>

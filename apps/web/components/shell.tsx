@@ -11,6 +11,7 @@ import { useT } from '@/lib/i18n';
 import { api, getMe, post } from '@/lib/api';
 import { Avatar, cx, Logo, Spinner, yearLabel } from './ui';
 import { setupPath } from '@/lib/setup';
+import { ChatMenu, ChatPopupProvider } from './chat/popup';
 
 interface MeCtx { me: MeResponse; reload: () => Promise<void> }
 const Ctx = createContext<MeCtx | null>(null);
@@ -40,8 +41,10 @@ function Shell({ children, requireOnboarded = true, wide = false }: { children: 
   if (!me) return <Spinner />;
   return (
     <Ctx.Provider value={{ me, reload }}>
-      <Header me={me} />
-      <main className={cx('mx-auto px-5 pt-4 pb-16', wide ? 'max-w-[1328px] md:px-6' : 'max-w-2xl')}>{children}</main>
+      <ChatPopupProvider>
+        <Header me={me} />
+        <main className={cx('mx-auto px-5 pt-4 pb-16', wide ? 'max-w-[1328px] md:px-6' : 'max-w-2xl')}>{children}</main>
+      </ChatPopupProvider>
     </Ctx.Provider>
   );
 }
@@ -237,7 +240,9 @@ function NotificationBell() {
 /** ไอคอนแชท + จำนวนข้อความที่ยังไม่อ่าน/คำขอที่รอตอบ — โหลดใหม่ทุก 30 วินาทีและเมื่อเปลี่ยนหน้า */
 function ChatButton() {
   const path = usePathname();
+  const router = useRouter();
   const { t } = useT();
+  const { open, setOpen, ref } = usePopover();
   const [n, setN] = useState(0);
   useEffect(() => {
     let alive = true;
@@ -248,12 +253,17 @@ function ChatButton() {
     window.addEventListener('tembo:chat', onRead);
     return () => { alive = false; clearInterval(t); window.removeEventListener('tembo:chat', onRead); };
   }, [path]);
+  // จอใหญ่: เมนูแชทแบบ Messenger · มือถือ: ไปหน้าแชท
+  const toggle = () => (window.matchMedia('(min-width: 768px)').matches ? setOpen(!open) : router.push('/chat'));
   return (
-    <Link href="/chat" aria-label={n ? t(`Chat, ${n} new`, `แชท มีใหม่ ${n}`) : t('Chat', 'แชท')}
-      className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-xl text-indigo hover:bg-lavender-soft', path.startsWith('/chat') && 'bg-lavender-soft')}>
-      <MessageCircle className="size-5" />
-      {n > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-extrabold text-white">{n > 99 ? '99+' : n}</span>}
-    </Link>
+    <div ref={ref} className="relative">
+      <button type="button" onClick={toggle} aria-expanded={open} aria-label={n ? t(`Chat, ${n} new`, `แชท มีใหม่ ${n}`) : t('Chat', 'แชท')}
+        className={cx('relative flex size-10 shrink-0 items-center justify-center rounded-xl text-indigo hover:bg-lavender-soft', (open || path.startsWith('/chat')) && 'bg-lavender-soft text-primary')}>
+        <MessageCircle className="size-5" />
+        {n > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-extrabold text-white">{n > 99 ? '99+' : n}</span>}
+      </button>
+      {open && <ChatMenu onPick={() => setOpen(false)} />}
+    </div>
   );
 }
 export const announceChat = () => window.dispatchEvent(new Event('tembo:chat'));
