@@ -3,7 +3,7 @@ import { createContext, FormEvent, ReactNode, Suspense, useCallback, useContext,
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  BadgeCheck, Bell, CalendarDays, Check, ChevronRight, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search,
+  BadgeCheck, Bell, CalendarDays, Check, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search,
   GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, Compass, History,
 } from 'lucide-react';
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
@@ -21,11 +21,11 @@ export function useMe() {
 }
 
 /** โครงหน้าหลักตาม Figma: แถบบน (เมนู · TEMBO · ค้นหา · โปรไฟล์) + เนื้อหาคอลัมน์เดียว */
-export function AppShell(props: { children: ReactNode; requireOnboarded?: boolean }) {
+export function AppShell(props: { children: ReactNode; requireOnboarded?: boolean; /** หน้า All / Feed แบบหลายคอลัมน์ (Figma) */ wide?: boolean }) {
   return <Suspense fallback={<Spinner />}><Shell {...props} /></Suspense>;
 }
 
-function Shell({ children, requireOnboarded = true }: { children: ReactNode; requireOnboarded?: boolean }) {
+function Shell({ children, requireOnboarded = true, wide = false }: { children: ReactNode; requireOnboarded?: boolean; wide?: boolean }) {
   const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
   const reload = useCallback(async () => {
@@ -41,7 +41,7 @@ function Shell({ children, requireOnboarded = true }: { children: ReactNode; req
   return (
     <Ctx.Provider value={{ me, reload }}>
       <Header me={me} />
-      <main className="mx-auto max-w-2xl px-5 pt-4 pb-16">{children}</main>
+      <main className={cx('mx-auto px-5 pt-4 pb-16', wide ? 'max-w-[1328px] md:px-6' : 'max-w-2xl')}>{children}</main>
     </Ctx.Provider>
   );
 }
@@ -54,14 +54,14 @@ const MAIN_NAV = [
   { href: '/surveys', en: 'Surveys', th: 'แบบสอบถาม', icon: FileText, match: (p: string) => p.startsWith('/surveys') },
   { href: '/events', en: 'Events', th: 'กิจกรรม', icon: CalendarDays, match: (p: string) => p.startsWith('/events') },
   { href: '/tutors', en: 'Tutors', th: 'ติวเตอร์', icon: GraduationCap, match: (p: string) => p.startsWith('/tutors') || p.startsWith('/bookings') },
-  { href: '/society', en: 'Society', th: 'เพื่อน', icon: UsersRound, match: (p: string) => p.startsWith('/society') },
+  { href: '/society', en: 'Friends', th: 'เพื่อน', icon: UsersRound, match: (p: string) => p.startsWith('/society') },
   { href: '/quests', en: 'Quests', th: 'ภารกิจ', icon: Trophy, match: (p: string) => p.startsWith('/quests') },
   { href: '/chat', en: 'Chat', th: 'แชท', icon: MessageCircle, match: (p: string) => p.startsWith('/chat') },
 ];
 const MORE_NAV = [
   { href: '/notifications', en: 'Notifications', th: 'แจ้งเตือน', icon: Bell, match: (p: string) => p.startsWith('/notifications') },
-  { href: '/coin', en: 'Coin', th: 'เหรียญ', icon: Coins, match: (p: string) => p.startsWith('/coin') },
-  { href: '/rewards', en: 'Rewards', th: 'ร้านรางวัล', icon: Gift, match: (p: string) => p.startsWith('/rewards') },
+  { href: '/coin', en: 'Coins', th: 'เหรียญ', icon: Coins, match: (p: string) => p.startsWith('/coin') },
+  { href: '/rewards', en: 'Reward shop', th: 'ร้านรางวัล', icon: Gift, match: (p: string) => p.startsWith('/rewards') },
   { href: '/me', en: 'Profile', th: 'โปรไฟล์', icon: UserRound, match: (p: string) => p === '/me' },
 ];
 
@@ -85,7 +85,7 @@ function usePopover() {
 function MenuItem({ href, label, icon: Icon, active, onClick }: { href?: string; label: string; icon: typeof Home; active?: boolean; onClick?: () => void }) {
   const cls = cx('flex h-11 w-full items-center gap-3 rounded-xl px-3 text-[15px] font-bold transition-colors',
     active ? 'bg-lavender-soft text-primary' : 'text-indigo hover:bg-lavender-soft');
-  const inner = <><Icon className={cx('size-5', active ? 'text-primary' : 'text-muted-foreground')} /><span className="flex-1 text-left">{label}</span><ChevronRight className="size-[18px] text-muted-foreground" /></>;
+  const inner = <><Icon className={cx('size-5', active ? 'text-primary' : 'text-muted-foreground')} /><span className="flex-1 text-left">{label}</span></>;
   return href ? <Link href={href} className={cls}>{inner}</Link> : <button type="button" onClick={onClick} className={cls}>{inner}</button>;
 }
 
@@ -99,7 +99,7 @@ function MoreMenu({ isAdmin }: { isAdmin: boolean }) {
       <button type="button" aria-label={t('Menu', 'เมนู')} aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex size-10 items-center justify-center rounded-xl text-indigo hover:bg-lavender-soft"><Menu className="size-6" /></button>
       {open && (
-        <nav aria-label={t('Main menu', 'เมนูหลัก')} className="absolute top-12 left-0 z-50 w-[280px] space-y-0.5 rounded-2xl bg-card p-2 shadow-float">
+        <nav aria-label={t('Main menu', 'เมนูหลัก')} className="absolute top-12 left-0 z-50 max-h-[calc(100vh-80px)] w-[300px] space-y-0.5 overflow-y-auto rounded-2xl bg-card p-2 shadow-float">
           {MAIN_NAV.map((n) => <MenuItem key={n.href} href={n.href} icon={n.icon} label={t(n.en, n.th)} active={n.match(path)} />)}
           <hr className="mx-3 my-1.5 border-border" />
           {MORE_NAV.map((n) => <MenuItem key={n.href} href={n.href} icon={n.icon} label={t(n.en, n.th)} active={n.match(path)} />)}
@@ -181,23 +181,31 @@ function Header({ me }: { me: MeResponse }) {
   const { t } = useT();
   const params = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   function search(e: FormEvent) {
     e.preventDefault();
     router.push(q.trim() ? `/explore?q=${encodeURIComponent(q.trim())}` : '/explore');
   }
   return (
     <header className="sticky top-0 z-40 bg-card/95 backdrop-blur-xl">
-      <div className="mx-auto flex h-[58px] max-w-2xl items-center gap-2 px-3 sm:px-5">
-        <MoreMenu isAdmin={me.role === 'ADMIN'} />
-        <Link href="/explore" aria-label="TEMBO" className="shrink-0"><Logo size="sm" /></Link>
-        <form onSubmit={search} role="search" className="relative ml-auto min-w-0 flex-1 sm:max-w-[320px]">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-5 -translate-y-1/2 text-muted-foreground" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search', 'ค้นหา')}
-            className="h-[34px] w-full rounded-2xl border border-border/50 bg-[#e8e3f2]/50 pr-3 pl-9 text-[15px] outline-none placeholder:text-muted-foreground focus:border-primary focus:bg-card" />
+      <div className="mx-auto flex h-[60px] max-w-[1440px] items-center gap-2 px-3 sm:px-5 md:h-[68px] xl:h-[72px] xl:px-14">
+        <div className="flex shrink-0 items-center gap-1.5 md:w-[200px] xl:w-[300px]">
+          <MoreMenu isAdmin={me.role === 'ADMIN'} />
+          <Link href="/explore" aria-label="TEMBO" className="shrink-0"><Logo size="sm" /></Link>
+        </div>
+        <form onSubmit={search} role="search" className={cx('relative min-w-0 flex-1 md:mx-auto md:max-w-[680px]', searchOpen ? 'flex' : 'hidden md:flex')}>
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
+          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setSearchOpen(false)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search', 'ค้นหา')}
+            className="h-11 w-full rounded-full bg-[#ebe7f5] pr-4 pl-11 text-[15px] outline-none placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary" />
         </form>
-        <ChatButton />
-        <NotificationBell />
-        <AccountMenu me={me} />
+        <div className={cx('ml-auto flex shrink-0 items-center justify-end gap-1 md:ml-0 md:w-[200px] xl:w-[300px]', searchOpen && 'hidden md:flex')}>
+          <button type="button" aria-label={t('Search', 'ค้นหา')} onClick={() => { setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); }}
+            className="flex size-10 items-center justify-center rounded-xl text-indigo hover:bg-lavender-soft md:hidden"><Search className="size-5" /></button>
+          <NotificationBell />
+          <ChatButton />
+          <AccountMenu me={me} />
+        </div>
       </div>
     </header>
   );
@@ -258,22 +266,24 @@ export const announceUnread = (n: number) => window.dispatchEvent(new CustomEven
 /** เมนูหลัก 5 หมวด (Navigation Menu Structure): All · Feed · Surveys · Events · Tutor */
 const FEED_TABS = [
   { key: 'all', en: 'All', th: 'ทั้งหมด', href: '/explore' },
-  { key: 'feed', en: 'Feed', th: 'ฟีด', href: '/feed' },
+  { key: 'feed', en: 'Your feed', th: 'ฟีดของคุณ', href: '/feed' },
   { key: 'survey', en: 'Surveys', th: 'แบบสอบถาม', href: '/surveys' },
   { key: 'event', en: 'Events', th: 'กิจกรรม', href: '/events' },
-  { key: 'tutor', en: 'Tutor', th: 'ติวเตอร์', href: '/tutors' },
+  { key: 'tutor', en: 'Tutors', th: 'ติวเตอร์', href: '/tutors' },
 ] as const;
 
-/** Figma: Feed tabs — แท็บที่เลือกพื้นน้ำเงินเข้ม */
+/** Figma: Category tabs — แท็บที่เลือกพื้นม่วง ติดเส้นม่วงด้านล่าง */
 export function FeedTabs({ active }: { active: (typeof FEED_TABS)[number]['key'] }) {
   const { t: tr } = useT();
   return (
-    <nav aria-label={tr('Main menu', 'เมนูหลัก')} className="-mx-5 flex gap-[7px] overflow-x-auto px-5 pb-0.5">
-      {FEED_TABS.map((t) => (
-        <Link key={t.key} href={t.href} aria-current={active === t.key ? 'page' : undefined}
-          className={cx('shrink-0 rounded-full px-3 py-2 text-xs font-bold whitespace-nowrap',
-            active === t.key ? 'bg-indigo text-white' : 'bg-card text-muted-foreground hover:text-indigo')}>{tr(t.en, t.th)}</Link>
-      ))}
+    <nav aria-label={tr('Main menu', 'เมนูหลัก')} className="-mx-5 overflow-x-auto px-5 md:mx-0 md:px-0">
+      <div className="flex min-w-max gap-2 border-b-[5px] border-primary md:min-w-0">
+        {FEED_TABS.map((t) => (
+          <Link key={t.key} href={t.href} aria-current={active === t.key ? 'page' : undefined}
+            className={cx('shrink-0 rounded-t-[14px] px-4 py-2 text-[13px] font-bold whitespace-nowrap md:px-6',
+              active === t.key ? 'bg-primary text-white' : 'mb-1 rounded-b-[14px] bg-lavender text-indigo/70 hover:text-indigo')}>{tr(t.en, t.th)}</Link>
+        ))}
+      </div>
     </nav>
   );
 }
@@ -285,7 +295,7 @@ export function SubTabs<K extends string>({ items, active, onSelect, label }: { 
     <div role="tablist" aria-label={label} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
       {items.map((x) => (
         <button key={x.key} type="button" role="tab" aria-selected={active === x.key} onClick={() => onSelect(x.key)}
-          className={cx('shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap', active === x.key ? 'bg-primary text-white' : 'bg-lavender-soft text-primary hover:bg-lavender')}>
+          className={cx('shrink-0 rounded-full px-4 py-2 text-[13px] font-bold whitespace-nowrap', active === x.key ? 'bg-indigo text-white' : 'bg-card text-indigo shadow-sm hover:bg-lavender-soft')}>
           {t(x.en, x.th)}{x.count ? <span className="ml-1 opacity-75">{x.count}</span> : null}
         </button>
       ))}
@@ -299,13 +309,15 @@ export function PageHeading({ title, subtitle, create }: { title: string; subtit
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="min-w-0 truncate text-[22px] font-extrabold tracking-tight">{title}</h1>
+        <div className="min-w-0 leading-tight">
+          <h1 className="truncate text-[26px] font-extrabold tracking-tight">{title}</h1>
+          {subtitle && <p className="text-[13px] text-muted-foreground">{subtitle}</p>}
+        </div>
         <div className="flex shrink-0 items-center gap-2">
-          {create && <Link href={create.href ?? '/create'} className="rounded-full bg-primary px-3 py-2 text-[13px] font-bold text-white hover:bg-primary/90">{create.label} +</Link>}
-          <Link href="/coin" className="flex items-center gap-1 rounded-full bg-coin-soft px-3 py-2 text-[13px] font-bold"><Coins className="size-4 text-warning" />{me.balance.toLocaleString()}</Link>
+          {create && <Link href={create.href ?? '/create'} className="rounded-full bg-primary px-4 py-2.5 text-[13px] font-bold text-white hover:bg-primary/90">{create.label} +</Link>}
+          <Link href="/coin" className="flex items-center gap-1.5 rounded-full bg-coin-soft px-3.5 py-2.5 text-[13px] font-bold"><Coins className="size-4 text-warning" />{me.balance.toLocaleString()}</Link>
         </div>
       </div>
-      {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
     </div>
   );
 }

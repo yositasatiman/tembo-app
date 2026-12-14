@@ -7,7 +7,8 @@ import { facultyLabel, FEED_TABS, interestLabel, topicLabel, type FeedItem, type
 import { useT } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs, useMe } from '@/components/shell';
-import { AdBanners, useAds, withFeatured } from '@/components/ads';
+import { useAds, withFeatured } from '@/components/ads';
+import { HomeLayout, InFeedAd, VerifyNotice } from '@/components/home-layout';
 import { FeedList } from '@/components/feed-list';
 import { EmptyState, Spinner, Toast } from '@/components/ui';
 
@@ -18,7 +19,7 @@ const SUBMENU: { key: FeedTab; en: string; th: string }[] = [
 ];
 
 export default function FeedPage() {
-  return <AppShell><Suspense fallback={<Spinner />}><Feed /></Suspense></AppShell>;
+  return <AppShell wide><Suspense fallback={<Spinner />}><Feed /></Suspense></AppShell>;
 }
 
 /** เมนู Feed — Discover Relevant Content */
@@ -41,8 +42,9 @@ function Feed() {
       : t('Official announcements and activities from the university', 'ประกาศและกิจกรรมทางการจากมหาวิทยาลัย');
 
   return (
-    <div className="space-y-3">
-      <PageHeading title={t('Feed', 'ฟีด')} subtitle={subtitle} create={{ label: t('Create', 'สร้าง') }} />
+    <HomeLayout ads={ads}>
+      <VerifyNotice />
+      <PageHeading title={t('Feed', 'ฟีด')} subtitle={subtitle} create={{ label: t('Post', 'โพสต์') }} />
       <FeedTabs active="feed" />
       <SubTabs label={t('Feed', 'ฟีด')} items={SUBMENU} active={tab} onSelect={(k) => router.replace(k === 'foryou' ? '/feed' : `/feed?tab=${k}`, { scroll: false })} />
       {tab === 'foryou' && (
@@ -54,13 +56,12 @@ function Feed() {
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><Building2 className="size-4 shrink-0 text-primary" />
           {t('Only approved organizers can post here.', 'โพสต์ในหมวดนี้มาจากผู้จัดที่ได้รับอนุญาตเท่านั้น')}</p>
       )}
-      {tab === 'foryou' && <AdBanners ads={ads} />}
       {shown === null ? <Spinner /> : !shown.length ? (
         tab === 'foryou'
           ? <EmptyState icon={<Sparkles />} title={t('Nothing new yet', 'ยังไม่มีโพสต์ใหม่')} text={t('You are all caught up. Explore everything or pick more interests.', 'ดูครบแล้ว ลองไปที่หน้าทั้งหมด หรือเลือกความสนใจเพิ่ม')} action={<Link href="/explore" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Explore everything', 'ดูทั้งหมด')}</Link>} />
           : <EmptyState icon={tab === 'faculty' ? <GraduationCap /> : <Building2 />} title={tab === 'faculty' ? t('No faculty posts yet', 'ยังไม่มีโพสต์ของคณะ') : t('No university posts yet', 'ยังไม่มีโพสต์จากมหาวิทยาลัย')} text={t('Check back soon.', 'แวะมาดูใหม่เร็ว ๆ นี้')} />
-      ) : <FeedList items={shown} showReason={tab === 'foryou'} onToast={setToast} />}
+      ) : <FeedList items={shown} showReason={tab === 'foryou'} onToast={setToast} insert={{ after: 1, node: <InFeedAd /> }} />}
       {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
-    </div>
+    </HomeLayout>
   );
 }

@@ -119,6 +119,24 @@ export class ChatService {
     return this.summary(me, c.id);
   }
 
+  /**
+   * ติดต่อแอดมิน (เช่น สนใจลงโฆษณา): เปิดห้องแชทกับแอดมินคนแรกของระบบแบบไม่ต้องรอรับคำขอ แล้วส่งข้อความให้ทันที
+   * ไม่ต้องยืนยันอีเมล มช. (ผู้ลงโฆษณาอาจเป็นคนนอก)
+   */
+  async contactAdmin(me: string, body: string): Promise<{ conversationId: string }> {
+    const admin = await this.prisma.user.findFirst({ where: { role: 'ADMIN', id: { not: me } }, orderBy: { createdAt: 'asc' } });
+    if (!admin) throw new NotFoundException(bi('No admin is available right now', 'ยังไม่มีแอดมินให้ติดต่อ'));
+    const key = this.pair(me, admin.id);
+    const now = new Date();
+    const c = await this.prisma.conversation.upsert({
+      where: { aId_bId: key },
+      create: { ...key, requestedById: me, status: 'ACCEPTED', lastMessageAt: now },
+      update: { status: 'ACCEPTED' },
+    });
+    await this.send(me, c.id, { body, clientId: `contact-${now.getTime()}-${Math.random().toString(36).slice(2, 10)}` });
+    return { conversationId: c.id };
+  }
+
   async respond(me: string, id: string, accept: boolean): Promise<ConversationSummary> {
     const c = await this.member(me, id);
     if (c.status !== 'PENDING' || c.requestedById === me) throw new BadRequestException(bi('There is no request to answer', 'ไม่มีคำขอให้ตอบ'));

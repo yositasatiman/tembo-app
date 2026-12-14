@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Injectable, NotFoundException, Param, Post, Put, UseGuards } from '@nestjs/common';
-import { ActiveAds, AdInput, adInputSchema, AdItem, bi, FeedItem } from '@tembo/shared';
+import { ActiveAds, AD_PLACEMENT_LABEL, adInquirySchema, AdInput, adInputSchema, AdItem, bi, FeedItem, pick } from '@tembo/shared';
+import { ChatService } from '../chat/chat';
 import type { Ad } from '@tembo/db';
 import type { z } from 'zod';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
@@ -67,7 +68,21 @@ export class AdsService {
 @Controller('ads')
 @UseGuards(AuthGuard)
 export class AdsController {
-  constructor(private readonly ads: AdsService) {}
+  constructor(private readonly ads: AdsService, private readonly chat: ChatService) {}
+
+  /** ปุ่ม "สนใจลงโฆษณา": ส่งข้อความหาแอดมินในแชท แล้วเปิดห้องแชทนั้น */
+  @Post('inquiry')
+  @HttpCode(200)
+  inquiry(@CurrentUser() u: AuthUser, @Body(new ZodPipe(adInquirySchema)) b: z.output<typeof adInquirySchema>) {
+    const lines = [
+      '📣 สนใจลงโฆษณากับ TEMBO',
+      `ตำแหน่งที่สนใจ: ${pick(AD_PLACEMENT_LABEL[b.placement], 'th')}`,
+      b.organization ? `หน่วยงาน/ร้าน: ${b.organization}` : null,
+      b.note ? `รายละเอียด: ${b.note}` : null,
+      'รบกวนแจ้งราคาและรูปแบบที่ลงได้ด้วยครับ/ค่ะ',
+    ].filter(Boolean);
+    return this.chat.contactAdmin(u.id, lines.join('\n'));
+  }
   @Get('active') active(@CurrentUser() u: AuthUser) { return this.ads.active(u); }
   @Post(':id/click') @HttpCode(200) async click(@Param('id') id: string) { await this.ads.click(id); return { ok: true }; }
 }

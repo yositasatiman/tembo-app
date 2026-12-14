@@ -1448,3 +1448,29 @@ export function tutorFee(price: number, percent: number) {
   const fee = Math.round((price * percent) / 100);
   return { fee, net: price - fee };
 }
+
+// ───────── To-do (คอลัมน์ขวาของหน้า All / Feed) ─────────
+export type TodoTone = 'danger' | 'warning' | 'info' | 'success';
+export interface TodoItem {
+  id: string; title: string; link: string;
+  /** ป้ายใต้หัวข้อ เช่น "ครบกำหนดวันนี้" */
+  badge: string | null; tone: TodoTone; done: boolean;
+}
+export interface TodoResponse { items: TodoItem[]; pending: number }
+
+// ───────── สนใจลงโฆษณา → ส่งข้อความหาแอดมิน ─────────
+export const AD_PLACEMENTS = ['TOP_BANNER', 'SIDEBAR', 'IN_FEED', 'FEATURED', 'NOT_SURE'] as const;
+export type AdPlacement = (typeof AD_PLACEMENTS)[number];
+export const AD_PLACEMENT_LABEL: Record<AdPlacement, string> = {
+  TOP_BANNER: bi('Top banner (full width)', 'แบนเนอร์บนสุด (เต็มความกว้าง)'),
+  SIDEBAR: bi('Side box 300 × 250', 'กล่องด้านข้าง 300 × 250'),
+  IN_FEED: bi('Card inside the feed', 'การ์ดแทรกในฟีด'),
+  FEATURED: bi('Pin my post on top', 'ปักหมุดโพสต์ของฉันไว้บนสุด'),
+  NOT_SURE: bi('Not sure yet', 'ยังไม่แน่ใจ ขอคำแนะนำ'),
+};
+export const adInquirySchema = z.object({
+  placement: z.enum(AD_PLACEMENTS).default('NOT_SURE'),
+  organization: z.string().trim().max(100).optional().default(''),
+  note: z.string().trim().max(500).optional().default(''),
+});
+export type AdInquiryInput = z.input<typeof adInquirySchema>;

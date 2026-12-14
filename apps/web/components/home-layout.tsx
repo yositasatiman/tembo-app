@@ -1,0 +1,348 @@
+'use client';
+import { createContext, FormEvent, ReactNode, useContext, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  CalendarDays, Check, ExternalLink, Flame, GraduationCap, Megaphone, MessageCircle, Plus, Send, ShieldAlert, Sun, Trophy, X,
+} from 'lucide-react';
+import {
+  AD_PLACEMENT_LABEL, AD_PLACEMENTS, type ActiveAds, type AdPlacement, type ConversationSummary, type QuestOverview, type QuestPeriod,
+  type TodoItem, type TodoResponse,
+} from '@tembo/shared';
+import { api, post } from '@/lib/api';
+import { useMe } from '@/components/shell';
+import { cx, ErrorText } from '@/components/ui';
+import { CoinWord, useT } from '@/lib/i18n';
+
+/**
+ * Figma: Feed — Desktop · Tablet · Mobile
+ * Desktop (≥1200): แบนเนอร์บนสุด + 3 คอลัมน์ (ซ้าย: โฆษณา/ภารกิจ · กลาง: ฟีด · ขวา: To-do/แชท)
+ * Tablet (≥768): ฟีด + คอลัมน์ขวา (ภารกิจ/To-do/แชท) · Mobile: เรียงลงมา + แถบแชทด้านล่าง
+ */
+const InquiryCtx = createContext<(p: AdPlacement) => void>(() => undefined);
+
+export function HomeLayout({ ads, children }: { ads: ActiveAds | null; children: ReactNode }) {
+  const [inquiry, setInquiry] = useState<AdPlacement | null>(null);
+  const quests = useQuests();
+  const todo = useTodo();
+  return (
+    <InquiryCtx.Provider value={setInquiry}>
+    <div className="space-y-5 pb-20 md:pb-4">
+      <TopAd ads={ads} onInquiry={setInquiry} />
+      <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_256px] xl:grid-cols-[300px_minmax(0,680px)_300px] xl:justify-center">
+        <aside className="hidden space-y-4 xl:sticky xl:top-[88px] xl:block">
+          <SideAd onInquiry={setInquiry} />
+          <QuestHero q={quests} />
+          <QuestCategories q={quests} />
+        </aside>
+        <section className="min-w-0 space-y-3">
+          <div className="space-y-4 md:hidden">
+            <QuestHero q={quests} />
+            <TodoCard todo={todo} />
+          </div>
+          {children}
+        </section>
+        <aside className="hidden space-y-4 md:block xl:sticky xl:top-[88px]">
+          <div className="xl:hidden"><QuestHero q={quests} /></div>
+          <TodoCard todo={todo} />
+          <ChatPanel />
+        </aside>
+      </div>
+      <ChatDock />
+      {inquiry && <AdInquiryModal placement={inquiry} onClose={() => setInquiry(null)} />}
+    </div>
+    </InquiryCtx.Provider>
+  );
+}
+
+/** การ์ดโฆษณาแทรกในฟีด (จอเล็ก/แท็บเล็ต — เดสก์ท็อปอยู่คอลัมน์ซ้าย) */
+export function InFeedAd() {
+  const open = useContext(InquiryCtx);
+  return <SideAd onInquiry={open} className="xl:hidden" />;
+}
+
+function useQuests() {
+  const [q, setQ] = useState<QuestOverview | null>(null);
+  useEffect(() => { api<QuestOverview>('/quests').then(setQ).catch(() => undefined); }, []);
+  return q;
+}
+function useTodo() {
+  const [t, setT] = useState<TodoResponse | null>(null);
+  useEffect(() => { api<TodoResponse>('/todo').then(setT).catch(() => setT({ items: [], pending: 0 })); }, []);
+  return t;
+}
+
+const card = 'rounded-[20px] bg-card shadow-card';
+
+// ───────── โฆษณา: ยังไม่มีผู้ลง → ปุ่ม "สนใจลงโฆษณา" ─────────
+
+function TopAd({ ads, onInquiry }: { ads: ActiveAds | null; onInquiry: (p: AdPlacement) => void }) {
+  const { t } = useT();
+  const b = ads?.banners[0];
+  if (b) {
+    const inner = (
+      <>
+        <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold text-indigo">{t('Sponsored', 'ได้รับการสนับสนุน')}</span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-extrabold text-indigo">{b.title}{b.body && <span className="ml-2 font-medium text-indigo/70">{b.body}</span>}</span>
+        {b.linkUrl && <span className="flex shrink-0 items-center gap-1 rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">{t('Learn more', 'ดูเพิ่มเติม')}<ExternalLink className="size-3.5" /></span>}
+      </>
+    );
+    const cls = 'flex min-h-[90px] items-center gap-3 rounded-[20px] bg-gradient-to-r from-[#d9d0ff] to-[#ffe3a6] px-5 py-3';
+    return b.linkUrl
+      ? <a href={b.linkUrl} target="_blank" rel="noopener noreferrer sponsored" onClick={() => { post(`/ads/${b.id}/click`, {}).catch(() => undefined); }} className={cls}>{inner}</a>
+      : <div className={cls}>{inner}</div>;
+  }
+  return (
+    <div className="flex min-h-[90px] items-center gap-3 rounded-[20px] bg-gradient-to-r from-[#d9d0ff] to-[#ffe3a6] px-5 py-3">
+      <span className="hidden rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold text-indigo sm:inline">{t('Ad space', 'พื้นที่โฆษณา')}</span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className="block text-[15px] font-extrabold text-indigo">{t('Reach CMU students here', 'โปรโมตถึงนักศึกษา มช. ตรงนี้')}</span>
+        <span className="hidden text-xs text-indigo/70 sm:block">{t('Shops, clubs and campaigns: put your banner in front of every TEMBO user.', 'ร้านค้า ชมรม หรือแคมเปญ ลงแบนเนอร์ให้ผู้ใช้ TEMBO ทุกคนเห็น')}</span>
+      </span>
+      <button type="button" onClick={() => onInquiry('TOP_BANNER')} className="shrink-0 rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white hover:bg-indigo/90">{t('Advertise with us', 'สนใจลงโฆษณา')}</button>
+    </div>
+  );
+}
+
+/** กล่องโฆษณา 300 × 250 (คอลัมน์ซ้าย / แทรกในฟีดบนจอเล็ก) */
+export function SideAd({ onInquiry, className }: { onInquiry: (p: AdPlacement) => void; className?: string }) {
+  const { t } = useT();
+  const placement: AdPlacement = className ? 'IN_FEED' : 'SIDEBAR';
+  return (
+    <div className={cx(card, 'p-3', className)}>
+      <span className="rounded-full bg-lavender-soft px-2 py-0.5 text-[10px] font-bold text-muted-foreground">{t('Ad space', 'พื้นที่โฆษณา')}</span>
+      <div className={cx('mt-2 flex flex-col', className ? 'h-[170px]' : 'aspect-[300/170]', ' items-center justify-center gap-1 rounded-2xl bg-gradient-to-br from-[#d9d0ff] to-[#ffe3a6] text-indigo')}>
+        <Megaphone className="size-8" />
+        <span className="text-sm font-extrabold">{t('Your ad here · 300 × 250', 'โฆษณาของคุณ · 300 × 250')}</span>
+      </div>
+      <p className="mt-2.5 text-sm font-extrabold">{t('Promote to CMU students', 'โปรโมตถึงนักศึกษา มช.')}</p>
+      <p className="text-xs text-muted-foreground">{t('Tell us what you want to promote. An admin will reply in chat.', 'บอกเราว่าอยากโปรโมตอะไร แอดมินจะตอบกลับในแชท')}</p>
+      <button type="button" onClick={() => onInquiry(placement)} className="mt-2.5 h-9 w-full rounded-full bg-indigo text-xs font-bold text-white hover:bg-indigo/90">{t('Advertise with us', 'สนใจลงโฆษณา')}</button>
+    </div>
+  );
+}
+
+/** ฟอร์มสนใจลงโฆษณา → ส่งข้อความหาแอดมินในแชท แล้วเปิดห้องแชทนั้น */
+function AdInquiryModal({ placement, onClose }: { placement: AdPlacement; onClose: () => void }) {
+  const { t, p } = useT();
+  const router = useRouter();
+  const [where, setWhere] = useState<AdPlacement>(placement);
+  const [org, setOrg] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      const r = await post<{ conversationId: string }>('/ads/inquiry', { placement: where, organization: org, note });
+      router.push(`/chat/${r.conversationId}`);
+    } catch (err) { setError((err as Error).message); setBusy(false); }
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-indigo/30 p-0 backdrop-blur-[2px] sm:items-center sm:p-5" onClick={onClose}>
+      <form role="dialog" aria-modal="true" aria-label={t('Advertise with TEMBO', 'สนใจลงโฆษณากับ TEMBO')} onSubmit={submit} onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md space-y-3 rounded-t-3xl bg-card p-5 shadow-float sm:rounded-3xl">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-lavender text-primary"><Megaphone className="size-5" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-extrabold">{t('Advertise with TEMBO', 'สนใจลงโฆษณากับ TEMBO')}</h2>
+            <p className="text-xs text-muted-foreground">{t('We’ll send this to an admin in chat. They’ll reply with prices and formats.', 'เราจะส่งข้อความนี้ถึงแอดมินในแชท แอดมินจะตอบกลับเรื่องราคาและรูปแบบ')}</p>
+          </div>
+          <button type="button" aria-label={t('Close', 'ปิด')} onClick={onClose} className="rounded-full p-1 text-muted-foreground hover:bg-lavender-soft"><X className="size-5" /></button>
+        </div>
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1.5 text-sm font-bold">{t('Where would you like to appear?', 'อยากลงตำแหน่งไหน')}</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {AD_PLACEMENTS.map((x) => (
+              <button key={x} type="button" aria-pressed={where === x} onClick={() => setWhere(x)}
+                className={cx('rounded-full px-3 py-1.5 text-xs font-bold', where === x ? 'bg-indigo text-white' : 'bg-lavender-soft text-indigo hover:bg-lavender')}>{p(AD_PLACEMENT_LABEL[x])}</button>
+            ))}
+          </div>
+        </fieldset>
+        <label className="block space-y-1 text-sm"><span className="font-bold">{t('Shop / club / organization (optional)', 'ร้าน / ชมรม / หน่วยงาน (ไม่บังคับ)')}</span>
+          <input value={org} onChange={(e) => setOrg(e.target.value)} maxLength={100} className="h-11 w-full rounded-xl border border-border bg-card px-3 outline-none focus:border-primary" />
+        </label>
+        <label className="block space-y-1 text-sm"><span className="font-bold">{t('What do you want to promote? (optional)', 'อยากโปรโมตอะไร (ไม่บังคับ)')}</span>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} placeholder={t('e.g. 20% off for students, 2 weeks', 'เช่น ส่วนลด 20% สำหรับนักศึกษา ลง 2 สัปดาห์')}
+            className="w-full rounded-xl border border-border bg-card p-3 outline-none focus:border-primary" />
+        </label>
+        <ErrorText>{error}</ErrorText>
+        <button disabled={busy} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-white disabled:opacity-60">
+          <Send className="size-4" />{busy ? t('Sending…', 'กำลังส่ง…') : t('Send to admin in chat', 'ส่งข้อความหาแอดมิน')}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+// ───────── ภารกิจ ─────────
+
+function QuestHero({ q }: { q: QuestOverview | null }) {
+  const { t, p } = useT();
+  const now = q?.quests.filter((x) => x.period !== 'SEMESTER') ?? [];
+  const done = now.filter((x) => x.status === 'READY' || x.status === 'CLAIMED').length;
+  const next = now.find((x) => x.status === 'IN_PROGRESS');
+  return (
+    <Link href="/quests" className="block rounded-[20px] bg-indigo p-4 text-white shadow-card">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 leading-tight">
+          <p className="text-[11px] text-white/70">{t('Your quests', 'ภารกิจของคุณ')}</p>
+          <p className="truncate text-[15px] font-extrabold">{next ? p(next.title) : t('Make today count', 'ทำวันนี้ให้คุ้ม')}</p>
+        </div>
+        {!!q?.streak && <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold text-[#ffd36e]"><Flame className="size-3.5" />{t(`${q.streak}-day streak`, `ต่อเนื่อง ${q.streak} วัน`)}</span>}
+      </div>
+      <div className="mt-3 flex justify-between text-[11px]"><span className="text-white/70">{t('Progress', 'ความคืบหน้า')}</span><b>{t(`${done} / ${now.length} quests`, `${done} / ${now.length} ภารกิจ`)}</b></div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-white" style={{ width: `${now.length ? (done / now.length) * 100 : 0}%` }} /></div>
+      <div className="mt-3 flex items-center justify-between text-xs">
+        <span className="flex items-center gap-1.5 font-bold"><Trophy className="size-4 text-[#ffd36e]" />{q ? t(`Level ${q.level} · ${p(q.levelName)}`, `เลเวล ${q.level} · ${p(q.levelName)}`) : '…'}</span>
+        <b className="text-[#ffd36e]">+{q?.totalClaimed ?? 0} <CoinWord /></b>
+      </div>
+    </Link>
+  );
+}
+
+const PERIODS: { key: QuestPeriod; en: string; th: string; icon: typeof Sun; bg: string; fg: string }[] = [
+  { key: 'DAILY', en: 'Daily', th: 'รายวัน', icon: Sun, bg: 'bg-coin-soft', fg: 'text-warning-foreground' },
+  { key: 'WEEKLY', en: 'Weekly', th: 'รายสัปดาห์', icon: CalendarDays, bg: 'bg-lavender', fg: 'text-primary' },
+  { key: 'SEMESTER', en: 'Semester', th: 'ภาคการศึกษา', icon: GraduationCap, bg: 'bg-success-soft', fg: 'text-success' },
+];
+function QuestCategories({ q }: { q: QuestOverview | null }) {
+  const { t } = useT();
+  const daily = q?.quests.find((x) => x.period === 'DAILY');
+  const hours = daily ? Math.max(0, Math.ceil((Date.parse(daily.endsAt) - Date.now()) / 3_600_000)) : null;
+  return (
+    <div className={cx(card, 'p-4')}>
+      <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-extrabold">{t('Quest categories', 'หมวดภารกิจ')}</h3>
+        {hours !== null && <span className="text-[11px] font-bold text-primary">{t(`Resets in ${hours}h`, `รีเซ็ตใน ${hours} ชม.`)}</span>}</div>
+      <div className="space-y-1">
+        {PERIODS.map((x) => {
+          const list = q?.quests.filter((y) => y.period === x.key) ?? [];
+          const done = list.filter((y) => y.status === 'READY' || y.status === 'CLAIMED').length;
+          const left = list.filter((y) => y.status !== 'CLAIMED').reduce((a, y) => a + y.reward, 0);
+          return (
+            <Link key={x.key} href={`/quests#${x.key.toLowerCase()}`} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-lavender-soft/60">
+              <span className={cx('flex size-10 items-center justify-center rounded-xl', x.bg, x.fg)}><x.icon className="size-5" /></span>
+              <span className="min-w-0 flex-1 leading-tight"><b className="block text-sm">{t(x.en, x.th)}</b><span className={cx('text-[11px] font-bold', x.fg)}>{t(`${done} of ${list.length} done`, `เสร็จ ${done} จาก ${list.length}`)}</span></span>
+              {left > 0 && <span className="rounded-full bg-coin-soft px-2.5 py-1 text-[11px] font-extrabold">+{left}</span>}
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ───────── To-do ─────────
+
+const TONE: Record<TodoItem['tone'], string> = {
+  danger: 'bg-[#fde3e3] text-destructive', warning: 'bg-coin-soft text-warning-foreground', info: 'bg-lavender text-primary', success: 'bg-success-soft text-success',
+};
+function TodoCard({ todo }: { todo: TodoResponse | null }) {
+  const { t } = useT();
+  const [all, setAll] = useState(false);
+  if (!todo) return <div className={cx(card, 'h-40 animate-pulse')} />;
+  const items = all ? todo.items : todo.items.slice(0, 4);
+  return (
+    <div className={cx(card, 'p-4')}>
+      <div className="mb-2 flex items-center gap-2">
+        <h3 className="text-[17px] font-extrabold">To-do</h3>
+        {todo.pending > 0 && <span className="rounded-full bg-coin-soft px-2 py-0.5 text-[11px] font-bold">{t(`${todo.pending} pending`, `ค้าง ${todo.pending}`)}</span>}
+        {todo.items.length > 4 && <button type="button" onClick={() => setAll(!all)} className="ml-auto text-xs font-bold text-primary">{all ? t('Show less', 'ย่อ') : t('View all', 'ดูทั้งหมด')}</button>}
+      </div>
+      {!items.length ? <p className="py-3 text-center text-xs text-muted-foreground">{t('All caught up 🎉', 'ไม่มีอะไรค้าง 🎉')}</p> : (
+        <ul className="space-y-2.5">
+          {items.map((i) => (
+            <li key={i.id}>
+              <Link href={i.link} className="flex gap-2.5 rounded-xl hover:bg-lavender-soft/50">
+                <span className={cx('mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2', i.done ? 'border-success bg-success text-white' : 'border-primary')}>{i.done && <Check className="size-3" />}</span>
+                <span className="min-w-0 leading-tight">
+                  <span className={cx('block text-[13px] font-bold', i.done && 'text-muted-foreground line-through')}>{i.title}</span>
+                  {i.badge && <span className={cx('mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold', TONE[i.tone])}>{i.badge}</span>}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ───────── แชท: ลิงก์ไปหน้าแชทเต็ม ─────────
+
+function useChats() {
+  const [rows, setRows] = useState<ConversationSummary[] | null>(null);
+  useEffect(() => { api<ConversationSummary[]>('/chat').then(setRows).catch(() => setRows([])); }, []);
+  const visible = rows?.filter((c) => c.status === 'ACCEPTED' || c.incoming) ?? null;
+  const unread = visible?.reduce((a, c) => a + c.unread + (c.incoming ? 1 : 0), 0) ?? 0;
+  return { rows: visible, unread };
+}
+const ago = (iso: string, lang: 'en' | 'th') => {
+  const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  if (m < 60) return lang === 'th' ? `${m} นาที` : `${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return lang === 'th' ? `${h} ชม.` : `${h} h`;
+  return lang === 'th' ? `${Math.round(h / 24)} วัน` : `${Math.round(h / 24)} d`;
+};
+const AV = ['bg-[#dff5e8] text-success', 'bg-coin-soft text-warning-foreground', 'bg-lavender text-primary'];
+
+function ChatPanel() {
+  const { t, lang } = useT();
+  const { rows, unread } = useChats();
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 px-1">
+        <h3 className="text-[17px] font-extrabold">{t('Chat', 'แชท')}</h3>
+        {unread > 0 && <span className="rounded-full bg-lavender px-2 py-0.5 text-[11px] font-bold text-primary">{t(`${unread} new`, `ใหม่ ${unread}`)}</span>}
+        <Link href="/society" aria-label={t('Find people to chat with', 'หาเพื่อนคุย')} className="ml-auto rounded-full p-1 text-primary hover:bg-lavender-soft"><Plus className="size-5" /></Link>
+      </div>
+      {rows === null ? <div className={cx(card, 'h-32 animate-pulse')} /> : !rows.length ? (
+        <div className={cx(card, 'p-4 text-center text-xs text-muted-foreground')}>{t('No chats yet', 'ยังไม่มีแชท')}</div>
+      ) : rows.slice(0, 3).map((c, i) => (
+        <Link key={c.id} href={`/chat/${c.id}`} className={cx(card, 'flex items-center gap-3 p-3 hover:ring-2 hover:ring-primary/20')}>
+          <span className={cx('flex size-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold', AV[i % 3])}>{c.other.name.slice(0, 1).toUpperCase()}</span>
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="flex items-center justify-between gap-2"><b className="truncate text-sm">{c.other.name}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs text-muted-foreground">{c.incoming ? t('Wants to chat with you', 'ส่งคำขอแชทมา') : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || t('Shared an activity', 'แชร์กิจกรรม')}` : ''}</span>
+              {c.unread > 0 && <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">{c.unread}</span>}
+            </span>
+          </span>
+        </Link>
+      ))}
+      <Link href="/chat" className="flex h-11 items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-white hover:bg-primary/90">
+        <MessageCircle className="size-4" />{t('Open chat', 'เปิดหน้าแชท')}
+      </Link>
+    </div>
+  );
+}
+
+/** มือถือ: แถบแชทติดด้านล่าง → หน้าแชทเต็ม */
+function ChatDock() {
+  const { t } = useT();
+  const { rows, unread } = useChats();
+  return (
+    <Link href="/chat" className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-center gap-3 border-t border-border bg-card/95 px-5 backdrop-blur md:hidden">
+      <span className="flex size-10 items-center justify-center rounded-full bg-lavender text-primary"><MessageCircle className="size-5" /></span>
+      <b className="text-[15px]">{t('Chat', 'แชท')}</b>
+      {unread > 0 && <span className="rounded-full bg-lavender px-2 py-0.5 text-[11px] font-bold text-primary">{t(`${unread} new`, `ใหม่ ${unread}`)}</span>}
+      <span className="ml-auto flex -space-x-2">
+        {rows?.slice(0, 3).map((c, i) => <span key={c.id} className={cx('flex size-8 items-center justify-center rounded-full border-2 border-card text-xs font-extrabold', AV[i % 3])}>{c.other.name.slice(0, 1).toUpperCase()}</span>)}
+      </span>
+    </Link>
+  );
+}
+
+// ───────── แจ้งยืนยันอีเมล (Figma: Verify notice) ─────────
+
+export function VerifyNotice() {
+  const { me } = useMe();
+  const { t } = useT();
+  if (me.cmuVerified) return null;
+  return (
+    <div className="flex items-center gap-2.5 rounded-2xl bg-[#fde3e3] px-4 py-3 text-xs text-indigo">
+      <ShieldAlert className="size-5 shrink-0 text-destructive" />
+      <span><b className="text-destructive">{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to unlock exclusive benefits.', 'เพื่อปลดล็อกสิทธิพิเศษ')} <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></span>
+    </div>
+  );
+}

@@ -1,21 +1,23 @@
 'use client';
+import { Fragment, type ReactNode } from 'react';
 import type { FeedItem } from '@tembo/shared';
 import { SurveyCard } from '@/components/survey/card';
 import { EventCard } from '@/components/event/card';
 import { TutorCard } from '@/components/tutor/ui';
 
 /** รายการผสม แบบสอบถาม / กิจกรรม / ติวเตอร์ (ใช้ในหน้า All และ Feed) */
-export function FeedList({ items, showReason, onToast }: { items: FeedItem[]; showReason?: boolean; onToast: (m: string) => void }) {
+export function FeedList({ items, showReason, onToast, insert }: { items: FeedItem[]; showReason?: boolean; onToast: (m: string) => void; /** แทรกบางอย่าง (เช่นโฆษณา) หลังรายการที่ after */ insert?: { after: number; node: ReactNode } }) {
   return (
     <div className="space-y-2.5">
-      {items.map((i) => {
+      {items.map((i, n) => {
         // โพสต์แนะนำ (โฆษณา) แสดงป้าย "ได้รับการสนับสนุน" เสมอ
         const reason = showReason || 'adId' in i ? i.reasons[0] : undefined;
-        return i.kind === 'survey'
-          ? <SurveyCard key={`s-${i.id}`} s={i.survey} reason={reason} onToast={onToast} />
+        const card = i.kind === 'survey'
+          ? <SurveyCard s={i.survey} reason={reason} onToast={onToast} />
           : i.kind === 'event'
-            ? <EventCard key={`e-${i.id}`} e={i.event} reason={reason} onToast={onToast} />
-            : <TutorCard key={`t-${i.id}`} p={i.tutor} reason={reason} onToast={onToast} />;
+            ? <EventCard e={i.event} reason={reason} onToast={onToast} />
+            : <TutorCard p={i.tutor} reason={reason} onToast={onToast} />;
+        return <Fragment key={`${i.kind}-${i.id}`}>{card}{insert && n === Math.min(insert.after, items.length) - 1 && insert.node}</Fragment>;
       })}
     </div>
   );
