@@ -7,6 +7,7 @@ import { quoteEvent, type DraftDetail, type DraftSummary, type EventDetail } fro
 import { api, post } from '@/lib/api';
 import { usePolicy } from '@/lib/policy';
 import { AppShell, useMe } from '@/components/shell';
+import { CoinBalance } from '@/components/coin/balance';
 import { ErrorSummary } from '@/components/form';
 import { Button, ErrorText, fmtDate, Modal, Spinner } from '@/components/ui';
 import { EventCard } from '@/components/event/card';
@@ -85,10 +86,13 @@ function NewEvent() {
           <p className="text-[11px] font-bold tracking-wide text-primary">{t('EVENT', 'กิจกรรม')}</p>
           <h1 className="text-[26px] font-extrabold tracking-tight">{t('Create Event', 'สร้างกิจกรรม')}</h1>
         </div>
-        <button type="button" onClick={saveDraft} disabled={busy}
-          className="shrink-0 rounded-full border border-[#ddd4f7] bg-indigo px-3 py-2 text-[13px] font-bold text-white hover:bg-indigo/90 disabled:opacity-60">
-          {t('Save Draft', 'บันทึกร่าง')}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <CoinBalance />
+          <button type="button" onClick={saveDraft} disabled={busy}
+            className="shrink-0 rounded-full border border-[#ddd4f7] bg-indigo px-3 py-2 text-[13px] font-bold text-white hover:bg-indigo/90 disabled:opacity-60">
+            {t('Save Draft', 'บันทึกร่าง')}
+          </button>
+        </div>
       </div>
       <div role="tablist" className="flex gap-1 rounded-full bg-card p-1 shadow-card">
         <span role="tab" aria-selected className="flex-1 rounded-full bg-primary py-2 text-center text-sm font-bold text-white">{t('Create', 'สร้าง')}</span>

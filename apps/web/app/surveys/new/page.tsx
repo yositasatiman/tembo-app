@@ -14,6 +14,7 @@ import { CoverField } from '@/components/image/cover-field';
 import { api, post } from '@/lib/api';
 import { useT, type TFn, CoinWord } from '@/lib/i18n';
 import { AppShell, useMe } from '@/components/shell';
+import { CoinBalance } from '@/components/coin/balance';
 import { bareInput, DateField, ErrorSummary, FieldError, fieldBox, Req, Select } from '@/components/form';
 import { Button, cx, ErrorText, fmtDate, Modal, Progress, Spinner } from '@/components/ui';
 
@@ -201,10 +202,13 @@ function CreateSurvey() {
           <p className="text-[11px] font-bold tracking-wide text-primary">{t('SURVEY', 'แบบสอบถาม')}</p>
           <h1 className="text-[26px] font-extrabold tracking-tight">{t('Create Survey', 'สร้างแบบสอบถาม')}</h1>
         </div>
-        <button type="button" onClick={saveDraft} disabled={busy}
-          className="shrink-0 rounded-full border border-[#ddd4f7] bg-indigo px-3 py-2 text-[13px] font-bold text-white hover:bg-indigo/90 disabled:opacity-60">
-          {t('Save Draft', 'บันทึกร่าง')}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <CoinBalance />
+          <button type="button" onClick={saveDraft} disabled={busy}
+            className="shrink-0 rounded-full border border-[#ddd4f7] bg-indigo px-3 py-2 text-[13px] font-bold text-white hover:bg-indigo/90 disabled:opacity-60">
+            {t('Save Draft', 'บันทึกร่าง')}
+          </button>
+        </div>
       </div>
 
       {/* Create progress */}
