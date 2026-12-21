@@ -216,13 +216,16 @@ export const httpsUrlSchema = z.string().trim().max(500).url(bi('Invalid link', 
 const otpCode = z.string().trim().regex(/^\d{6}$/, bi('The code must be 6 digits', 'รหัส OTP ต้องเป็นตัวเลข 6 หลัก'));
 
 /**
- * รหัสผ่าน: 8–72 ตัว มีทั้งตัวอักษรและตัวเลข (ล็อกอิน = อีเมล + รหัสผ่าน + OTP ทุกครั้ง)
+ * รหัสผ่าน: 8–72 ตัว มีตัวพิมพ์เล็ก ตัวพิมพ์ใหญ่ ตัวเลข และอักขระพิเศษ (ล็อกอิน = อีเมล + รหัสผ่าน + OTP ทุกครั้ง)
  */
 export const PASSWORD_RULES = { MIN: 8, MAX: 72, MAX_FAILS: 5, LOCK_MINUTES: 15 } as const;
 export const passwordSchema = z.string()
   .min(PASSWORD_RULES.MIN, bi(`At least ${PASSWORD_RULES.MIN} characters`, `อย่างน้อย ${PASSWORD_RULES.MIN} ตัวอักษร`))
   .max(PASSWORD_RULES.MAX, bi(`At most ${PASSWORD_RULES.MAX} characters`, `ไม่เกิน ${PASSWORD_RULES.MAX} ตัวอักษร`))
-  .refine((v) => /[A-Za-z\u0E00-\u0E7F]/.test(v) && /\d/.test(v), bi('Use both letters and numbers', 'ต้องมีทั้งตัวอักษรและตัวเลข'));
+  .refine((v) => /[a-z]/.test(v), bi('Add a lowercase letter (a–z)', 'ต้องมีตัวพิมพ์เล็ก (a–z)'))
+  .refine((v) => /[A-Z]/.test(v), bi('Add an uppercase letter (A–Z)', 'ต้องมีตัวพิมพ์ใหญ่ (A–Z)'))
+  .refine((v) => /\d/.test(v), bi('Add a number (0–9)', 'ต้องมีตัวเลข (0–9)'))
+  .refine((v) => /[^A-Za-z0-9\s]/.test(v), bi('Add a special character such as ! @ # $ %', 'ต้องมีอักขระพิเศษ เช่น ! @ # $ %'));
 /** ขอ OTP: บัญชีที่มีรหัสผ่านต้องส่ง password มาด้วย · reset = ลืมรหัสผ่าน (ยืนยันอีเมลแล้วตั้งรหัสใหม่) */
 export const requestOtpSchema = z.object({ email, password: z.string().max(200).optional(), reset: z.boolean().optional() });
 export const verifyOtpSchema = z.object({

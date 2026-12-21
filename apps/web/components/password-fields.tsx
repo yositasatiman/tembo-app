@@ -25,7 +25,10 @@ export function PasswordInput({ label, value, onChange, autoComplete, autoFocus 
 
 export const passwordChecks = (pw: string, confirm: string) => [
   { ok: pw.length >= PASSWORD_RULES.MIN, en: `At least ${PASSWORD_RULES.MIN} characters`, th: `อย่างน้อย ${PASSWORD_RULES.MIN} ตัวอักษร` },
-  { ok: /[A-Za-z\u0E00-\u0E7F]/.test(pw) && /\d/.test(pw), en: 'Letters and numbers', th: 'มีทั้งตัวอักษรและตัวเลข' },
+  { ok: /[a-z]/.test(pw), en: 'A lowercase letter (a–z)', th: 'ตัวพิมพ์เล็ก (a–z)' },
+  { ok: /[A-Z]/.test(pw), en: 'An uppercase letter (A–Z)', th: 'ตัวพิมพ์ใหญ่ (A–Z)' },
+  { ok: /\d/.test(pw), en: 'A number (0–9)', th: 'ตัวเลข (0–9)' },
+  { ok: /[^A-Za-z0-9\s]/.test(pw), en: 'A special character (! @ # $ % …)', th: 'อักขระพิเศษ (! @ # $ % …)' },
   { ok: !!pw && pw === confirm, en: 'Both passwords match', th: 'รหัสผ่านทั้งสองช่องตรงกัน' },
 ];
 
