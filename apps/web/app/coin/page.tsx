@@ -47,7 +47,7 @@ function Coin() {
         <div aria-hidden className="absolute -top-10 -right-8 size-36 rounded-full bg-coin/25" />
         <p className="relative text-sm opacity-80">{t('Your Coin', 'เหรียญของคุณ')}</p>
         <p className="relative mt-1 flex items-baseline gap-2"><span className="text-[34px] leading-none font-extrabold">{w.balance.toLocaleString()}</span><span className="font-bold text-coin"><CoinWord /></span></p>
-        <p className="relative mt-3 text-xs opacity-80">{me.cmuVerified ? t('Ready to post surveys, create events and sponsor friends', 'พร้อมใช้โพสต์แบบสอบถาม สร้างกิจกรรมและสนับสนุนเพื่อน') : t('Verify your @cmu.ac.th email to earn Coin from surveys', 'ยืนยันอีเมล @cmu.ac.th เพื่อรับเหรียญจากการตอบแบบสอบถาม')}</p>
+        <p className="relative mt-3 text-xs opacity-80">{me.cmuVerified ? t('Ready to post surveys, create events and sponsor friends', 'พร้อมใช้โพสต์แบบสอบถาม สร้างกิจกรรมและสนับสนุนเพื่อน') : t('Verify your @cmu.ac.th email to redeem CMU-only rewards', 'ยืนยันอีเมล @cmu.ac.th เพื่อแลกของรางวัลเฉพาะ มช.')}</p>
       </section>
 
       <div className="grid grid-cols-2 gap-2">

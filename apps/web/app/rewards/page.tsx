@@ -6,7 +6,7 @@ import { Coins, Gift, PackageCheck, ShieldAlert } from 'lucide-react';
 import { REDEMPTION_STATUS_LABEL, type RedemptionItem, type RewardItem } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell, PageHeading, useMe } from '@/components/shell';
-import { Banner, Button, cx, EmptyState, ErrorText, fmtDate, Modal, Spinner, Toast } from '@/components/ui';
+import { Banner, Button, cx, EmptyState, ErrorText, fmtDate, Modal, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { useT, CoinWord } from '@/lib/i18n';
 
 export default function RewardsPage() {
@@ -66,9 +66,9 @@ function Rewards() {
         ))}
       </nav>
 
-      {!me.cmuVerified && (
-        <Banner tone="warning" icon={<ShieldAlert />} title={t('Verify your @cmu.ac.th email before redeeming', 'ยืนยันอีเมล @cmu.ac.th ก่อนแลกของรางวัล')}>
-          {t('This stops fake accounts from collecting Coin', 'กันบัญชีปลอมมาสะสมเหรียญ')} — <Link href="/me" className="font-bold underline">{t('Verify on your profile', 'ไปยืนยันที่โปรไฟล์')}</Link>
+      {!me.cmuVerified && items?.some((r) => r.verifiedOnly) && (
+        <Banner tone="warning" icon={<ShieldAlert />} title={t('Some rewards are for verified CMU students', 'ของรางวัลบางชิ้นแลกได้เฉพาะผู้ยืนยันตัวตน มช.')}>
+          {t('Rewards with the blue badge need a verified @cmu.ac.th email', 'ชิ้นที่มีติ๊กฟ้าต้องยืนยันอีเมล @cmu.ac.th ก่อนแลก')} — <Link href="/me#cmu" className="font-bold underline">{t('Verify on your profile', 'ไปยืนยันที่โปรไฟล์')}</Link>
         </Banner>
       )}
       <ErrorText>{error}</ErrorText>
@@ -82,10 +82,12 @@ function Rewards() {
                 const limitHit = r.redeemedByMe >= r.perUserLimit;
                 const soldOut = r.stock <= 0;
                 const short = me.balance < r.cost;
-                const reason = soldOut ? t('Sold out', 'หมดแล้ว') : limitHit ? t('Limit reached', 'แลกครบสิทธิ์แล้ว') : short ? t(`Need ${(r.cost - me.balance).toLocaleString()} more`, `ขาดอีก ${(r.cost - me.balance).toLocaleString()}`) : null;
+                const locked = r.verifiedOnly && !me.cmuVerified;
+                const reason = soldOut ? t('Sold out', 'หมดแล้ว') : locked ? t('CMU students only', 'เฉพาะผู้ยืนยัน มช.') : limitHit ? t('Limit reached', 'แลกครบสิทธิ์แล้ว') : short ? t(`Need ${(r.cost - me.balance).toLocaleString()} more`, `ขาดอีก ${(r.cost - me.balance).toLocaleString()}`) : null;
                 return (
                   <li key={r.id} className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-card">
-                    <div className="flex aspect-[4/3] items-center justify-center bg-lavender-soft">
+                    <div className="relative flex aspect-[4/3] items-center justify-center bg-lavender-soft">
+                      {r.verifiedOnly && <span className="absolute top-2 left-2 z-10 flex items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-extrabold text-[#1d9bf0] shadow-card"><VerifiedBadge size={12} />{t('CMU only', 'เฉพาะ มช.')}</span>}
                       {r.imageUrl
                         // eslint-disable-next-line @next/next/no-img-element
                         ? <img src={r.imageUrl} alt="" className="size-full object-cover" />
@@ -95,7 +97,7 @@ function Rewards() {
                       <p className="line-clamp-2 text-sm font-extrabold">{r.title}</p>
                       <p className="line-clamp-2 text-[11px] text-muted-foreground">{r.description}</p>
                       <p className="mt-auto pt-1 text-[11px] text-muted-foreground">{t(`${r.stock} left`, `เหลือ ${r.stock} ชิ้น`)}{r.perUserLimit > 1 ? t(` · ${r.perUserLimit} per person`, ` · คนละ ${r.perUserLimit}`) : ''}</p>
-                      <Button size="sm" className="mt-1 w-full" disabled={!!reason || !me.cmuVerified} onClick={() => { setError(''); setConfirm(r); }}>
+                      <Button size="sm" className="mt-1 w-full" disabled={!!reason} onClick={() => { setError(''); setConfirm(r); }}>
                         {reason ?? <><Coins className="size-4" />{r.cost.toLocaleString()}</>}
                       </Button>
                     </div>

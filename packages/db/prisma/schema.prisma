@@ -592,6 +592,8 @@ model Reward {
   stock        Int
   /// แลกได้สูงสุดกี่ครั้งต่อคน (ไม่นับที่ยกเลิก)
   perUserLimit Int                @default(1)
+  /// true = แลกได้เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว
+  verifiedOnly Boolean            @default(true)
   active       Boolean            @default(true)
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt

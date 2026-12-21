@@ -43,7 +43,6 @@ export function ExternalRespond({ s, onDone }: { s: SurveyDetail; onDone: (rewar
   const [phase, setPhase] = useState<Phase>('idle');
   const [message, setMessage] = useState('');
   const [reward, setReward] = useState(0);
-  const [noCoin, setNoCoin] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
@@ -64,8 +63,8 @@ export function ExternalRespond({ s, onDone }: { s: SurveyDetail; onDone: (rewar
     setPhase('checking');
     const minDelay = new Promise((r) => setTimeout(r, 900));
     try {
-      const [res] = await Promise.all([post<{ reward: number; noCoin?: boolean }>(`/surveys/${s.id}/verify`, { code }), minDelay]);
-      setReward(res.reward); setNoCoin(!!res.noCoin); setPhase('done');
+      const [res] = await Promise.all([post<{ reward: number }>(`/surveys/${s.id}/verify`, { code }), minDelay]);
+      setReward(res.reward); setPhase('done');
     } catch (err) {
       await minDelay;
       setMessage((err as Error).message); setPhase('error');
@@ -119,8 +118,7 @@ export function ExternalRespond({ s, onDone }: { s: SurveyDetail; onDone: (rewar
       {phase === 'done' && (
         <Modal label={t('Reward received', 'ได้รับรางวัล')} onClose={() => onDone(reward)}>
           <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-coin-soft text-warning"><Coins className="size-7" /></span>
-          <p className="mt-4 text-xl font-extrabold">{noCoin ? t('Response confirmed!', 'ยืนยันการตอบแล้ว!') : t(`You got +${reward} Coin!`, `ได้รับ +${reward} เหรียญ!`)}</p>
-          {noCoin && <p className="mt-2 text-sm font-bold text-warning-foreground">{t('Verify your @cmu.ac.th email to earn Coin next time.', 'ยืนยันอีเมล @cmu.ac.th เพื่อรับเหรียญครั้งต่อไป')}</p>}
+          <p className="mt-4 text-xl font-extrabold">{t(`You got +${reward} Coin!`, `ได้รับ +${reward} เหรียญ!`)}</p>
           <p className="mt-2 text-sm text-muted-foreground">{t('Thanks for helping a fellow CMU researcher!', 'ขอบคุณที่ช่วยงานวิจัยของเพื่อนชาว มช.')}</p>
           <Button type="button" className="mt-5 w-full" onClick={() => onDone(reward)}>{t('Great!', 'เยี่ยมเลย')}</Button>
         </Modal>

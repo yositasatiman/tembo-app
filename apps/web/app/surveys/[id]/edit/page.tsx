@@ -197,7 +197,7 @@ function EditSurvey({ id }: { id: string }) {
 
       <Card className="space-y-3 p-5">
         <h2 className="font-extrabold">{t('Who can answer', 'ใครตอบได้')}</h2>
-        <p className="text-[11px] text-muted-foreground">{t('Leave empty to allow everyone. Only verified CMU students earn Coin.', 'ไม่เลือก = ทุกคนตอบได้ · ได้เหรียญเฉพาะคนที่ยืนยันตัวตน มช.')}</p>
+        <p className="text-[11px] text-muted-foreground">{t('Leave empty to allow everyone', 'ไม่เลือก = ทุกคนตอบได้')}</p>
         <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-lavender-soft/60 px-3 py-2.5">
           <input type="checkbox" checked={f.verifiedOnly} onChange={(e) => set('verifiedOnly', e.target.checked)} className="size-4 accent-primary" />
           <span><span className="block text-[13px] font-bold text-indigo">{t('CMU students only', 'เฉพาะนักศึกษา มช.')}</span><span className="block text-[11px] text-muted-foreground">{t('Only people with a verified @cmu.ac.th email can answer', 'ตอบได้เฉพาะคนที่ยืนยันอีเมล @cmu.ac.th แล้ว')}</span></span>

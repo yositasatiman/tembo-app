@@ -82,9 +82,6 @@ function SurveyView({ id }: { id: string }) {
       </Card>
 
       {msg && <Notice tone="success">{msg}</Notice>}
-      {!s.isOwner && s.status !== 'CLOSED' && s.canRespond && !s.hasResponded && s.noCoinReason && (
-        <Notice tone="warning">{s.noCoinReason} · <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></Notice>
-      )}
 
       {s.isOwner && s.status !== 'CLOSED' && s.externalVerify === 'CODE' && <ExternalOwnerSetup s={s} />}
       {s.isOwner && s.status !== 'CLOSED' && s.externalVerify === 'SCRIPT' && <ScriptOwnerSetup s={s} reload={load} />}
@@ -103,7 +100,7 @@ function SurveyView({ id }: { id: string }) {
           {s.hasResponded ? <p className="flex items-center gap-2 text-sm text-success"><CheckCircle2 className="size-4" />{t('You have answered', 'คุณตอบแล้ว')}</p>
             : s.canRespond ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground">{s.noCoinReason ? t(`${s.questionCount} questions`, `${s.questionCount} ข้อ`) : t(`${s.questionCount} questions · get ${s.rewardPerResponse} Coin instantly when you finish`, `${s.questionCount} ข้อ · ตอบครบรับ ${s.rewardPerResponse} เหรียญทันที`)}</p>
+                <p className="text-sm text-muted-foreground">{t(`${s.questionCount} questions · get ${s.rewardPerResponse} Coin instantly when you finish`, `${s.questionCount} ข้อ · ตอบครบรับ ${s.rewardPerResponse} เหรียญทันที`)}</p>
                 <Link href={`/surveys/${s.id}/answer`} className={buttonCls('primary')}>{t('Start survey', 'เริ่มทำแบบสอบถาม')}</Link>
               </div>
             )

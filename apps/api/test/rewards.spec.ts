@@ -55,6 +55,18 @@ describe('ร้านรางวัล', () => {
     await assertLedgerInvariant(prisma);
   });
 
+  it('แอดมินเลือกได้ว่าของชิ้นไหนเฉพาะผู้ยืนยัน มช. (ค่าเริ่มต้น = เฉพาะ มช.)', async () => {
+    const admin = await makeUser(app, { role: 'ADMIN', balance: 0 });
+    const notCmu = await makeUser(app, { cmu: false, balance: 100 });
+    const locked = (await admin.agent.post('/admin/rewards').send(reward({ stock: 5 })).expect(201)).body;
+    const open = (await admin.agent.post('/admin/rewards').send(reward({ stock: 5, verifiedOnly: false })).expect(201)).body;
+    expect([locked.verifiedOnly, open.verifiedOnly]).toEqual([true, false]);
+    expect((await notCmu.agent.post(`/rewards/${locked.id}/redeem`).expect(403)).body.message).toMatch(/มช\./);
+    await notCmu.agent.post(`/rewards/${open.id}/redeem`).expect(200);
+    await admin.agent.patch(`/admin/rewards/${locked.id}`).send({ verifiedOnly: false }).expect(200);
+    await notCmu.agent.post(`/rewards/${locked.id}/redeem`).expect(200);
+  });
+
   it('เงื่อนไข: Coin ไม่พอ / ยังไม่ยืนยัน มช. / ของหมด / ปิดการแลก / ผู้ใช้ทั่วไปจัดการไม่ได้', async () => {
     const admin = await makeUser(app, { role: 'ADMIN', balance: 0 });
     const poor = await makeUser(app, { balance: 10 });

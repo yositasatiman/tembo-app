@@ -2,11 +2,11 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import type { AdminRedemptionItem, RewardItem } from '@tembo/shared';
 import { api, patch, post } from '@/lib/api';
-import { Button, Card, ErrorText, Field, fmtDate, Input, inputCls, SectionHeader } from '@/components/ui';
+import { Button, Card, ErrorText, Field, fmtDate, Input, inputCls, SectionHeader, VerifiedBadge } from '@/components/ui';
 import { useT, CoinWord } from '@/lib/i18n';
 
 type AdminReward = RewardItem & { pending: number; fulfilled: number };
-const blank = { title: '', description: '', imageUrl: '', cost: '50', stock: '10', perUserLimit: '1' };
+const blank = { title: '', description: '', imageUrl: '', cost: '50', stock: '10', perUserLimit: '1', verifiedOnly: true };
 
 /** แอดมิน: จัดการของรางวัล + ส่งมอบ/ยกเลิกการแลก */
 export function AdminRewards() {
@@ -35,7 +35,7 @@ export function AdminRewards() {
 
   function edit(r: AdminReward) {
     setEditing(r.id); setShowForm(true);
-    setForm({ title: r.title, description: r.description, imageUrl: r.imageUrl ?? '', cost: String(r.cost), stock: String(r.stock), perUserLimit: String(r.perUserLimit) });
+    setForm({ title: r.title, description: r.description, imageUrl: r.imageUrl ?? '', cost: String(r.cost), stock: String(r.stock), perUserLimit: String(r.perUserLimit), verifiedOnly: r.verifiedOnly });
   }
 
   async function toggle(r: AdminReward) {
@@ -70,6 +70,11 @@ export function AdminRewards() {
               <Input label={t('Stock', 'จำนวน')} type="number" min={0} required value={form.stock} onChange={set('stock')} />
               <Input label={t('Per person', 'สิทธิ์ต่อคน')} type="number" min={1} required value={form.perUserLimit} onChange={set('perUserLimit')} />
             </div>
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-lavender-soft/60 px-3 py-2.5">
+              <input type="checkbox" checked={form.verifiedOnly} onChange={(e) => setForm((f) => ({ ...f, verifiedOnly: e.target.checked }))} className="mt-0.5 size-4 accent-primary" />
+              <span><span className="flex items-center gap-1 text-[13px] font-bold text-indigo">{t('Verified CMU students only', 'เฉพาะผู้ยืนยันตัวตน มช.')}<VerifiedBadge size={14} /></span>
+                <span className="block text-[11px] text-muted-foreground">{t('Turn on for valuable rewards, so fake accounts can’t farm Coin to redeem them. Turn off to let anyone redeem.', 'เปิดไว้สำหรับของที่มีมูลค่า กันบัญชีปลอมมาฟาร์มเหรียญไปแลก · ปิด = ใครก็แลกได้')}</span></span>
+            </label>
             <div className="flex gap-2">
               <Button type="button" variant="outline" className="flex-1" onClick={() => { setShowForm(false); setEditing(null); }}>{t('Cancel', 'ยกเลิก')}</Button>
               <Button className="flex-1">{editing ? t('Save', 'บันทึก') : t('Add', 'เพิ่ม')}</Button>
@@ -102,7 +107,7 @@ export function AdminRewards() {
           {rewards?.map((r) => (
             <li key={r.id} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{r.title}{!r.active && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{t('(off)', '(ปิดอยู่)')}</span>}</p>
+                <p className="flex items-center gap-1 truncate text-sm font-bold">{r.title}{r.verifiedOnly && <VerifiedBadge size={14} />}{!r.active && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{t('(off)', '(ปิดอยู่)')}</span>}</p>
                 <p className="text-xs text-muted-foreground">{r.cost} <CoinWord /> · {t('left', 'เหลือ')} {r.stock} · {t('pending', 'รอส่ง')} {r.pending} · {t('handed over', 'ส่งแล้ว')} {r.fulfilled}</p>
               </div>
               <Button size="sm" variant="ghost" onClick={() => edit(r)}>{t('Edit', 'แก้ไข')}</Button>

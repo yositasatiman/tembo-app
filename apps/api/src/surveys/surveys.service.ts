@@ -274,22 +274,13 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
   /** จ่ายรางวัล + บันทึกคำตอบ (ต้องล็อกแถว Survey และตรวจสิทธิ์แล้ว) */
   private async pay(tx: Tx, s: { id: string; title: string; escrowWalletId: string; rewardPerResponse: number; rewardMode: 'EQUAL' | 'DRAW' }, userId: string, answers: Answers) {
     const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
-    const verified = !!(await tx.user.count({ where: { id: userId, cmuVerifiedAt: { not: null } } }));
-    if (!verified) {
-      // ยังไม่ยืนยัน มช.: บันทึกคำตอบ (นับโควตา) แต่ไม่จ่ายเหรียญ และไม่มีสิทธิ์ลุ้นรางวัล
-      await tx.surveyResponse.create({ data: { surveyId: s.id, userId, reward: 0, answers } });
-      const updated = await tx.survey.update({ where: { id: s.id }, data: { responsesCount: { increment: 1 } } });
-      if (updated.responsesCount >= updated.quota) await this.closeLocked(tx, s.id);
-      const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
-      return { reward: 0, entered: false, noCoin: true, balance: after.balance };
-    }
     if (s.rewardMode === 'DRAW') {
       // สุ่มจับรางวัล: บันทึกสิทธิ์ลุ้น (ยังไม่จ่าย) — สุ่มตอนปิดแบบสอบถาม
       await tx.surveyResponse.create({ data: { surveyId: s.id, userId, reward: 0, answers } });
       const updated = await tx.survey.update({ where: { id: s.id }, data: { responsesCount: { increment: 1 } } });
       if (updated.responsesCount >= updated.quota) await this.closeLocked(tx, s.id);
       const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
-      return { reward: 0, entered: true, noCoin: false, balance: after.balance };
+      return { reward: 0, entered: true, balance: after.balance };
     }
     if (s.rewardPerResponse > 0) await this.ledger.post(tx, {
       type: 'SURVEY_REWARD', idempotencyKey: `survey:${s.id}:resp:${userId}`, memo: bi(`Reward for answering "${s.title}"`, `รางวัลตอบแบบสอบถาม "${s.title}"`),
@@ -299,7 +290,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
     const updated = await tx.survey.update({ where: { id: s.id }, data: { responsesCount: { increment: 1 } } });
     if (updated.responsesCount >= updated.quota) await this.closeLocked(tx, s.id);
     const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
-    return { reward: s.rewardPerResponse, entered: false, noCoin: false, balance: after.balance };
+    return { reward: s.rewardPerResponse, entered: false, balance: after.balance };
   }
 
   // ───────────── แบบสอบถามลิงก์ภายนอก ─────────────
@@ -369,8 +360,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
     if (s.verifiedOnly && !user.cmuVerifiedAt) return { reason: bi('Open only to CMU students with a verified @cmu.ac.th email', 'เปิดให้เฉพาะนักศึกษา มช. ที่ยืนยันอีเมล @cmu.ac.th แล้ว') };
     if (s.eligibleFaculties.length && !(user.faculty && s.eligibleFaculties.includes(user.faculty))) return { reason: bi(`Open only to the Faculty of ${s.eligibleFaculties.map((f) => FACULTY_EN[f as keyof typeof FACULTY_EN] ?? f).join(', ')}`, `เปิดให้เฉพาะคณะ${s.eligibleFaculties.join(', ')}`) };
     if (s.eligibleYears.length && !(user.studyYear && s.eligibleYears.includes(user.studyYear))) return { reason: bi(`Open only to year ${s.eligibleYears.join(', ')} students`, `เปิดให้เฉพาะชั้นปีที่ ${s.eligibleYears.join(', ')}`) };
-    // คนที่ยังไม่ยืนยันตอบได้แม้เหรียญรางวัลหมด เพราะไม่ได้รับเหรียญอยู่แล้ว
-    if (user.cmuVerifiedAt && s.rewardMode === 'EQUAL' && s.escrowWallet.balance < s.rewardPerResponse) return { reason: bi('This survey has run out of reward Coin. Wait for the owner or a friend to add more.', 'เหรียญรางวัลของแบบสอบถามนี้หมดแล้ว รอผู้โพสต์หรือเพื่อนเติม') };
+    if (s.rewardMode === 'EQUAL' && s.escrowWallet.balance < s.rewardPerResponse) return { reason: bi('This survey has run out of reward Coin. Wait for the owner or a friend to add more.', 'เหรียญรางวัลของแบบสอบถามนี้หมดแล้ว รอผู้โพสต์หรือเพื่อนเติม') };
     return null;
   }
 
@@ -448,7 +438,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
    * จ่ายรางวัลอันดับ 1, 2, … จาก Escrow; ถ้าผู้ตอบน้อยกว่าจำนวนรางวัล รางวัลที่เหลือจะคืนตามสัดส่วนตอนปิด
    */
   private async draw(tx: Tx, s: { id: string; title: string; escrowWalletId: string; prizes: number[] }) {
-    const entries = await tx.surveyResponse.findMany({ where: { surveyId: s.id, user: { cmuVerifiedAt: { not: null } } }, orderBy: { createdAt: 'asc' }, select: { id: true, userId: true } });
+    const entries = await tx.surveyResponse.findMany({ where: { surveyId: s.id }, orderBy: { createdAt: 'asc' }, select: { id: true, userId: true } });
     for (let i = entries.length - 1; i > 0; i--) {
       const j = randomInt(i + 1);
       [entries[i], entries[j]] = [entries[j], entries[i]];
@@ -499,9 +489,7 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
       const blocked = await this.respondBlockedReason(tx, sv, start.userId);
       if (blocked) return { ok: false, reason: blocked.reason };
       const paid = await this.pay(tx, sv, start.userId, {});
-      await this.notifications.notify(tx, [start.userId], paid.noCoin
-        ? { type: 'SURVEY_REWARDED', title: bi('Response received', 'ส่งคำตอบเรียบร้อย'), body: bi(`"${sv.title}" submitted. Verify your @cmu.ac.th email to earn Coin next time.`, `ส่ง "${sv.title}" เรียบร้อย ยืนยันอีเมล @cmu.ac.th เพื่อรับเหรียญครั้งต่อไป`), link: `/surveys/${id}` }
-        : paid.entered
+      await this.notifications.notify(tx, [start.userId], paid.entered
         ? { type: 'SURVEY_REWARDED', title: bi('You are in the lucky draw', 'ได้สิทธิ์ลุ้นรางวัลแล้ว'), body: bi(`"${sv.title}" submitted. Winners are drawn when the survey closes.`, `ส่ง "${sv.title}" เรียบร้อย ระบบจะสุ่มผู้ได้รางวัลตอนปิดแบบสอบถาม`), link: `/surveys/${id}` }
         : { type: 'SURVEY_REWARDED', title: bi(`You received ${paid.reward} Coin`, `ได้รับ ${paid.reward} เหรียญ`), body: bi(`"${sv.title}" submitted. Thanks for helping!`, `ส่ง "${sv.title}" เรียบร้อย ขอบคุณที่ช่วยตอบ`), link: `/surveys/${id}` });
       return { ok: true };
@@ -650,7 +638,6 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
     const hasResponded = !!(await this.prisma.surveyResponse.findUnique({ where: { surveyId_userId: { surveyId: id, userId: viewerId } } }));
     const blocked = await this.respondBlockedReason(this.prisma, s, viewerId);
     const isOwner = s.ownerId === viewerId;
-    const viewerVerified = !!(await this.prisma.user.count({ where: { id: viewerId, cmuVerifiedAt: { not: null } } }));
     const start = s.mode === 'EXTERNAL' && !isOwner
       ? await this.prisma.surveyStart.findUnique({ where: { surveyId_userId: { surveyId: id, userId: viewerId } } })
       : null;
@@ -677,7 +664,6 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
       hasResponded,
       canRespond: !blocked,
       respondBlockedReason: blocked?.reason ?? null,
-      noCoinReason: isOwner || viewerVerified ? null : bi('Verify your @cmu.ac.th email to earn Coin. You can still answer.', 'ตอบได้ แต่จะยังไม่ได้เหรียญจนกว่าจะยืนยันอีเมล @cmu.ac.th'),
       closedAt: s.closedAt?.toISOString() ?? null,
       script: isOwner && s.webhookSecret
         ? { endpoint: `${config.webOrigin}/api/hooks/forms/${id}`, secret: s.webhookSecret, connectedAt: s.webhookConnectedAt?.toISOString() ?? null }

@@ -519,9 +519,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       let reward = 0;
       let note: string | null = null;
       if (e.rewardPerCheckIn > 0) {
-        const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { cmuVerifiedAt: true } });
-        if (!user.cmuVerifiedAt) note = bi('Checked in, but no Coin because your @cmu.ac.th email is not verified yet', 'เช็กอินแล้ว แต่ยังไม่ได้รับเหรียญเพราะยังไม่ได้ยืนยันอีเมล @cmu.ac.th');
-        else if (e.rewardedCount >= e.rewardSlots || e.escrowWallet.balance < e.rewardPerCheckIn) note = bi('Checked in, but this event has run out of reward Coin', 'เช็กอินแล้ว แต่เหรียญรางวัลของงานนี้หมดแล้ว');
+        if (e.rewardedCount >= e.rewardSlots || e.escrowWallet.balance < e.rewardPerCheckIn) note = bi('Checked in, but this event has run out of reward Coin', 'เช็กอินแล้ว แต่เหรียญรางวัลของงานนี้หมดแล้ว');
         else {
           await this.ledger.post(tx, {
             type: 'EVENT_REWARD', idempotencyKey: `event:${id}:checkin:${userId}`, memo: bi(`Check-in reward for event "${e.title}"`, `รางวัลเช็กอินกิจกรรม "${e.title}"`),

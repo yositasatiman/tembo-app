@@ -158,7 +158,7 @@ function AccountMenu({ me }: { me: MeResponse }) {
               <p className="truncate text-xs text-muted-foreground">{me.faculty ? p(facultyLabel(me.faculty)) : ''} · {yearLabel(me.studyYear, lang)}</p>
               {me.cmuVerified
                 ? <p className="mt-1 text-[11px] font-bold text-[#1d9bf0]">{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>
-                : <Link href="/me#cmu" className="mt-1 flex items-center gap-1 text-[11px] font-bold text-warning-foreground"><ShieldAlert className="size-3.5" />{t('Verify @cmu.ac.th to earn Coin', 'ยืนยัน @cmu.ac.th เพื่อรับเหรียญ')}</Link>}
+                : <Link href="/me#cmu" className="mt-1 flex items-center gap-1 text-[11px] font-bold text-warning-foreground"><ShieldAlert className="size-3.5" />{t('Verify @cmu.ac.th for the blue badge', 'ยืนยัน @cmu.ac.th เพื่อรับติ๊กฟ้า')}</Link>}
             </div>
           </div>
           <hr className="mx-2 my-1.5 border-border" />

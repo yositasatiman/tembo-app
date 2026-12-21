@@ -19,10 +19,7 @@ describe('Ledger', () => {
 
   const userWallet = async (email: string) => {
     await login(app, prisma, mail, email);
-    const w = await prisma.wallet.findFirstOrThrow({ where: { user: { email } } });
-    // สมัครด้วยอีเมลทั่วไปเริ่มที่ 0 (โบนัสได้ตอนยืนยัน มช.) — เติม 100 ไว้ทดสอบ
-    await prisma.$transaction((tx) => ledger.post(tx, { type: 'ADMIN_ADJUST', idempotencyKey: `seed:${w.id}`, entries: [{ walletId: SYSTEM_WALLETS.MINT, delta: -100 }, { walletId: w.id, delta: 100 }] }));
-    return w;
+    return prisma.wallet.findFirstOrThrow({ where: { user: { email } } });
   };
 
   it('ปฏิเสธธุรกรรมที่ผลรวมไม่เป็นศูนย์', async () => {

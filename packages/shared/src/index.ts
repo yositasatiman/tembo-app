@@ -716,8 +716,6 @@ export interface SurveyDetail extends SurveySummary {
   canRespond: boolean;
   /** เหตุผลที่ตอบไม่ได้ (ถ้ามี) */
   respondBlockedReason: string | null;
-  /** ตอบได้แต่จะไม่ได้เหรียญ (ยังไม่ยืนยันตัวตน มช.) */
-  noCoinReason: string | null;
   closedAt: string | null;
   /** EXTERNAL: ผู้โพสต์เห็นเสมอ / ผู้ตอบเห็นหลังกดเริ่ม */
   externalUrl: string | null;
@@ -1023,8 +1021,6 @@ export interface NotificationList { items: NotificationItem[]; unread: number; n
 // Coin ได้จากกิจกรรมในแอปเท่านั้น แลกเป็นของรางวัลได้ แต่เติมเงินซื้อ Coin หรือแลกกลับเป็นเงินไม่ได้
 
 export const REWARD_RULES = {
-  /** ต้องยืนยันอีเมล @cmu.ac.th ก่อนแลก (กันบัญชีปลอมมาฟาร์ม Coin) */
-  REQUIRE_CMU: true,
   MAX_COST: 100_000,
   MAX_STOCK: 10_000,
   MAX_PER_USER: 100,
@@ -1038,10 +1034,12 @@ const rewardFields = {
   cost: z.coerce.number().int().min(1, bi('Price must be at least 1 Coin', 'ราคาอย่างน้อย 1 เหรียญ')).max(REWARD_RULES.MAX_COST),
   stock: z.coerce.number().int().min(0, bi('Stock cannot be negative', 'จำนวนต้องไม่ติดลบ')).max(REWARD_RULES.MAX_STOCK),
   perUserLimit: z.coerce.number().int().min(1).max(REWARD_RULES.MAX_PER_USER),
+  /** true = แลกได้เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว */
+  verifiedOnly: z.boolean(),
   active: z.boolean(),
 };
 export const rewardSchema = z.object({
-  ...rewardFields, perUserLimit: rewardFields.perUserLimit.default(1), active: rewardFields.active.default(true),
+  ...rewardFields, perUserLimit: rewardFields.perUserLimit.default(1), verifiedOnly: rewardFields.verifiedOnly.default(true), active: rewardFields.active.default(true),
 });
 export type RewardInput = z.input<typeof rewardSchema>;
 /** แก้ไข: ส่งเฉพาะช่องที่เปลี่ยน (ไม่มีค่า default เพื่อไม่ให้ทับค่าเดิม) */
@@ -1060,6 +1058,8 @@ export const REDEMPTION_STATUS_LABEL: Record<RedemptionStatus, string> = { PENDI
 export interface RewardItem {
   id: string; title: string; description: string; imageUrl: string | null; cost: number; stock: number;
   perUserLimit: number; active: boolean;
+  /** แลกได้เฉพาะผู้ยืนยัน มช. */
+  verifiedOnly: boolean;
   /** จำนวนครั้งที่ผู้ใช้คนนี้แลกไปแล้ว (ไม่นับที่ยกเลิก) */
   redeemedByMe: number;
 }

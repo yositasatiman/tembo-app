@@ -130,7 +130,7 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     expect((await prisma.event.findUniqueOrThrow({ where: { id: ev.id } })).registeredCount).toBe(3);
   });
 
-  it('เช็กอินด้วยรหัสที่ถูกต้อง → ได้ Coin, รหัสผิด/คิวรอ/ซ้ำ ไม่ได้, ไม่ยืนยัน CMU ไม่ได้ Coin', async () => {
+  it('เช็กอินด้วยรหัสที่ถูกต้อง → ได้ Coin, รหัสผิด/คิวรอ/ซ้ำ ไม่ได้, คนที่ยังไม่ยืนยัน มช. ก็ได้ Coin', async () => {
     const { org, ev } = await publish({ capacity: 3, rewardPerCheckIn: 5, rewardSlots: 2 });
     const a = await makeUser(app, { balance: 0 });
     const b = await makeUser(app, { balance: 0, cmu: false });
@@ -155,9 +155,8 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     await a.agent.delete(`/events/${ev.id}/register`).expect(400); // เช็กอินแล้วยกเลิกไม่ได้
 
     const rb = (await b.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(200)).body;
-    expect(rb.reward).toBe(0);
-    expect(rb.note).toMatch(/cmu/);
-    expect((await c.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(200)).body.reward).toBe(5);
+    expect(rb).toMatchObject({ reward: 5, note: null }); // ยังไม่ยืนยัน มช. ก็ได้เหรียญ
+    expect((await c.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(200)).body).toMatchObject({ reward: 0, note: expect.stringMatching(/หมด/) }); // รางวัล 2 ที่ครบแล้ว
 
     await w.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(400);
     await outsider.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(400);

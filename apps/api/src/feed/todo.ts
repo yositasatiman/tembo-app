@@ -55,7 +55,7 @@ export class TodoService {
     for (const b of bookings) items.push({ id: `b-${b.id}`, title: bi(`Lesson: ${b.post.topic}`, `คาบติว: ${b.post.topic}`), link: `/bookings/${b.id}`, badge: when(b.startsAt, now), tone: 'warning', done: false });
     for (const b of toReport) items.push({ id: `r-${b.id}`, title: bi(`Confirm your lesson: ${b.post.topic}`, `ยืนยันผลคาบติว: ${b.post.topic}`), link: `/bookings/${b.id}`, badge: bi('Waiting for you', 'รอคุณยืนยัน'), tone: 'danger', done: false });
     if (requests) items.push({ id: 'chat-req', title: bi(`${requests} chat request${requests > 1 ? 's' : ''} waiting`, `มีคำขอแชท ${requests} รายการ`), link: '/chat', badge: null, tone: 'info', done: false });
-    if (!user.cmuVerifiedAt) items.push({ id: 'verify', title: bi('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th'), link: '/me', badge: bi('Unlocks Coin rewards', 'ปลดล็อกรางวัลเหรียญ'), tone: 'info', done: false });
+    if (!user.cmuVerifiedAt) items.push({ id: 'verify', title: bi('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th'), link: '/me', badge: bi('Blue badge + CMU rewards', 'ติ๊กฟ้า + ของรางวัล มช.'), tone: 'info', done: false });
     for (const q of quest.quests.filter((x) => x.status === 'READY').slice(0, 2)) {
       items.push({ id: `q-${q.id}`, title: bi(`Claim quest: ${pick(q.title, 'en')}`, `รับรางวัลภารกิจ: ${pick(q.title, 'th')}`), link: '/quests', badge: bi(`+${q.reward} Coin`, `+${q.reward} เหรียญ`), tone: 'success', done: false });
     }

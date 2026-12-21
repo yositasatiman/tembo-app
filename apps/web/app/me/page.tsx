@@ -42,7 +42,7 @@ function Me() {
             <p className="text-sm text-muted-foreground">{me.faculty ? (lang === 'th' ? `คณะ${me.faculty}` : `Faculty of ${p(facultyLabel(me.faculty))}`) : ''} · {yearLabel(me.studyYear, lang)}</p>
             {me.cmuVerified
               ? <p className="mt-1 text-xs font-bold text-[#1d9bf0]">{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>
-              : <a href="#cmu" className="mt-1 flex items-center gap-1 text-xs font-bold text-warning-foreground"><ShieldAlert className="size-4" />{t('Not verified yet: verify @cmu.ac.th to earn Coin', 'ยังไม่ยืนยันตัวตน: ยืนยัน @cmu.ac.th เพื่อรับเหรียญ')}</a>}
+              : <a href="#cmu" className="mt-1 flex items-center gap-1 text-xs font-bold text-warning-foreground"><ShieldAlert className="size-4" />{t('Not verified yet: verify @cmu.ac.th for the blue badge', 'ยังไม่ยืนยันตัวตน: ยืนยัน @cmu.ac.th เพื่อรับติ๊กฟ้า')}</a>}
           </div>
           <Link href="/profile" className={buttonCls('outline', 'sm')}><PenLine />{t('Edit', 'แก้ไข')}</Link>
         </div>
@@ -134,7 +134,7 @@ function CmuVerifyCard({ verified, cmuEmail: verifiedEmail, onVerified }: { veri
     <Card id="cmu" className="space-y-4 p-6">
       <div>
         <h3 className="flex items-center gap-2 font-extrabold"><ShieldCheck className="size-5 text-primary" />{t('Verify you are from CMU', 'ยืนยันว่าเป็นชาว มช.')}</h3>
-        <p className="text-sm text-muted-foreground">{t('Everyone can chat and answer surveys. Verify your @cmu.ac.th email to get the blue badge, a 100 Coin welcome bonus, Coin from surveys, events and quests, rewards, free monthly posts and support from TEMBO.', 'ทุกคนแชทและตอบแบบสอบถามได้อยู่แล้ว · ยืนยันอีเมล @cmu.ac.th เพื่อรับติ๊กฟ้า โบนัส 100 เหรียญ รับเหรียญจากแบบสอบถาม กิจกรรม และภารกิจ แลกของรางวัล โพสต์ฟรีทุกเดือน และขอการสนับสนุนจาก TEMBO')}</p>
+        <p className="text-sm text-muted-foreground">{t('Verify your @cmu.ac.th email to get the blue badge, redeem CMU-only rewards, get free monthly posts and request support from TEMBO.', 'ยืนยันอีเมล @cmu.ac.th เพื่อรับติ๊กฟ้า แลกของรางวัลเฉพาะ มช. โพสต์ฟรีทุกเดือน และขอการสนับสนุนจาก TEMBO')}</p>
       </div>
       {!sent ? (
         <form onSubmit={send} className="flex flex-col gap-3 sm:flex-row sm:items-end">

@@ -43,13 +43,14 @@ export class RewardsService {
   async redeem(userId: string, rewardId: string): Promise<RedemptionItem> {
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, include: { wallet: true } });
-      if (REWARD_RULES.REQUIRE_CMU && !user.cmuVerifiedAt) throw new ForbiddenException(bi('Verify your @cmu.ac.th email before redeeming rewards', 'ยืนยันอีเมล @cmu.ac.th ก่อนแลกของรางวัล'));
       if (!user.wallet) throw new BadRequestException(bi('Coin wallet not found', 'ไม่พบกระเป๋าเหรียญ'));
 
       // ล็อกแถวของรางวัล: กันแลกพร้อมกันจนสต็อกหรือโควตาต่อคนเกิน
-      const [reward] = await tx.$queryRaw<{ id: string; title: string; cost: number; stock: number; perUserLimit: number; active: boolean }[]>`
-        SELECT id, title, cost, stock, "perUserLimit", active FROM "Reward" WHERE id = ${rewardId} FOR UPDATE`;
+      const [reward] = await tx.$queryRaw<{ id: string; title: string; cost: number; stock: number; perUserLimit: number; active: boolean; verifiedOnly: boolean }[]>`
+        SELECT id, title, cost, stock, "perUserLimit", active, "verifiedOnly" FROM "Reward" WHERE id = ${rewardId} FOR UPDATE`;
       if (!reward || !reward.active) throw new NotFoundException(bi('Reward not found', 'ไม่พบของรางวัลนี้'));
+      // ของรางวัลบางชิ้น (แอดมินเลือก) แลกได้เฉพาะผู้ยืนยัน มช. — กันบัญชีปลอมมาฟาร์มเหรียญไปแลกของ
+      if (reward.verifiedOnly && !user.cmuVerifiedAt) throw new ForbiddenException(bi('This reward is for verified CMU students. Verify your @cmu.ac.th email to redeem it.', 'ของรางวัลนี้แลกได้เฉพาะผู้ยืนยันตัวตน มช. ยืนยันอีเมล @cmu.ac.th ก่อนแลก'));
       if (reward.stock <= 0) throw new BadRequestException(bi('This reward is out of stock', 'ของรางวัลนี้หมดแล้ว'));
       const used = await tx.rewardRedemption.count({ where: { rewardId, userId, status: { not: 'CANCELLED' } } });
       if (used >= reward.perUserLimit) throw new BadRequestException(bi(`You can redeem this reward up to ${reward.perUserLimit} time(s)`, `แลกของรางวัลนี้ได้สูงสุด ${reward.perUserLimit} ครั้งต่อคน`));
@@ -151,8 +152,8 @@ export class RewardsService {
     return new Map(g.map((x) => [x.rewardId, x._count]));
   }
 
-  private toItem(r: { id: string; title: string; description: string; imageUrl: string | null; cost: number; stock: number; perUserLimit: number; active: boolean }, redeemedByMe: number): RewardItem {
-    return { id: r.id, title: r.title, description: r.description, imageUrl: r.imageUrl, cost: r.cost, stock: r.stock, perUserLimit: r.perUserLimit, active: r.active, redeemedByMe };
+  private toItem(r: { id: string; title: string; description: string; imageUrl: string | null; cost: number; stock: number; perUserLimit: number; active: boolean; verifiedOnly: boolean }, redeemedByMe: number): RewardItem {
+    return { id: r.id, title: r.title, description: r.description, imageUrl: r.imageUrl, cost: r.cost, stock: r.stock, perUserLimit: r.perUserLimit, active: r.active, verifiedOnly: r.verifiedOnly, redeemedByMe };
   }
 
   private toRedemption(r: RedemptionRow): RedemptionItem {

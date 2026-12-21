@@ -491,7 +491,7 @@ function EligibilityStep({ d, set, errOf }: { d: Draft; set: SetFn; errOf: ErrFn
         <div className="flex items-start justify-between gap-2 pb-1">
           <div>
             <h2 className="text-[15px] font-extrabold">{t('Who can participate', 'ใครตอบได้บ้าง')}</h2>
-            <p className="text-[11px] text-muted-foreground">{t('No limits = anyone on TEMBO can answer. Only verified CMU students earn Coin.', 'ไม่จำกัด = ทุกคนใน TEMBO ตอบได้ · ได้เหรียญเฉพาะคนที่ยืนยันตัวตน มช.')}</p>
+            <p className="text-[11px] text-muted-foreground">{t('No limits = anyone on TEMBO can answer and earn your reward', 'ไม่จำกัด = ทุกคนใน TEMBO ตอบและรับรางวัลได้')}</p>
           </div>
           <span className="shrink-0 rounded-full bg-lavender px-2.5 py-1 text-[11px] font-bold text-primary">{t(`${count} selected`, `${count} เงื่อนไข`)}</span>
         </div>
@@ -587,7 +587,7 @@ function PreviewStep({ d, set, q, info, supportCap, balance }: {
         <Detail icon={<Coins />} label={draw ? t(`Lucky draw · ${d.prizes.length} prizes`, `สุ่มจับรางวัล ${d.prizes.length} รางวัล`) : t('Reward per participant', 'รางวัลต่อคน')} value={d.noReward ? t('No reward', 'ไม่มีรางวัล') : draw ? d.prizes.join(' / ') : `${d.reward} Coin`} />
         <hr className="border-border" />
         <p className="flex items-center gap-2 text-xs"><Link2 className="size-[17px] shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate text-muted-foreground">{d.formUrl}</span><CheckCircle2 className="size-[17px] shrink-0 text-success" /></p>
-        <p className="flex items-center gap-2 text-xs"><UserCheck className="size-[17px] shrink-0 text-primary" /><span className="text-muted-foreground">{d.verifiedOnly ? t('CMU students only', 'เฉพาะนักศึกษา มช.') : t('Everyone (Coin for verified CMU students)', 'ทุกคน (ได้เหรียญเฉพาะผู้ยืนยัน มช.)')}{who.length ? ` · ${who.join(' · ')}` : ` · ${t('All faculties and years', 'ทุกคณะ ทุกชั้นปี')}`}</span></p>
+        <p className="flex items-center gap-2 text-xs"><UserCheck className="size-[17px] shrink-0 text-primary" /><span className="text-muted-foreground">{d.verifiedOnly ? t('CMU students only', 'เฉพาะนักศึกษา มช.') : t('Everyone', 'ทุกคน')}{who.length ? ` · ${who.join(' · ')}` : ` · ${t('All faculties and years', 'ทุกคณะ ทุกชั้นปี')}`}</span></p>
       </Panel>
 
       <Panel>

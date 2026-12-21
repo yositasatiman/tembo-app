@@ -1,8 +1,8 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomInt } from 'crypto';
-import { Prisma, User } from '@tembo/db';
-import { bi, PASSWORD_RULES, RequestOtpResponse } from '@tembo/shared';
+import { Prisma, SYSTEM_WALLETS, User } from '@tembo/db';
+import { COIN_RULES, bi, PASSWORD_RULES, RequestOtpResponse } from '@tembo/shared';
 import { hashPassword, verifyPassword } from './password';
 import { config } from '../config';
 import { LedgerService } from '../ledger/ledger.service';
@@ -99,8 +99,21 @@ export class AuthService {
     if (user.role !== 'ADMIN' && config.adminEmails.includes(user.email)) {
       user = await this.prisma.user.update({ where: { id: user.id }, data: { role: 'ADMIN' } });
     }
+    // บัญชีที่สมัครช่วงที่โบนัสย้ายไปให้ตอนยืนยัน มช. (21 ธ.ค. 2569): ได้โบนัสย้อนหลังตอนล็อกอิน (ไม่ซ้ำ เพราะใช้ key เดิม)
+    if (!isNew && !(await this.prisma.ledgerTx.count({ where: { idempotencyKey: `signup:${user.id}` } }))) {
+      const wallet = await this.prisma.wallet.findUnique({ where: { userId: user.id } });
+      if (wallet) await this.prisma.$transaction((tx) => this.grantSignupBonus(tx, user!.id, wallet.id));
+    }
     const tokens = await this.issueSession(user, userAgent);
     return { user, isNew, tokens };
+  }
+
+  /** โบนัสสมัครสมาชิก 100 เหรียญ (ครั้งเดียวต่อบัญชี — idempotencyKey เดิม) */
+  private grantSignupBonus(tx: Prisma.TransactionClient, userId: string, walletId: string) {
+    return this.ledger.post(tx, {
+      type: 'SIGNUP_BONUS', idempotencyKey: `signup:${userId}`, memo: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'),
+      entries: [{ walletId: SYSTEM_WALLETS.MINT, delta: -COIN_RULES.SIGNUP_BONUS }, { walletId, delta: COIN_RULES.SIGNUP_BONUS }],
+    });
   }
 
   private async createUser(email: string, referralCode?: string): Promise<User> {
@@ -112,8 +125,8 @@ export class AuthService {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const user = await tx.user.create({ data: { email, referralCode: code, referredById: referrer?.id } });
-          await tx.wallet.create({ data: { kind: 'USER', userId: user.id } });
-          // โบนัสสมัครให้ตอนยืนยันอีเมล มช. (UsersService.confirmCmuVerification) — คนภายนอกใช้งานได้แต่ไม่ได้เหรียญ
+          const wallet = await tx.wallet.create({ data: { kind: 'USER', userId: user.id } });
+          await this.grantSignupBonus(tx, user.id, wallet.id);
           return user;
         });
       } catch (e) {

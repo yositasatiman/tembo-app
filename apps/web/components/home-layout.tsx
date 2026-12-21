@@ -346,7 +346,7 @@ export function VerifyNotice() {
   return (
     <div className="flex items-center gap-2.5 rounded-2xl bg-[#fde3e3] px-4 py-3 text-xs text-indigo">
       <ShieldAlert className="size-5 shrink-0 text-destructive" />
-      <span><b className="text-destructive">{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to get the blue verified badge, a 100 Coin welcome bonus and Coin rewards.', 'เพื่อรับติ๊กฟ้า โบนัส 100 เหรียญ และรับเหรียญจากกิจกรรมต่าง ๆ')} <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></span>
+      <span><b className="text-destructive">{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to get the blue badge and redeem CMU-only rewards.', 'เพื่อรับติ๊กฟ้า และแลกของรางวัลเฉพาะ มช.')} <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></span>
     </div>
   );
 }
