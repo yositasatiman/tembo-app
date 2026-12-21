@@ -8,6 +8,9 @@ import { PrismaService } from '../prisma/prisma.service';
 export interface NotifyInput { type: NotificationType; title: string; body: string; link?: string }
 
 /** แจ้งเตือนในแอป — สร้างในธุรกรรมเดียวกับเหตุการณ์ (ถ้าเหตุการณ์ rollback แจ้งเตือนก็ไม่เกิด) */
+/** แจ้งเตือนเรื่องแชทขึ้นที่ไอคอนแชทเท่านั้น (นับจาก /chat/unread) — กระดิ่งเป็นแจ้งเตือนอื่น ๆ */
+const BELL = { type: { notIn: ['CHAT_REQUEST', 'CHAT_ACCEPTED', 'CHAT_MESSAGE'] as NotificationType[] } };
+
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -21,7 +24,7 @@ export class NotificationsService {
   async list(userId: string, opts: { unreadOnly?: boolean; before?: Date; limit?: number } = {}): Promise<NotificationList> {
     const take = Math.min(Math.max(opts.limit ?? 30, 1), 100);
     const rows = await this.prisma.notification.findMany({
-      where: { userId, ...(opts.unreadOnly ? { readAt: null } : {}), ...(opts.before ? { createdAt: { lt: opts.before } } : {}) },
+      where: { userId, ...BELL, ...(opts.unreadOnly ? { readAt: null } : {}), ...(opts.before ? { createdAt: { lt: opts.before } } : {}) },
       orderBy: { createdAt: 'desc' }, take: take + 1,
     });
     const page = rows.slice(0, take);
@@ -32,7 +35,7 @@ export class NotificationsService {
     };
   }
 
-  unreadCount(userId: string) { return this.prisma.notification.count({ where: { userId, readAt: null } }); }
+  unreadCount(userId: string) { return this.prisma.notification.count({ where: { userId, readAt: null, ...BELL } }); }
 
   async markRead(userId: string, id?: string) {
     await this.prisma.notification.updateMany({ where: { userId, readAt: null, ...(id ? { id } : {}) }, data: { readAt: new Date() } });

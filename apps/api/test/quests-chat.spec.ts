@@ -110,9 +110,10 @@ describe('ภารกิจ + แชท', () => {
     await a.agent.post(`/chat/${conv.id}/messages`).send({ body: 'ช่วยตอบหน่อย', share: { type: 'SURVEY', id: s.id }, clientId: 'client-0005' }).expect(200);
 
     expect((await b.agent.get('/chat/unread').expect(200)).body).toEqual({ unread: 3, requests: 0 });
-    // แจ้งเตือนข้อความใหม่ 1 รายการต่อห้อง
-    const nb = (await b.agent.get('/notifications').expect(200)).body.items.filter((i: { type: string }) => i.type === 'CHAT_MESSAGE');
-    expect(nb).toHaveLength(1);
+    // แจ้งเตือนแชทขึ้นที่ไอคอนแชทเท่านั้น ไม่ขึ้นที่กระดิ่ง
+    const bell = (await b.agent.get('/notifications').expect(200)).body;
+    expect(bell.items.filter((i: { type: string }) => i.type.startsWith('CHAT_'))).toHaveLength(0);
+    expect(bell.unread).toBe(0);
     const d = (await b.agent.get(`/chat/${conv.id}`).expect(200)).body;
     expect(d.messages.map((m: { body: string }) => m.body)).toEqual(['สวัสดี Bob', 'อีกข้อความ', 'ช่วยตอบหน่อย']);
     expect(d.messages[2].share).toMatchObject({ type: 'SURVEY', id: s.id, title: 'แบบสอบถาม' });

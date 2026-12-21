@@ -31,6 +31,8 @@ describe('To-do และสนใจลงโฆษณา', () => {
     expect(room.messages.at(-1).body).toMatch(/สนใจลงโฆษณา[\s\S]*กล่องด้านข้าง 300 × 250[\s\S]*ร้านกาแฟหน้ามอ[\s\S]*2 สัปดาห์/);
     // กดซ้ำใช้ห้องเดิม
     expect((await u.agent.post('/ads/inquiry').send({}).expect(200)).body.conversationId).toBe(r.conversationId);
-    expect((await admin.agent.get('/notifications').expect(200)).body.items?.length ?? 1).toBeGreaterThan(0);
+    // แอดมินเห็นที่ไอคอนแชท (ไม่ใช่กระดิ่ง)
+    expect((await admin.agent.get('/chat').expect(200)).body.map((c: { id: string }) => c.id)).toContain(r.conversationId);
+    expect((await admin.agent.get('/notifications').expect(200)).body.items.filter((i: { type: string }) => i.type.startsWith('CHAT_'))).toHaveLength(0);
   });
 });
