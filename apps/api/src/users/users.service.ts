@@ -27,6 +27,7 @@ export class UsersService {
       interestTopics: u.interestTopics,
       preferenceText: u.preferenceText,
       profileDone: !!(u.displayName && u.faculty && u.studyYear),
+      hasPassword: !!u.passwordHash,
       bio: u.bio,
       major: u.major,
       skills: u.skills,

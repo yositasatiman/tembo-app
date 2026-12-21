@@ -170,6 +170,12 @@ model User {
   interestTopics String[]  @default([])
   /// "บอกเราเกี่ยวกับความชอบของคุณ" (ใช้จัดฟีด)
   preferenceText String?
+  /// รหัสผ่าน (scrypt) — ล็อกอินต้องใช้รหัสผ่าน + OTP ทุกครั้ง
+  passwordHash  String?
+  passwordSetAt DateTime?
+  /// กันเดารหัสผ่าน: ผิดติดกัน 5 ครั้ง ล็อก 15 นาที
+  passwordFails Int       @default(0)
+  passwordLockedUntil DateTime?
   role          SystemRole @default(MEMBER)
   /// โค้ดชวนเพื่อน 6 หลัก
   referralCode  String     @unique

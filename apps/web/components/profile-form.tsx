@@ -29,6 +29,7 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
 
   useEffect(() => {
     getMe().then((me) => {
+      if (!me.hasPassword) { router.replace('/set-password'); return; }
       setDisplayName(me.displayName ?? '');
       setFaculty(me.faculty ?? '');
       setStudyYear(me.studyYear ?? 1);

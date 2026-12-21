@@ -215,12 +215,31 @@ const email = z.string().trim().toLowerCase().email(bi('Invalid email address', 
 export const httpsUrlSchema = z.string().trim().max(500).url(bi('Invalid link', 'ลิงก์ไม่ถูกต้อง')).refine((u) => u.startsWith('https://'), bi('Link must start with https://', 'ลิงก์ต้องขึ้นต้นด้วย https://'));
 const otpCode = z.string().trim().regex(/^\d{6}$/, bi('The code must be 6 digits', 'รหัส OTP ต้องเป็นตัวเลข 6 หลัก'));
 
-export const requestOtpSchema = z.object({ email });
+/**
+ * รหัสผ่าน: 8–72 ตัว มีทั้งตัวอักษรและตัวเลข (ล็อกอิน = อีเมล + รหัสผ่าน + OTP ทุกครั้ง)
+ */
+export const PASSWORD_RULES = { MIN: 8, MAX: 72, MAX_FAILS: 5, LOCK_MINUTES: 15 } as const;
+export const passwordSchema = z.string()
+  .min(PASSWORD_RULES.MIN, bi(`At least ${PASSWORD_RULES.MIN} characters`, `อย่างน้อย ${PASSWORD_RULES.MIN} ตัวอักษร`))
+  .max(PASSWORD_RULES.MAX, bi(`At most ${PASSWORD_RULES.MAX} characters`, `ไม่เกิน ${PASSWORD_RULES.MAX} ตัวอักษร`))
+  .refine((v) => /[A-Za-z\u0E00-\u0E7F]/.test(v) && /\d/.test(v), bi('Use both letters and numbers', 'ต้องมีทั้งตัวอักษรและตัวเลข'));
+/** ขอ OTP: บัญชีที่มีรหัสผ่านต้องส่ง password มาด้วย · reset = ลืมรหัสผ่าน (ยืนยันอีเมลแล้วตั้งรหัสใหม่) */
+export const requestOtpSchema = z.object({ email, password: z.string().max(200).optional(), reset: z.boolean().optional() });
 export const verifyOtpSchema = z.object({
   email,
   code: otpCode,
   referralCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/).optional(),
+  /** ได้จากขั้นรหัสผ่าน (ผ่านรหัสผ่านแล้ว) — ใช้ได้ 10 นาที */
+  ticket: z.string().max(2000).optional(),
+  reset: z.boolean().optional(),
 });
+export interface RequestOtpResponse {
+  /** true = บัญชีนี้มีรหัสผ่าน ต้องกรอกรหัสผ่านก่อน (ยังไม่ได้ส่ง OTP) */
+  needsPassword: boolean;
+  otpSent: boolean;
+  ticket?: string;
+}
+export const setPasswordSchema = z.object({ password: passwordSchema, currentPassword: z.string().max(200).optional() });
 export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(50),
   faculty: z.enum(FACULTIES),
@@ -256,6 +275,8 @@ export interface MeResponse {
   preferenceText: string | null;
   /** ตั้งค่าโปรไฟล์ครบ (ชื่อ คณะ ชั้นปี) */
   profileDone: boolean;
+  /** ตั้งรหัสผ่านแล้ว (บังคับทุกคน) */
+  hasPassword: boolean;
   bio: string | null;
   major: string | null;
   skills: string[];

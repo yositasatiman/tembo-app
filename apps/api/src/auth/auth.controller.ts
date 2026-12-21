@@ -1,8 +1,9 @@
-import { Body, Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
+import type { z } from 'zod';
 import { Throttle } from '@nestjs/throttler';
 import type { CookieOptions, Request, Response } from 'express';
-import { RequestOtpInput, requestOtpSchema, VerifyOtpInput, verifyOtpSchema } from '@tembo/shared';
-import { ACCESS_COOKIE, REFRESH_COOKIE } from '../common/auth';
+import { RequestOtpInput, requestOtpSchema, setPasswordSchema, VerifyOtpInput, verifyOtpSchema } from '@tembo/shared';
+import { ACCESS_COOKIE, AuthGuard, AuthUser, CurrentUser, REFRESH_COOKIE } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
 import { config } from '../config';
 import { UsersService } from '../users/users.service';
@@ -24,9 +25,8 @@ export class AuthController {
 
   @Post('otp/request')
   @HttpCode(200)
-  async requestOtp(@Body(new ZodPipe(requestOtpSchema)) body: RequestOtpInput) {
-    await this.auth.requestLoginOtp(body.email);
-    return { ok: true };
+  requestOtp(@Body(new ZodPipe(requestOtpSchema)) body: RequestOtpInput) {
+    return this.auth.requestLoginOtp(body.email, body.password, body.reset);
   }
 
   @Post('otp/verify')
@@ -36,9 +36,19 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { user, isNew, tokens } = await this.auth.login(body.email, body.code, body.referralCode, req.headers['user-agent']);
+    const { user, isNew, tokens } = await this.auth.login(body.email, body.code, body.referralCode, req.headers['user-agent'], { ticket: body.ticket, reset: body.reset });
     setAuthCookies(res, tokens);
     return { isNew, me: await this.users.me(user.id) };
+  }
+
+  /** ตั้ง/เปลี่ยนรหัสผ่าน (ต้องล็อกอินอยู่) */
+  @Post('password')
+  @HttpCode(200)
+  @UseGuards(AuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async setPassword(@CurrentUser() u: AuthUser, @Body(new ZodPipe(setPasswordSchema)) body: z.output<typeof setPasswordSchema>) {
+    await this.auth.setPassword(u.id, body.password, body.currentPassword);
+    return this.users.me(u.id);
   }
 
   @Post('refresh')

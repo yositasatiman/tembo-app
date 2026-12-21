@@ -1,8 +1,9 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomInt } from 'crypto';
 import { Prisma, SYSTEM_WALLETS, User } from '@tembo/db';
-import { COIN_RULES, bi } from '@tembo/shared';
+import { COIN_RULES, bi, PASSWORD_RULES, RequestOtpResponse } from '@tembo/shared';
+import { hashPassword, verifyPassword } from './password';
 import { config } from '../config';
 import { LedgerService } from '../ledger/ledger.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -24,13 +25,63 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  requestLoginOtp(email: string) {
-    return this.otp.issue('LOGIN', email);
+  /**
+   * ขั้นแรกของการล็อกอิน
+   * - บัญชีที่ตั้งรหัสผ่านแล้ว: ต้องส่งรหัสผ่านที่ถูกต้องก่อน จึงจะส่ง OTP + ออก ticket (ใช้คู่กับ OTP ภายใน 10 นาที)
+   * - บัญชีใหม่ / ยังไม่มีรหัสผ่าน / ลืมรหัสผ่าน (reset): ส่ง OTP เลย แล้วบังคับตั้งรหัสผ่านหลังเข้าสู่ระบบ
+   */
+  async requestLoginOtp(email: string, password?: string, reset?: boolean): Promise<RequestOtpResponse> {
+    const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true, passwordHash: true, passwordFails: true, passwordLockedUntil: true } });
+    if (!user?.passwordHash || reset) {
+      await this.otp.issue('LOGIN', email);
+      return { needsPassword: false, otpSent: true };
+    }
+    if (!password) return { needsPassword: true, otpSent: false };
+    await this.checkPassword(user, password);
+    await this.otp.issue('LOGIN', email);
+    const ticket = await this.jwt.signAsync({ sub: user.id, typ: 'pw', email }, { expiresIn: 600 });
+    return { needsPassword: true, otpSent: true, ticket };
+  }
+
+  /** ตรวจรหัสผ่าน + ล็อก 15 นาทีเมื่อผิดติดกัน 5 ครั้ง */
+  async checkPassword(user: { id: string; passwordHash: string | null; passwordFails: number; passwordLockedUntil: Date | null }, password: string) {
+    if (user.passwordLockedUntil && user.passwordLockedUntil > new Date()) {
+      const min = Math.ceil((user.passwordLockedUntil.getTime() - Date.now()) / 60_000);
+      throw new HttpException(bi(`Too many wrong passwords. Try again in ${min} min or reset your password.`, `ใส่รหัสผ่านผิดหลายครั้ง ลองใหม่ใน ${min} นาที หรือกด "ลืมรหัสผ่าน"`), HttpStatus.TOO_MANY_REQUESTS);
+    }
+    if (await verifyPassword(password, user.passwordHash)) {
+      if (user.passwordFails) await this.prisma.user.update({ where: { id: user.id }, data: { passwordFails: 0, passwordLockedUntil: null } });
+      return;
+    }
+    const fails = user.passwordFails + 1;
+    const lock = fails >= PASSWORD_RULES.MAX_FAILS;
+    await this.prisma.user.update({ where: { id: user.id }, data: { passwordFails: lock ? 0 : fails, passwordLockedUntil: lock ? new Date(Date.now() + PASSWORD_RULES.LOCK_MINUTES * 60_000) : null } });
+    throw new UnauthorizedException(bi('Wrong email or password', 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'));
+  }
+
+  /** ตั้ง/เปลี่ยนรหัสผ่าน — ถ้ามีรหัสเดิมต้องยืนยันรหัสเดิม */
+  async setPassword(userId: string, password: string, currentPassword?: string) {
+    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, passwordHash: true, passwordFails: true, passwordLockedUntil: true } });
+    if (u.passwordHash) {
+      if (!currentPassword) throw new BadRequestException(bi('Enter your current password', 'กรอกรหัสผ่านปัจจุบัน'));
+      await this.checkPassword(u, currentPassword);
+    }
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(password), passwordSetAt: new Date(), passwordFails: 0, passwordLockedUntil: null } });
   }
 
   /** ยืนยัน OTP → หาผู้ใช้หรือสร้างบัญชีใหม่ (พร้อมกระเป๋าและโบนัสสมัคร) → ออก token */
-  async login(email: string, code: string, referralCode: string | undefined, userAgent?: string) {
+  async login(email: string, code: string, referralCode: string | undefined, userAgent?: string, opts: { ticket?: string; reset?: boolean } = {}) {
+    const existing = await this.prisma.user.findUnique({ where: { email }, select: { id: true, passwordHash: true } });
+    // บัญชีที่มีรหัสผ่าน: OTP อย่างเดียวไม่พอ ต้องผ่านขั้นรหัสผ่านมาแล้ว (หรือกำลังรีเซ็ตรหัสผ่าน)
+    if (existing?.passwordHash && !opts.reset) {
+      const ok = opts.ticket && await this.jwt.verifyAsync<{ sub: string; typ: string; email: string }>(opts.ticket).then((t) => t.typ === 'pw' && t.sub === existing.id && t.email === email).catch(() => false);
+      if (!ok) throw new ForbiddenException(bi('Please enter your password again', 'กรุณากรอกรหัสผ่านอีกครั้ง'));
+    }
     await this.otp.consume('LOGIN', code, { email });
+    // ลืมรหัสผ่าน: ยืนยันอีเมลแล้ว → ล้างรหัสเดิม และบังคับตั้งรหัสใหม่หลังเข้าสู่ระบบ
+    if (existing?.passwordHash && opts.reset) {
+      await this.prisma.user.update({ where: { id: existing.id }, data: { passwordHash: null, passwordSetAt: null, passwordFails: 0, passwordLockedUntil: null } });
+    }
     let user = await this.prisma.user.findUnique({ where: { email } });
     let isNew = false;
     if (!user) {
