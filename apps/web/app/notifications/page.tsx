@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlarmClock, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, MessageCircle, MessageCircleHeart, ShieldCheck, ShieldX, UserPlus, GraduationCap, CalendarX2, Star, RotateCcw, UserRoundPlus, UsersRound } from 'lucide-react';
+import { AlarmClock, Receipt, Ban, Bell, CalendarCheck, CalendarClock, CalendarX, CheckCheck, ClipboardCheck, Coins, Gift, PackageX, Plug, Ticket, Trophy, HandCoins, Hourglass, MessageCircle, MessageCircleHeart, ShieldCheck, ShieldX, UserPlus, GraduationCap, CalendarX2, Star, RotateCcw, UserRoundPlus, UsersRound } from 'lucide-react';
 import type { NotificationItem, NotificationList, NotificationType } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { announceUnread, AppShell } from '@/components/shell';
@@ -37,6 +37,9 @@ const ICON: Record<NotificationType, [React.ReactNode, string]> = {
   TUTOR_REVIEWED: [<Star key="i" />, 'bg-coin-soft text-warning-foreground'],
   FRIEND_REQUEST: [<UserRoundPlus key="i" />, 'bg-lavender-soft text-primary'],
   FRIEND_ACCEPTED: [<UsersRound key="i" />, 'bg-success-soft text-success'],
+  TOPUP_REQUESTED: [<Receipt key="i" />, 'bg-lavender-soft text-primary'],
+  TOPUP_APPROVED: [<Coins key="i" />, 'bg-success-soft text-success'],
+  TOPUP_REJECTED: [<Receipt key="i" />, 'bg-destructive-soft text-destructive'],
 };
 
 function ago(iso: string, t: TFn) {

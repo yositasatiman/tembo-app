@@ -9,6 +9,7 @@ import { useT, CoinWord } from '@/lib/i18n';
 import { eventTimeShort } from '@/components/event/util';
 import { AdminRewards } from './rewards';
 import { GrantCoins } from './grant-coins';
+import { AdminTopups } from './topups';
 import { AdminReports } from './reports';
 import { AdminDisputes } from './disputes';
 import { OfficialPosters } from './official';
@@ -30,6 +31,7 @@ export default function AdminPage() {
           <h1 className="text-[22px] font-extrabold tracking-tight">{t('Admin', 'แอดมิน')}</h1>
           <p className="text-xs text-muted-foreground">{t('Review events, support requests, platform settings, ads and rewards', 'ตรวจกิจกรรม คำขอสนับสนุน ตั้งค่าแพลตฟอร์ม โฆษณา และร้านรางวัล')}</p>
         </div>
+        <AdminTopups />
         <AdminEvents />
         <AdminSupport />
         <AdminSettings />

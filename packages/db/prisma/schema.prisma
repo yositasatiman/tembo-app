@@ -31,6 +31,8 @@ enum WalletKind {
 
 enum TxType {
   SIGNUP_BONUS
+  /// ซื้อเหรียญด้วยการโอนเงิน (แอดมินตรวจสลิปแล้วอนุมัติ)
+  COIN_PURCHASE
   ADMIN_ADJUST
   POST_FEE
   ESCROW_FUND
@@ -112,6 +114,9 @@ enum RegistrationStatus {
 
 enum NotificationType {
   EVENT_APPROVED
+  TOPUP_REQUESTED
+  TOPUP_APPROVED
+  TOPUP_REJECTED
   EVENT_REJECTED
   EVENT_CANCELLED
   WAITLIST_PROMOTED
@@ -177,6 +182,8 @@ model User {
   passwordFails Int       @default(0)
   passwordLockedUntil DateTime?
   images        Image[]
+  topups        CoinTopup[] @relation("TopupUser")
+  topupsReviewed CoinTopup[] @relation("TopupReviewer")
   role          SystemRole @default(MEMBER)
   /// โค้ดชวนเพื่อน 6 หลัก
   referralCode  String     @unique
@@ -924,6 +931,8 @@ model Image {
   id        String   @id @default(cuid())
   ownerId   String
   owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// COVER = รูปปก (สาธารณะ) · SLIP = สลิปโอนเงิน (เปิดได้เฉพาะเจ้าของและแอดมิน)
+  kind      ImageKind @default(COVER)
   mime      String
   width     Int
   height    Int
@@ -932,4 +941,38 @@ model Image {
   createdAt DateTime @default(now())
 
   @@index([ownerId, createdAt])
+}
+
+enum ImageKind {
+  COVER
+  SLIP
+}
+
+enum TopupStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// คำขอเติมเหรียญ: ผู้ใช้สแกน QR โอนเงิน แล้วแนบสลิป + วันเวลาที่โอน → แอดมินตรวจและอนุมัติ (ใส่จำนวนเหรียญที่ได้จริง)
+model CoinTopup {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation("TopupUser", fields: [userId], references: [id], onDelete: Cascade)
+  /// เหรียญที่ขอ (หาร 10 ลงตัว) และยอดเงินที่ต้องโอน (บาท)
+  coins        Int
+  amountBaht   Int
+  paidAt       DateTime
+  slipImageId  String
+  status       TopupStatus @default(PENDING)
+  /// เหรียญที่แอดมินเติมให้จริง (ปกติเท่ากับ coins)
+  creditedCoins Int?
+  note         String?
+  reviewedById String?
+  reviewedBy   User?       @relation("TopupReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  createdAt    DateTime    @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
 }

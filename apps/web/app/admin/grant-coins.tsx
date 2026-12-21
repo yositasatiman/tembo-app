@@ -4,7 +4,7 @@ import { post } from '@/lib/api';
 import { Button, Card, ErrorText, Input, Notice, SectionHeader } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
-/** แอดมิน: เพิ่ม Coin ให้บัญชี (ใช้ทดสอบ — ระบบเติม Coin จริงยังไม่เปิด) */
+/** แอดมิน: เพิ่ม Coin ให้บัญชีโดยตรง (ทดสอบ/กรณีพิเศษ) — การเติมจากการโอนเงินใช้ “คำขอเติมเหรียญ” */
 export function GrantCoins() {
   const { t } = useT();
   const [form, setForm] = useState({ email: '', amount: '5000', memo: t('Test Coin', 'เหรียญสำหรับทดสอบระบบ') });

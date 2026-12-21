@@ -991,7 +991,7 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
 
 export type TxType = 'SIGNUP_BONUS' | 'ADMIN_ADJUST' | 'POST_FEE' | 'ESCROW_FUND' | 'SUBSIDY' | 'SURVEY_REWARD' | 'ESCROW_REFUND' | 'EVENT_REWARD'
   | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD' | 'TUTOR_DEPOSIT' | 'TUTOR_REFUND' | 'TUTOR_FORFEIT' | 'REVIEW_REWARD'
-  | 'TUTOR_PAYOUT' | 'PLATFORM_FEE';
+  | 'TUTOR_PAYOUT' | 'PLATFORM_FEE' | 'COIN_PURCHASE';
 export const TX_LABEL: Record<TxType, string> = {
   SIGNUP_BONUS: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'), ADMIN_ADJUST: bi('Admin adjustment', 'ปรับยอดโดยแอดมิน'),
   POST_FEE: bi('Posting fee', 'ค่าโพสต์'), ESCROW_FUND: bi('Reward funding', 'ลงเหรียญรางวัล'), SUBSIDY: bi('TEMBO support', 'เงินสนับสนุนจาก TEMBO'),
@@ -1002,6 +1002,7 @@ export const TX_LABEL: Record<TxType, string> = {
   TUTOR_DEPOSIT: bi('Tutor booking payment', 'ชำระค่าเรียนติวเตอร์'), TUTOR_REFUND: bi('Tutor booking refund', 'คืนค่าเรียนติวเตอร์'),
   TUTOR_FORFEIT: bi('Tutor deposit forfeited', 'มัดจำติวเตอร์ถูกริบ'), REVIEW_REWARD: bi('Review reward', 'รางวัลเขียนรีวิว'),
   TUTOR_PAYOUT: bi('Tutoring income', 'รายได้จากการสอน'), PLATFORM_FEE: bi('Platform fee', 'ค่าธรรมเนียมแพลตฟอร์ม'),
+  COIN_PURCHASE: bi('Coin top-up', 'เติมเหรียญ'),
 };
 export interface WalletEntry { id: string; delta: number; type: TxType; memo: string | null; createdAt: string }
 export interface WalletResponse { balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null }
@@ -1014,7 +1015,7 @@ export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANC
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
   | 'QUEST_COMPLETED' | 'CHAT_REQUEST' | 'CHAT_ACCEPTED' | 'CHAT_MESSAGE'
   | 'TUTOR_BOOKED' | 'TUTOR_CANCELLED' | 'TUTOR_REMINDER' | 'TUTOR_ENDED' | 'TUTOR_SETTLED' | 'TUTOR_REVIEWED'
-  | 'FRIEND_REQUEST' | 'FRIEND_ACCEPTED';
+  | 'FRIEND_REQUEST' | 'FRIEND_ACCEPTED' | 'TOPUP_REQUESTED' | 'TOPUP_APPROVED' | 'TOPUP_REJECTED';
 export interface NotificationItem { id: string; type: NotificationType; title: string; body: string; link: string | null; read: boolean; createdAt: string }
 export interface NotificationList { items: NotificationItem[]; unread: number; nextBefore: string | null }
 
@@ -1526,3 +1527,42 @@ export const adInquirySchema = z.object({
   note: z.string().trim().max(500).optional().default(''),
 });
 export type AdInquiryInput = z.input<typeof adInquirySchema>;
+
+// ───────────────────────── เติมเหรียญ (โอนเงิน + แนบสลิป → แอดมินอนุมัติ) ─────────────────────────
+
+export const TOPUP_RULES = {
+  /** 10 เหรียญ = 1 บาท */
+  COINS_PER_BAHT: 10,
+  PACKS: [50, 200, 500, 1000],
+  MIN_COINS: 10,
+  MAX_COINS: 100_000,
+  /** คำขอที่รอตรวจได้พร้อมกันไม่เกิน */
+  MAX_PENDING: 3,
+  /** วันเวลาที่โอนย้อนหลังได้ไม่เกิน … วัน */
+  MAX_PAID_DAYS_AGO: 7,
+} as const;
+export const coinsToBaht = (coins: number) => coins / TOPUP_RULES.COINS_PER_BAHT;
+export const topupCoinsSchema = z.number({ invalid_type_error: bi('Enter the number of Coin', 'กรอกจำนวนเหรียญ') }).int(bi('Whole numbers only', 'ต้องเป็นจำนวนเต็ม'))
+  .min(TOPUP_RULES.MIN_COINS, bi(`At least ${TOPUP_RULES.MIN_COINS} Coin`, `อย่างน้อย ${TOPUP_RULES.MIN_COINS} เหรียญ`))
+  .max(TOPUP_RULES.MAX_COINS, bi(`Up to ${TOPUP_RULES.MAX_COINS.toLocaleString()} Coin per request`, `ไม่เกิน ${TOPUP_RULES.MAX_COINS.toLocaleString()} เหรียญต่อครั้ง`))
+  .refine((n) => n % TOPUP_RULES.COINS_PER_BAHT === 0, bi('The amount must be divisible by 10', 'จำนวนเหรียญต้องหาร 10 ลงตัว'));
+export const createTopupSchema = z.object({
+  coins: topupCoinsSchema,
+  paidAt: z.coerce.date({ invalid_type_error: bi('Enter the transfer date and time', 'กรอกวันเวลาที่โอน') }),
+  slipImageId: z.string().trim().regex(/^[a-z0-9]{20,40}$/, bi('Attach your transfer slip', 'แนบสลิปการโอนเงิน')),
+});
+export type CreateTopupInput = z.infer<typeof createTopupSchema>;
+export const reviewTopupSchema = z.object({
+  approve: z.boolean(),
+  /** อนุมัติ: เหรียญที่เติมให้จริง (ไม่ใส่ = ตามที่ขอ) */
+  creditedCoins: z.number().int().min(1).max(TOPUP_RULES.MAX_COINS).optional(),
+  /** ปฏิเสธ: เหตุผล (ผู้ใช้เห็น) */
+  note: z.string().trim().max(300).optional(),
+});
+export type ReviewTopupInput = z.infer<typeof reviewTopupSchema>;
+export type TopupStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export interface TopupItem {
+  id: string; coins: number; amountBaht: number; paidAt: string; slipUrl: string; status: TopupStatus;
+  creditedCoins: number | null; note: string | null; reviewedAt: string | null; createdAt: string;
+}
+export interface AdminTopupItem extends TopupItem { user: { id: string; name: string | null; email: string; verified: boolean } ; reviewer: string | null }

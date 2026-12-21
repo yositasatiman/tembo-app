@@ -62,7 +62,7 @@ export default function LoginPage() {
             <li className="flex items-center gap-3"><ShieldCheck />{t('Rewards are locked in escrow before a survey opens, so every payout is guaranteed', 'รางวัลถูกพักไว้ก่อนเปิดรับ จ่ายจริงทุกครั้ง')}</li>
           </ul>
         </div>
-        <p className="relative text-xs opacity-70">{t('Coin can only be used inside TEMBO. It is not real money.', 'เหรียญใช้ภายในแพลตฟอร์มเท่านั้น ไม่ใช่เงินจริง')}</p>
+        <p className="relative text-xs opacity-70">{t('Coin can only be used inside TEMBO and can’t be cashed out.', 'เหรียญใช้ภายในแพลตฟอร์มเท่านั้น แลกคืนเป็นเงินไม่ได้')}</p>
       </div>
       <div className="flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-6">

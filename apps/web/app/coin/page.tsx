@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDownLeft, ArrowUpRight, CalendarDays, ClipboardList, Coins, Gift, History, Sparkles } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, CalendarDays, ClipboardList, Coins, Gift, History, Plus, Sparkles } from 'lucide-react';
 import { TX_LABEL, type WalletEntry, type WalletResponse } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
@@ -12,7 +12,7 @@ export default function CoinPage() {
   return <AppShell><Coin /></AppShell>;
 }
 
-/** Figma: COIN / Home + COIN / History — Coin ไม่ใช่เงินจริง จึงไม่มีเติมเงิน/ถอนเงิน */
+/** Figma: COIN / Home + COIN / History — เติมเหรียญได้ (โอนเงิน + สลิป) แต่แลกคืนเป็นเงินหรือโอนให้กันไม่ได้ */
 function Coin() {
   const { me } = useMe();
   const { t, p } = useT();
@@ -41,7 +41,7 @@ function Coin() {
         <h1 className="text-[22px] font-extrabold tracking-tight"><CoinWord /></h1>
         <span className="flex items-center gap-1 rounded-full bg-coin-soft px-3 py-2 text-[13px] font-bold"><Coins className="size-4 text-warning" />{w.balance.toLocaleString()}</span>
       </div>
-      <p className="text-xs text-muted-foreground">{t('You earn Coin by taking part in TEMBO. Use it to post, give rewards and redeem gifts. Coin is not real money: it cannot be bought, cashed out or transferred.', 'เหรียญได้จากการทำกิจกรรมในแอปเท่านั้น ใช้โพสต์ ให้รางวัล และแลกของรางวัล ไม่ใช่เงินจริง เติมเงินหรือแลกเป็นเงินไม่ได้ และโอนให้กันไม่ได้')}</p>
+      <p className="text-xs text-muted-foreground">{t('Earn Coin by taking part in TEMBO, or top up (10 Coin = 1 THB). Use it to post, give rewards, book tutors and redeem gifts. Coin can’t be cashed out or transferred.', 'ได้เหรียญจากการทำกิจกรรมในแอป หรือเติมเหรียญ (10 เหรียญ = 1 บาท) ใช้โพสต์ ให้รางวัล จองติวเตอร์ และแลกของรางวัล · แลกคืนเป็นเงินหรือโอนให้กันไม่ได้')}</p>
 
       <section className="relative overflow-hidden rounded-3xl bg-indigo p-5 text-white shadow-float">
         <div aria-hidden className="absolute -top-10 -right-8 size-36 rounded-full bg-coin/25" />
@@ -54,7 +54,10 @@ function Coin() {
         <Link href="/feed" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white"><Sparkles className="size-[18px]" />{t('Earn Coin', 'หาเหรียญ')}</Link>
         <Link href="/surveys/new" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] border border-input bg-card text-[15px] font-bold"><ClipboardList className="size-[18px]" />{t('Use Coin', 'ใช้เหรียญ')}</Link>
       </div>
-      <Link href="/rewards" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-coin text-[15px] font-bold text-indigo"><Gift className="size-[18px]" />{t('Redeem rewards', 'แลกของรางวัล')}</Link>
+      <div className="grid grid-cols-2 gap-2">
+        <Link href="/coin/topup" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-indigo text-[15px] font-bold text-white"><Plus className="size-[18px]" />{t('Top up', 'เติมเหรียญ')}</Link>
+        <Link href="/rewards" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-coin text-[15px] font-bold text-indigo"><Gift className="size-[18px]" />{t('Redeem rewards', 'แลกของรางวัล')}</Link>
+      </div>
 
       <div className="grid grid-cols-2 gap-2">
         <Stat label={t('Total earned', 'ได้รับทั้งหมด')} value={w.earned} icon={<ArrowDownLeft />} tone="text-success" />
