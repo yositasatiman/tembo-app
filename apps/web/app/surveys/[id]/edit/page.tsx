@@ -20,7 +20,7 @@ export default function EditSurveyPage({ params }: { params: Promise<{ id: strin
 
 interface Form {
   title: string; description: string; category: SurveyCategory | ''; tags: string[]; estMinutes: number;
-  closesOn: string; coverUrl: string; quota: number; faculties: string[]; years: number[];
+  closesOn: string; coverUrl: string; quota: number; faculties: string[]; years: number[]; verifiedOnly: boolean;
 }
 type Field = 'title' | 'description' | 'category' | 'estMinutes' | 'closesOn' | 'coverUrl' | 'quota';
 
@@ -33,7 +33,7 @@ function formOf(s: SurveyDetail): Form {
   return {
     title: s.title, description: s.description ?? '', category: s.category ?? '', tags: s.tags, estMinutes: s.estMinutes ?? 0,
     closesOn: dateInput(new Date(s.closesAt)), coverUrl: s.coverUrl ?? '', quota: s.quota,
-    faculties: s.eligibleFaculties, years: s.eligibleYears,
+    faculties: s.eligibleFaculties, years: s.eligibleYears, verifiedOnly: s.verifiedOnly,
   };
 }
 
@@ -107,6 +107,7 @@ function EditSurvey({ id }: { id: string }) {
     if (f!.quota !== original.quota) out.quota = f!.quota;
     if ([...f!.faculties].sort().join() !== [...original.faculties].sort().join()) out.eligibleFaculties = f!.faculties as UpdateSurveyInput['eligibleFaculties'];
     if ([...f!.years].sort().join() !== [...original.years].sort().join()) out.eligibleYears = f!.years;
+    if (f!.verifiedOnly !== original.verifiedOnly) out.verifiedOnly = f!.verifiedOnly;
     return out;
   }
   const changed = Object.keys(changes()).length > 0;
@@ -202,7 +203,11 @@ function EditSurvey({ id }: { id: string }) {
 
       <Card className="space-y-3 p-5">
         <h2 className="font-extrabold">{t('Who can answer', 'ใครตอบได้')}</h2>
-        <p className="text-[11px] text-muted-foreground">{t('Leave empty to allow everyone. A verified @cmu.ac.th email is always required.', 'ไม่เลือก = ทุกคนตอบได้ · ต้องยืนยันอีเมล @cmu.ac.th เสมอ')}</p>
+        <p className="text-[11px] text-muted-foreground">{t('Leave empty to allow everyone. Only verified CMU students earn Coin.', 'ไม่เลือก = ทุกคนตอบได้ · ได้เหรียญเฉพาะคนที่ยืนยันตัวตน มช.')}</p>
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-lavender-soft/60 px-3 py-2.5">
+          <input type="checkbox" checked={f.verifiedOnly} onChange={(e) => set('verifiedOnly', e.target.checked)} className="size-4 accent-primary" />
+          <span><span className="block text-[13px] font-bold text-indigo">{t('CMU students only', 'เฉพาะนักศึกษา มช.')}</span><span className="block text-[11px] text-muted-foreground">{t('Only people with a verified @cmu.ac.th email can answer', 'ตอบได้เฉพาะคนที่ยืนยันอีเมล @cmu.ac.th แล้ว')}</span></span>
+        </label>
         <div className="space-y-1.5">
           <span className="text-xs font-bold text-indigo">{t('Faculties', 'คณะ')}</span>
           <div className="flex flex-wrap gap-1.5">

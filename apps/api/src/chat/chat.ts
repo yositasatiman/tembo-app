@@ -90,7 +90,7 @@ export class ChatService {
       this.prisma.user.findUnique({ where: { id: otherId } }),
     ]);
     if (!other) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
-    if (!self?.cmuVerifiedAt) throw new ForbiddenException(bi('Verify your @cmu.ac.th email to start chatting', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะเริ่มแชทได้'));
+    if (!self) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
     const b = await this.blocked(me, otherId);
     if (b.byMe || b.byOther) throw new ForbiddenException(CANT_CHAT);
 

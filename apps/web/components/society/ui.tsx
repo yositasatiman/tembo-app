@@ -1,10 +1,10 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { BadgeCheck, Check, Clock3, MessageCircle, Sparkles, UserPlus, UserRoundCheck } from 'lucide-react';
+import { Clock3, MessageCircle, Sparkles, UserPlus, UserRoundCheck } from 'lucide-react';
 import { facultyLabel, interestLabel, type SocietyPerson } from '@tembo/shared';
 import { post } from '@/lib/api';
-import { cx, yearLabel } from '@/components/ui';
+import { cx, yearLabel, VerifiedBadge } from '@/components/ui';
 import { ChatAvatar } from '@/components/chat/ui';
 import { useT, type TFn } from '@/lib/i18n';
 
@@ -36,9 +36,8 @@ export function PersonCard({ u, onChange, onError }: { u: SocietyPerson; onChang
       <div className="flex items-start gap-3">
         <Link href={`/society/u/${u.id}`}><ChatAvatar user={u} /></Link>
         <div className="min-w-0 flex-1">
-          <Link href={`/society/u/${u.id}`} className="flex items-center gap-1 text-[15px] font-extrabold hover:text-primary">{u.name}{u.verified && <BadgeCheck className="size-4 shrink-0 text-success" />}</Link>
+          <Link href={`/society/u/${u.id}`} className="flex items-center gap-1 text-[15px] font-extrabold hover:text-primary">{u.name}{u.verified && <VerifiedBadge size={16} />}</Link>
           <p className="line-clamp-2 text-[11px] text-muted-foreground">{personLine(u, t, p, lang)}</p>
-          {u.verified && <p className="flex items-center gap-1 text-[11px] font-bold text-success"><Check className="size-3" />{t('Student verified', 'ยืนยันนักศึกษาแล้ว')}</p>}
         </div>
         <FriendButton u={u} onChange={onChange} onError={onError} size="sm" />
       </div>

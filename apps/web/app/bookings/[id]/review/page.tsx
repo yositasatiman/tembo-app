@@ -2,12 +2,12 @@
 import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, BadgeCheck, Coins, Send, Star } from 'lucide-react';
+import { ArrowLeft, Coins, Send, Star } from 'lucide-react';
 import { REVIEW_TAG_LABEL, REVIEW_TAGS, TUTOR_RULES, type ReviewTag, type TutorBookingItem } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
 import { fmtTime, TutorAvatar } from '@/components/tutor/ui';
-import { cx, EmptyState, ErrorText, Spinner } from '@/components/ui';
+import { cx, EmptyState, ErrorText, Spinner, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 export default function ReviewPage({ params }: { params: Promise<{ id: string }> }) {
@@ -49,7 +49,7 @@ function Review({ id }: { id: string }) {
       <div className="flex items-center gap-3 rounded-[20px] bg-card p-3 shadow-card">
         <TutorAvatar name={b.tutor.name} />
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 text-sm font-extrabold">{b.tutor.name}{b.tutor.verified && <BadgeCheck className="size-3.5 text-success" />}</p>
+          <p className="flex items-center gap-1 text-sm font-extrabold">{b.tutor.name}{b.tutor.verified && <VerifiedBadge size={14} />}</p>
           <p className="truncate text-xs font-bold text-primary">{b.post.topic}</p>
           <p className="text-[11px] text-muted-foreground">{fmtTime(b.startsAt, lang)}–{fmtTime(b.endsAt, lang)}</p>
         </div>

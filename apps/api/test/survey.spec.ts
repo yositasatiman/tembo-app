@@ -105,6 +105,21 @@ describe('Surveys: escrow / ค่าโพสต์ / ระบบสมทบ 
     await agent.post('/surveys').send({ ...base, ownerContribution: 1 }).expect(400); // ต่ำกว่ารางวัล 1 คน
   });
 
+  it('เฉพาะ มช. (verifiedOnly): คนไม่ยืนยันตอบไม่ได้ · ผลลัพธ์แยกนับผู้ตอบที่ยืนยันแล้ว', async () => {
+    const owner = await makeUser(app);
+    const s = (await owner.agent.post('/surveys').send({ ...base, rewardPerResponse: 10, quota: 5, ownerContribution: 50, verifiedOnly: true }).expect(201)).body;
+    expect(s).toMatchObject({ verifiedOnly: true, ownerVerified: true });
+    const guest = await makeUser(app, { cmu: false });
+    const d = (await guest.agent.get(`/surveys/${s.id}`).expect(200)).body;
+    expect(d).toMatchObject({ canRespond: false, respondBlockedReason: expect.stringMatching(/เฉพาะนักศึกษา มช\./) });
+    await guest.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(400);
+    await owner.agent.patch(`/surveys/${s.id}`).send({ verifiedOnly: false }).expect(200);
+    await guest.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(200);
+    const a = await makeUser(app);
+    await a.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(200);
+    expect((await owner.agent.get(`/surveys/${s.id}/results`).expect(200)).body).toMatchObject({ responses: 2, verifiedResponses: 1 });
+  });
+
   it('Request Support: ต้องยืนยัน CMU, รอแอดมิน, อนุมัติ/ปรับจำนวนได้, ใช้งบสนับสนุน และมีเพดานต่อโพสต์/ต่อคน', async () => {
     const nonCmu = await makeUser(app, { cmu: false });
     const r = await nonCmu.agent.post('/surveys').send({ ...base, ownerContribution: 100, supportAmount: 100 }).expect(400);
@@ -175,14 +190,15 @@ describe('Surveys: escrow / ค่าโพสต์ / ระบบสมทบ 
     await resp.agent.post(`/surveys/${s.id}/sponsor`).send({ amount: 10 }).expect(400);
   });
 
-  it('จ่ายรางวัล: ต้องยืนยัน CMU, ตอบได้ครั้งเดียว, Coin ใน Escrow หมดแล้วรับเพิ่มไม่ได้', async () => {
+  it('จ่ายรางวัล: คนไม่ยืนยันตอบได้แต่ไม่ได้เหรียญ, ตอบได้ครั้งเดียว, Coin ใน Escrow หมดแล้วรับเพิ่มไม่ได้', async () => {
     const owner = await makeUser(app);
     const s = (await owner.agent.post('/surveys').send({ ...base, rewardPerResponse: 10, quota: 5, ownerContribution: 20 }).expect(201)).body;
     const nonCmu = await makeUser(app, { cmu: false });
-    expect((await nonCmu.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(400)).body.message).toMatch(/cmu\.ac\.th/);
+    expect((await nonCmu.agent.get(`/surveys/${s.id}`).expect(200)).body).toMatchObject({ canRespond: true, noCoinReason: expect.stringMatching(/cmu\.ac\.th/) });
+    expect((await nonCmu.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(200)).body).toEqual({ reward: 0, entered: false, noCoin: true, balance: 100 });
 
     const a = await makeUser(app, { balance: 0 });
-    expect((await a.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(200)).body).toEqual({ reward: 10, entered: false, balance: 10 });
+    expect((await a.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(200)).body).toEqual({ reward: 10, entered: false, noCoin: false, balance: 10 });
     await a.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(409);
     const b = await makeUser(app);
     await b.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(200);
@@ -191,7 +207,7 @@ describe('Surveys: escrow / ค่าโพสต์ / ระบบสมทบ 
     // ผู้โพสต์เติม แล้วคนที่ 3 ตอบได้
     await owner.agent.post(`/surveys/${s.id}/sponsor`).send({ amount: 10 }).expect(200);
     await c.agent.post(`/surveys/${s.id}/responses`).send({ answers: await ans(s.id) }).expect(200);
-    expect((await owner.agent.get(`/surveys/${s.id}`)).body).toMatchObject({ responsesCount: 3, escrowBalance: 0, funded: { owner: 30 } });
+    expect((await owner.agent.get(`/surveys/${s.id}`)).body).toMatchObject({ responsesCount: 4, escrowBalance: 0, funded: { owner: 30 } }); // รวมคนที่ยังไม่ยืนยัน 1 คน
   });
 
   it('กรณี C: ตอบ 60 จาก 100 คน แล้วหมดเวลา → คืน 200 Coin ตามสัดส่วน 1:1:3 (40 ต่อราย)', async () => {

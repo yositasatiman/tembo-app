@@ -1,12 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, BadgeCheck, Search, Users } from 'lucide-react';
+import { ArrowLeft, Search, Users } from 'lucide-react';
 import type { ChatUser } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/shell';
 import { ChatAvatar, userLine } from '@/components/chat/ui';
-import { EmptyState, Spinner } from '@/components/ui';
+import { EmptyState, Spinner, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 export default function NewChatPage() {
@@ -42,7 +42,7 @@ function NewChat() {
               <Link href={`/chat/u/${u.id}`} className="flex items-center gap-3 px-3.5 py-3 hover:bg-lavender-soft/60">
                 <ChatAvatar user={u} />
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1 truncate text-sm font-extrabold">{u.name}{u.verified && <BadgeCheck className="size-3.5 shrink-0 text-success" />}</p>
+                  <p className="flex items-center gap-1 truncate text-sm font-extrabold">{u.name}{u.verified && <VerifiedBadge size={14} />}</p>
                   <p className="truncate text-xs text-muted-foreground">{userLine(u, t, p, lang)}</p>
                 </div>
               </Link>

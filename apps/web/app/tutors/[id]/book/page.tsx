@@ -2,13 +2,13 @@
 import { Suspense, use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, ArrowRight, BadgeCheck, CalendarDays, ChevronLeft, ChevronRight, Clock3, Coins, Lock, MapPin, Monitor, ShieldCheck, Video } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Clock3, Coins, Lock, MapPin, Monitor, ShieldCheck, Video } from 'lucide-react';
 import { TUTOR_MODE_LABEL, TUTOR_RULES, tutorFee, tutorPrice, type TutorBookingItem, type TutorPostDetail, type TutorSlot } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { feeOf, usePolicy } from '@/lib/policy';
 import { AppShell, useMe } from '@/components/shell';
 import { bkkKey, fmtLongDate, fmtTime, TutorAvatar } from '@/components/tutor/ui';
-import { cx, EmptyState, ErrorText, Spinner } from '@/components/ui';
+import { cx, EmptyState, ErrorText, Spinner, VerifiedBadge } from '@/components/ui';
 import { CoinWord, useT } from '@/lib/i18n';
 
 export default function BookPage({ params }: { params: Promise<{ id: string }> }) {
@@ -76,7 +76,7 @@ function Book({ id }: { id: string }) {
     <div className="flex items-center gap-3 rounded-[20px] bg-card p-3 shadow-card">
       <TutorAvatar name={p.tutor.name} />
       <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1 text-sm font-extrabold">{p.tutor.name}{p.tutor.verified && <BadgeCheck className="size-3.5 text-success" />}</p>
+        <p className="flex items-center gap-1 text-sm font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={14} />}</p>
         <p className="truncate text-xs font-bold text-primary">{p.topic}</p>
         <p className="text-[11px] text-muted-foreground">{t(`${minutes} minutes`, `${minutes} นาที`)} · {price.toLocaleString()} <CoinWord /></p>
       </div>

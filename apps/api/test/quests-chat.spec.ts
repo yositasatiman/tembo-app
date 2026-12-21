@@ -81,7 +81,10 @@ describe('ภารกิจ + แชท', () => {
     const b = await makeUser(app, { name: 'Bob' });
     const c = await makeUser(app, { name: 'Carol' });
     const unverified = await makeUser(app, { cmu: false });
-    await unverified.agent.post('/chat/requests').send({ userId: a.user.id }).expect(403);
+    // คนที่ยังไม่ยืนยัน มช. ก็ขอแชทได้ (แค่ไม่มีป้ายติ๊กฟ้า)
+    const target = await makeUser(app, { name: 'Dan' });
+    expect((await unverified.agent.post('/chat/requests').send({ userId: target.user.id }).expect(200)).body.other).toMatchObject({ name: 'Dan', verified: true });
+    expect((await target.agent.get('/chat').expect(200)).body[0].other.verified).toBe(false);
     await a.agent.post('/chat/requests').send({ userId: a.user.id }).expect(400);
 
     expect((await a.agent.get('/chat/users?q=bo').expect(200)).body.map((x: { name: string }) => x.name)).toEqual(['Bob']);

@@ -16,19 +16,19 @@ describe('Auth & profile', () => {
     const { agent, res } = await login(app, prisma, mail, 'New.User@Gmail.com');
     expect(res.body.isNew).toBe(true);
     expect(res.body.me.email).toBe('new.user@gmail.com');
-    expect(res.body.me.balance).toBe(100);
+    expect(res.body.me.balance).toBe(0);
     expect(res.body.me.referralCode).toMatch(/^[A-Z0-9]{6}$/);
     expect(([] as string[]).concat(res.headers['set-cookie'] ?? []).join(';')).toMatch(/tembo_at=.*HttpOnly/);
     const me = await agent.get('/me').expect(200);
     expect(me.body.onboarded).toBe(false);
   });
 
-  it('ล็อกอินซ้ำไม่ได้โบนัสซ้ำ', async () => {
+  it('สมัครด้วยอีเมลทั่วไปยังไม่ได้โบนัส (ได้ตอนยืนยัน มช.) และล็อกอินซ้ำไม่ได้อะไรเพิ่ม', async () => {
     await login(app, prisma, mail, 'a@gmail.com');
     const { res } = await login(app, prisma, mail, 'a@gmail.com');
     expect(res.body.isNew).toBe(false);
-    expect(res.body.me.balance).toBe(100);
-    expect(await prisma.ledgerTx.count({ where: { type: 'SIGNUP_BONUS' } })).toBe(1);
+    expect(res.body.me.balance).toBe(0);
+    expect(await prisma.ledgerTx.count({ where: { type: 'SIGNUP_BONUS' } })).toBe(0);
   });
 
   it('ขอรหัสซ้ำภายใน 60 วินาทีไม่ได้', async () => {
@@ -74,6 +74,8 @@ describe('Auth & profile', () => {
     const v = await agent.post('/me/cmu-email/verify').send({ code }).expect(200);
     expect(v.body.cmuVerified).toBe(true);
     expect(v.body.cmuEmail).toBe('student_a@cmu.ac.th');
+    expect(v.body.balance).toBe(100); // โบนัสยืนยันตัวตน มช.
+    expect(await prisma.ledgerTx.count({ where: { type: 'SIGNUP_BONUS' } })).toBe(1);
 
     const { agent: other } = await login(app, prisma, mail, 'b@gmail.com');
     await other.post('/me/cmu-email/request').send({ cmuEmail: 'student_a@cmu.ac.th' }).expect(409);

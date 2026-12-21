@@ -1,10 +1,10 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { BadgeCheck, Bookmark, CalendarDays, Clock3, Star } from 'lucide-react';
+import { Bookmark, CalendarDays, Clock3, Star } from 'lucide-react';
 import { api, post } from '@/lib/api';
 import { TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, type BookingPhase, type TutorBookingItem, type TutorPostSummary, type TutorBookingStatus } from '@tembo/shared';
-import { cx } from '@/components/ui';
+import { cx, VerifiedBadge } from '@/components/ui';
 import { useT, type TFn, CoinWord } from '@/lib/i18n';
 import { initialsOf } from '@/components/chat/ui';
 
@@ -71,7 +71,7 @@ export function TutorCard({ p, reason, onToast }: { p: TutorPostSummary; reason?
       <div className="flex items-start gap-3">
         <TutorAvatar name={p.tutor.name} />
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 text-[15px] font-extrabold">{p.tutor.name}{p.tutor.verified && <BadgeCheck className="size-4 shrink-0 text-success" aria-label={t('Verified', 'ยืนยันแล้ว')} />}</p>
+          <p className="flex items-center gap-1 text-[15px] font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={16} />}</p>
           <Link href={`/tutors/${p.id}`} className="line-clamp-1 text-[13px] font-bold text-primary hover:underline">{p.topic}</Link>
           <RatingLine rating={p.rating} count={p.ratingCount} />
         </div>

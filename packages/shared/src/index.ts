@@ -537,6 +537,8 @@ export const createSurveySchema = z.object({
   estMinutes: z.number().int().refine((m) => EST_MINUTES.some((e) => e.value === m), bi('Choose a completion time from the list', 'เลือกเวลาทำจากรายการ')).optional(),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).default([]),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).default([]),
+  /** true = เฉพาะนักศึกษา มช. ที่ยืนยันตัวตนแล้วตอบได้ */
+  verifiedOnly: z.boolean().default(false),
   rewardMode: z.enum(REWARD_MODES).default('EQUAL'),
   /** DRAW: รางวัลอันดับ 1, 2, 3, … */
   prizes: z.array(z.number().int().min(1).max(DRAW_RULES.MAX_PRIZE)).max(DRAW_RULES.MAX_PRIZES, bi(`Up to ${DRAW_RULES.MAX_PRIZES} prizes`, `ไม่เกิน ${DRAW_RULES.MAX_PRIZES} รางวัล`)).default([]),
@@ -608,6 +610,7 @@ export const updateSurveySchema = z.object({
   closesAt: z.coerce.date().optional(),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).optional(),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).optional(),
+  verifiedOnly: z.boolean().optional(),
   quota: coin(SURVEY_RULES.MAX_QUOTA).optional(),
   /** '' = ลบรูปปก */
   coverUrl: z.union([httpsUrlSchema, z.literal('')]).optional(),
@@ -649,6 +652,10 @@ export interface SurveySummary {
   tags: string[];
   ownerName: string | null;
   ownerFaculty: string | null;
+  /** ผู้โพสต์ยืนยันตัวตน มช. แล้ว (ป้ายติ๊กฟ้า) */
+  ownerVerified: boolean;
+  /** ตอบได้เฉพาะคนที่ยืนยัน มช. */
+  verifiedOnly: boolean;
   questionCount: number;
   rewardPerResponse: number;
   quota: number;
@@ -691,6 +698,8 @@ export interface SurveyDetail extends SurveySummary {
   canRespond: boolean;
   /** เหตุผลที่ตอบไม่ได้ (ถ้ามี) */
   respondBlockedReason: string | null;
+  /** ตอบได้แต่จะไม่ได้เหรียญ (ยังไม่ยืนยันตัวตน มช.) */
+  noCoinReason: string | null;
   closedAt: string | null;
   /** EXTERNAL: ผู้โพสต์เห็นเสมอ / ผู้ตอบเห็นหลังกดเริ่ม */
   externalUrl: string | null;
@@ -725,6 +734,8 @@ export interface SurveyResults {
   id: string;
   title: string;
   responses: number;
+  /** ผู้ตอบที่ยืนยันตัวตน มช. แล้ว */
+  verifiedResponses: number;
   questions: QuestionResult[];
   byFaculty: { faculty: string; count: number }[];
 }

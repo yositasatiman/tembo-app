@@ -177,7 +177,6 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     });
     const counts = new Map<ReviewTag, number>();
     for (const r of reviews) for (const t of r.tags) counts.set(t as ReviewTag, (counts.get(t as ReviewTag) ?? 0) + 1);
-    const viewer = await this.prisma.user.findUnique({ where: { id: viewerId }, select: { cmuVerifiedAt: true } });
     const open = p.open && !p.archivedAt;
     return {
       ...this.summary(p, viewerId, busy, now, (await this.savedIds(viewerId, [id])).has(id)),
@@ -185,8 +184,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
       reviews: reviews.map((r) => ({ id: r.id, author: r.author.displayName ?? bi('Student', 'นักศึกษา'), rating: r.rating, tags: r.tags as ReviewTag[], comment: r.comment, createdAt: r.createdAt.toISOString(), mine: r.authorId === viewerId })),
       tagCounts: REVIEW_TAGS.map((tag) => ({ tag, count: counts.get(tag) ?? 0 })).filter((x) => x.count > 0).sort((a, b) => b.count - a.count),
       bookBlocked: p.tutorId === viewerId ? bi('This is your post', 'นี่คือโพสต์ของคุณ')
-        : !open ? bi('Not taking bookings right now', 'ยังไม่เปิดรับจองตอนนี้')
-          : !viewer?.cmuVerifiedAt ? bi('Verify your @cmu.ac.th email to book', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะจองได้') : null,
+        : !open ? bi('Not taking bookings right now', 'ยังไม่เปิดรับจองตอนนี้') : null,
     };
   }
 
@@ -353,8 +351,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
     if (p.tutorId === userId) throw new BadRequestException(bi('You can’t book your own post', 'จองโพสต์ของตัวเองไม่ได้'));
     if (!p.open) throw new BadRequestException(bi('Not taking bookings right now', 'ยังไม่เปิดรับจองตอนนี้'));
-    const learner = await this.prisma.user.findUnique({ where: { id: userId }, include: { wallet: true } });
-    if (!learner?.cmuVerifiedAt) throw new ForbiddenException(bi('Verify your @cmu.ac.th email to book', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะจองได้'));
+    const learner = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { wallet: true } });
     const blocked = await this.prisma.userBlock.count({ where: { OR: [{ blockerId: userId, blockedId: p.tutorId }, { blockerId: p.tutorId, blockedId: userId }] } });
     if (blocked) throw new ForbiddenException(bi('You can’t book this tutor', 'จองติวเตอร์คนนี้ไม่ได้'));
     const minutes = input.minutes;

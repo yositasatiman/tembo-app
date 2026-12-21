@@ -3,14 +3,14 @@ import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft, Ban, BadgeCheck, CalendarDays, Check, ClipboardList, Clock3, Ellipsis, Flag, GraduationCap, Lock, MessageCircle, Shield, Star, UserMinus, UserX, X,
+  ArrowLeft, Ban, CalendarDays, Check, ClipboardList, Clock3, Ellipsis, Flag, GraduationCap, Lock, MessageCircle, Shield, Star, UserMinus, UserX, X,
 } from 'lucide-react';
 import { interestLabel, REPORT_REASON_LABEL, REPORT_REASONS, type ReportReason, type SocietyActivity, type SocietyProfile } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell } from '@/components/shell';
 import { ChatAvatar, initialsOf, shortTime } from '@/components/chat/ui';
 import { FriendButton, personLine } from '@/components/society/ui';
-import { Button, cx, EmptyState, ErrorText, Modal, Spinner, Toast } from '@/components/ui';
+import { Button, cx, EmptyState, ErrorText, Modal, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 export default function SocialProfilePage({ params }: { params: Promise<{ id: string }> }) {
@@ -76,9 +76,9 @@ function Profile({ id }: { id: string }) {
         <div className={cx('flex gap-3', (incoming || outgoing) ? 'flex-col items-center' : 'items-center')}>
           <ChatAvatar user={u} size="lg" />
           <div className="min-w-0 flex-1">
-            <p className={cx('flex items-center gap-1 text-lg font-extrabold', (incoming || outgoing) && 'justify-center')}>{u.name}{u.verified && <BadgeCheck className="size-4 text-success" />}</p>
+            <p className={cx('flex items-center gap-1 text-lg font-extrabold', (incoming || outgoing) && 'justify-center')}>{u.name}{u.verified && <VerifiedBadge size={16} />}</p>
             <p className="text-xs text-muted-foreground">{personLine(u, t, p, lang)}</p>
-            {u.verified && <p className={cx('flex items-center gap-1 text-[11px] font-bold text-success', (incoming || outgoing) && 'justify-center')}><Check className="size-3" />{t('Student verified', 'ยืนยันนักศึกษาแล้ว')}</p>}
+            {u.verified && <p className={cx('text-[11px] font-bold text-[#1d9bf0]', (incoming || outgoing) && 'text-center')}>{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>}
           </div>
         </div>
         {u.requestMessage && <p className="mt-3 rounded-xl bg-lavender-soft px-3 py-2 text-sm">“{u.requestMessage}”</p>}

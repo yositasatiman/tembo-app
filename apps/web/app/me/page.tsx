@@ -3,12 +3,13 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BadgeCheck, Bell, Bookmark, Check, ChevronRight, ClipboardList, Copy, Heart, LogOut, PenLine, Settings, ShieldAlert, ShieldCheck, Ticket, UsersRound } from 'lucide-react';
+  Bell, Bookmark, Check, ChevronRight, ClipboardList, Copy, Heart, LogOut, PenLine, Settings, ShieldAlert, ShieldCheck, Ticket, UsersRound,
+} from 'lucide-react';
 import { facultyLabel, interestLabel } from '@tembo/shared';
 import { post } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { AppShell, useMe } from '@/components/shell';
-import { Avatar, Badge, Button, buttonCls, Card, ErrorText, Input, Notice, yearLabel } from '@/components/ui';
+import { Avatar, Badge, Button, buttonCls, Card, ErrorText, Input, Notice, yearLabel, VerifiedBadge } from '@/components/ui';
 
 export default function MePage() {
   return <AppShell><Me /></AppShell>;
@@ -37,11 +38,11 @@ function Me() {
         <div className="flex items-start gap-3">
           <Avatar name={me.displayName} />
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-xl font-extrabold">{me.displayName}</h1>
+            <h1 className="flex items-center gap-1.5 text-xl font-extrabold"><span className="truncate">{me.displayName}</span>{me.cmuVerified && <VerifiedBadge size={20} />}</h1>
             <p className="text-sm text-muted-foreground">{me.faculty ? (lang === 'th' ? `คณะ${me.faculty}` : `Faculty of ${p(facultyLabel(me.faculty))}`) : ''} · {yearLabel(me.studyYear, lang)}</p>
             {me.cmuVerified
-              ? <p className="mt-1 flex items-center gap-1 text-xs font-bold text-success"><BadgeCheck className="size-4" />{t('Verified CMU student', 'นักศึกษา มช. ที่ยืนยันแล้ว')}</p>
-              : <a href="#cmu" className="mt-1 flex items-center gap-1 text-xs font-bold text-warning-foreground"><ShieldAlert className="size-4" />{t('@cmu.ac.th email not verified', 'ยังไม่ยืนยันอีเมล @cmu.ac.th')}</a>}
+              ? <p className="mt-1 text-xs font-bold text-[#1d9bf0]">{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>
+              : <a href="#cmu" className="mt-1 flex items-center gap-1 text-xs font-bold text-warning-foreground"><ShieldAlert className="size-4" />{t('Not verified yet: verify @cmu.ac.th to earn Coin', 'ยังไม่ยืนยันตัวตน: ยืนยัน @cmu.ac.th เพื่อรับเหรียญ')}</a>}
           </div>
           <Link href="/profile" className={buttonCls('outline', 'sm')}><PenLine />{t('Edit', 'แก้ไข')}</Link>
         </div>
@@ -112,7 +113,7 @@ function CmuVerifyCard({ verified, cmuEmail: verifiedEmail, onVerified }: { veri
   if (verified) {
     return (
       <Card id="cmu" className="flex items-center gap-3">
-        <Badge><BadgeCheck />{t('CMU verified member', 'สมาชิกที่ยืนยัน CMU แล้ว')}</Badge>
+        <Badge><VerifiedBadge size={14} />{t('CMU verified member', 'ยืนยันตัวตน มช. แล้ว')}</Badge>
         <span className="text-sm text-muted-foreground">{verifiedEmail}</span>
       </Card>
     );
@@ -133,7 +134,7 @@ function CmuVerifyCard({ verified, cmuEmail: verifiedEmail, onVerified }: { veri
     <Card id="cmu" className="space-y-4 p-6">
       <div>
         <h3 className="flex items-center gap-2 font-extrabold"><ShieldCheck className="size-5 text-primary" />{t('Verify you are from CMU', 'ยืนยันว่าเป็นชาว มช.')}</h3>
-        <p className="text-sm text-muted-foreground">{t('Verify your @cmu.ac.th email to earn Coin from surveys, get 5 free posts every month and request support from TEMBO.', 'ยืนยันอีเมล @cmu.ac.th เพื่อรับเหรียญจากการตอบแบบสอบถาม โพสต์ฟรีเดือนละ 5 ครั้ง และขอการสนับสนุนจาก TEMBO ได้')}</p>
+        <p className="text-sm text-muted-foreground">{t('Everyone can chat and answer surveys. Verify your @cmu.ac.th email to get the blue badge, a 100 Coin welcome bonus, Coin from surveys, events and quests, rewards, free monthly posts and support from TEMBO.', 'ทุกคนแชทและตอบแบบสอบถามได้อยู่แล้ว · ยืนยันอีเมล @cmu.ac.th เพื่อรับติ๊กฟ้า โบนัส 100 เหรียญ รับเหรียญจากแบบสอบถาม กิจกรรม และภารกิจ แลกของรางวัล โพสต์ฟรีทุกเดือน และขอการสนับสนุนจาก TEMBO')}</p>
       </div>
       {!sent ? (
         <form onSubmit={send} className="flex flex-col gap-3 sm:flex-row sm:items-end">

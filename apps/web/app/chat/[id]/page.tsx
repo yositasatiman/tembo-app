@@ -12,7 +12,7 @@ import {
 import { api, post } from '@/lib/api';
 import { announceChat, AppShell } from '@/components/shell';
 import { ChatAvatar, clockTime, SharedActivityCard, userLine } from '@/components/chat/ui';
-import { Button, cx, EmptyState, ErrorText, Modal, Spinner, Toast } from '@/components/ui';
+import { Button, cx, EmptyState, ErrorText, Modal, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 export default function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -137,7 +137,7 @@ function Conversation({ id }: { id: string }) {
         <Link href={`/society/u/${c.other.id}`} className="flex min-w-0 flex-1 items-center gap-2.5">
           <ChatAvatar user={c.other} size="sm" />
           <div className="min-w-0">
-            <p className="truncate text-sm font-extrabold">{c.other.name}</p>
+            <p className="flex items-center gap-1 text-sm font-extrabold"><span className="truncate">{c.other.name}</span>{c.other.verified && <VerifiedBadge size={14} />}</p>
             <p className={cx('flex items-center gap-1 truncate text-[11px]', c.other.online ? 'font-bold text-success' : 'text-muted-foreground')}>
               {c.other.online && <span className="size-1.5 rounded-full bg-success" />}{userLine(c.other, t, p, lang)}
             </p>

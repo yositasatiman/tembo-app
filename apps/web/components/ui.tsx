@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { BadgeCheck, X } from 'lucide-react';
 import { fmtDMY, fmtDMYTime, type Lang } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
 
@@ -191,5 +191,16 @@ export function Modal({ children, onClose, label }: { children: ReactNode; onClo
       <div role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-sm rounded-3xl bg-card p-6 text-center shadow-float">{children}</div>
     </div>
+  );
+}
+
+/** ป้ายติ๊กฟ้าแบบ IG/X — แสดงเฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว (คนที่ยังไม่ยืนยันแค่ไม่มีป้าย แต่ใช้งานได้ปกติ) */
+export function VerifiedBadge({ size = 16, className = '' }: { size?: number; className?: string }) {
+  const { t } = useT();
+  const label = t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว');
+  return (
+    <span title={label} className={`inline-flex shrink-0 ${className}`}>
+      <BadgeCheck aria-label={label} role="img" width={size} height={size} className="fill-[#1d9bf0] text-white" strokeWidth={2.4} />
+    </span>
   );
 }

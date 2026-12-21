@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
   bi, bkkDay, levelOf, pick, QUEST_RULES, QUESTS, questWindow, semesterLabel,
@@ -146,6 +146,8 @@ export class QuestsService {
     if (view.status === 'CLAIMED') throw new BadRequestException(bi('You already got this reward', 'รับรางวัลภารกิจนี้ไปแล้ว'));
     if (view.status === 'LOCKED') throw new BadRequestException(bi('Finish the previous quest first', 'ต้องทำภารกิจก่อนหน้าให้เสร็จก่อน'));
     if (view.status !== 'READY') throw new BadRequestException(bi(`Not finished yet (${view.progress}/${view.target})`, `ยังทำไม่ครบ (${view.progress}/${view.target})`));
+    const verified = await this.prisma.user.count({ where: { id: userId, cmuVerifiedAt: { not: null } } });
+    if (!verified) throw new ForbiddenException(bi('Verify your @cmu.ac.th email to claim quest Coin', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะรับเหรียญจากภารกิจได้'));
     const w = questWindow(def.period, now);
     const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
     if (!wallet) throw new NotFoundException(bi('Wallet not found', 'ไม่พบกระเป๋าเหรียญ'));

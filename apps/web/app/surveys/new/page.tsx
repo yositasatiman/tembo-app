@@ -30,6 +30,8 @@ interface Draft {
   quota: number; rewardMode: RewardMode; reward: number; prizes: number[];
   formUrl: string; questionCount: number;
   limitFaculty: boolean; faculties: string[]; limitYear: boolean; years: number[];
+  /** เฉพาะนักศึกษา มช. ที่ยืนยันตัวตนแล้ว */
+  verifiedOnly?: boolean;
   /** ไม่มีรางวัล (No Reward) — ผู้ตอบยังได้ความคืบหน้าภารกิจ */
   noReward: boolean;
   /** Request Support: เหรียญที่ขอให้แอดมินสนับสนุน (0 = ไม่ขอ) */
@@ -43,7 +45,7 @@ const blank = (): Draft => ({
   title: '', description: '', category: '', tags: [], estMinutes: 0, closesOn: dateInput(new Date(Date.now() + 14 * 86_400_000)), coverUrl: '',
   quota: 50, rewardMode: 'EQUAL', reward: 5, prizes: [50, 30, 20],
   formUrl: '', questionCount: 10,
-  limitFaculty: false, faculties: [], limitYear: false, years: [],
+  limitFaculty: false, faculties: [], limitYear: false, years: [], verifiedOnly: false,
   noReward: false, support: 0, supportReason: '', contribution: null,
 });
 /** ปิดรับสิ้นวันที่เลือก (เวลาเครื่องผู้ใช้) */
@@ -180,7 +182,7 @@ function CreateSurvey() {
         category: d.category, estMinutes: d.estMinutes, tags: d.tags, coverUrl: d.coverUrl.trim(),
         closesAt: closesAtOf(d).toISOString(), quota: d.quota,
         rewardMode: d.rewardMode, rewardPerResponse: draw ? Math.max(...d.prizes) : d.noReward ? 0 : d.reward, prizes: draw ? d.prizes : [],
-        eligibleFaculties: d.limitFaculty ? d.faculties : [], eligibleYears: d.limitYear ? d.years : [],
+        eligibleFaculties: d.limitFaculty ? d.faculties : [], eligibleYears: d.limitYear ? d.years : [], verifiedOnly: !!d.verifiedOnly,
         ownerContribution: own, supportAmount: q.subsidyAmount, supportReason: q.subsidyAmount ? d.supportReason.trim() : '',
       });
       if (draftId) await api(`/survey-drafts/${draftId}`, { method: 'DELETE' }).catch(() => undefined);
@@ -488,18 +490,18 @@ function LinkStep({ d, set, errOf }: { d: Draft; set: SetFn; errOf: ErrFn }) {
 
 function EligibilityStep({ d, set, errOf }: { d: Draft; set: SetFn; errOf: ErrFn }) {
   const { t, p } = useT();
-  const count = 1 + Number(d.limitFaculty) + Number(d.limitYear) + Number(d.tags.length > 0);
+  const count = Number(!!d.verifiedOnly) + Number(d.limitFaculty) + Number(d.limitYear) + Number(d.tags.length > 0);
   return (
     <>
       <Panel className="space-y-1">
         <div className="flex items-start justify-between gap-2 pb-1">
           <div>
             <h2 className="text-[15px] font-extrabold">{t('Who can participate', 'ใครตอบได้บ้าง')}</h2>
-            <p className="text-[11px] text-muted-foreground">{t('No limits = open to everyone who has verified their CMU email', 'ไม่จำกัด = เปิดให้ทุกคนที่ยืนยัน มช. แล้ว')}</p>
+            <p className="text-[11px] text-muted-foreground">{t('No limits = anyone on TEMBO can answer. Only verified CMU students earn Coin.', 'ไม่จำกัด = ทุกคนใน TEMBO ตอบได้ · ได้เหรียญเฉพาะคนที่ยืนยันตัวตน มช.')}</p>
           </div>
           <span className="shrink-0 rounded-full bg-lavender px-2.5 py-1 text-[11px] font-bold text-primary">{t(`${count} selected`, `${count} เงื่อนไข`)}</span>
         </div>
-        <Requirement checked locked label={t('Verified @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th แล้ว')} description={t('Required for every survey to stop fake accounts', 'บังคับทุกแบบสอบถาม กันบัญชีปลอมมารับเหรียญ')} />
+        <Requirement checked={!!d.verifiedOnly} onToggle={() => set('verifiedOnly', !d.verifiedOnly)} label={t('CMU students only', 'เฉพาะนักศึกษา มช.')} description={t('Only people with a verified @cmu.ac.th email can answer', 'ตอบได้เฉพาะคนที่ยืนยันอีเมล @cmu.ac.th แล้ว (ติ๊กฟ้า)')} />
         <Requirement checked={d.limitFaculty} onToggle={() => set('limitFaculty', !d.limitFaculty)} label={t('Limit by faculty', 'จำกัดคณะ')}
           description={d.limitFaculty && d.faculties.length ? d.faculties.map((f) => p(facultyLabel(f))).join(', ') : t('Only selected faculties', 'เลือกเฉพาะคณะที่ต้องการ')} />
         {d.limitFaculty && (
@@ -591,7 +593,7 @@ function PreviewStep({ d, set, q, info, supportCap, balance }: {
         <Detail icon={<Coins />} label={draw ? t(`Lucky draw · ${d.prizes.length} prizes`, `สุ่มจับรางวัล ${d.prizes.length} รางวัล`) : t('Reward per participant', 'รางวัลต่อคน')} value={d.noReward ? t('No reward', 'ไม่มีรางวัล') : draw ? d.prizes.join(' / ') : `${d.reward} Coin`} />
         <hr className="border-border" />
         <p className="flex items-center gap-2 text-xs"><Link2 className="size-[17px] shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate text-muted-foreground">{d.formUrl}</span><CheckCircle2 className="size-[17px] shrink-0 text-success" /></p>
-        <p className="flex items-center gap-2 text-xs"><UserCheck className="size-[17px] shrink-0 text-primary" /><span className="text-muted-foreground">{t('CMU verified', 'ยืนยัน มช. แล้ว')}{who.length ? ` · ${who.join(' · ')}` : ` · ${t('All faculties and years', 'ทุกคณะ ทุกชั้นปี')}`}</span></p>
+        <p className="flex items-center gap-2 text-xs"><UserCheck className="size-[17px] shrink-0 text-primary" /><span className="text-muted-foreground">{d.verifiedOnly ? t('CMU students only', 'เฉพาะนักศึกษา มช.') : t('Everyone (Coin for verified CMU students)', 'ทุกคน (ได้เหรียญเฉพาะผู้ยืนยัน มช.)')}{who.length ? ` · ${who.join(' · ')}` : ` · ${t('All faculties and years', 'ทุกคณะ ทุกชั้นปี')}`}</span></p>
       </Panel>
 
       <Panel>

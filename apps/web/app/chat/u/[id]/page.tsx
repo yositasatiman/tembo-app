@@ -2,12 +2,12 @@
 import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, BadgeCheck, Clock3, LoaderCircle, ShieldCheck, UserX } from 'lucide-react';
+import { ArrowLeft, Clock3, LoaderCircle, ShieldCheck, UserX } from 'lucide-react';
 import { CHAT_RULES, interestLabel, type ChatProfile, type ConversationSummary } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
 import { ChatAvatar, userLine } from '@/components/chat/ui';
-import { EmptyState, ErrorText, Spinner } from '@/components/ui';
+import { EmptyState, ErrorText, Spinner, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 export default function ChatRequestPage({ params }: { params: Promise<{ id: string }> }) {
@@ -74,9 +74,9 @@ function Request({ userId }: { userId: string }) {
           <section className="space-y-3 rounded-[24px] bg-card p-6 text-center shadow-card">
             <div className="mx-auto w-fit"><ChatAvatar user={u} size="lg" /></div>
             <div>
-              <p className="text-xl font-extrabold">{u.name}</p>
+              <p className="inline-flex items-center gap-1.5 text-xl font-extrabold">{u.name}{u.verified && <VerifiedBadge size={20} />}</p>
               <p className="text-xs text-muted-foreground">{userLine({ ...u, online: false }, t, p, lang) || t('TEMBO member', 'สมาชิก TEMBO')}</p>
-              {u.verified && <p className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-success"><BadgeCheck className="size-3.5" />{t('Student verified', 'ยืนยันนักศึกษาแล้ว')}</p>}
+              {u.verified && <p className="mt-1 text-xs font-bold text-[#1d9bf0]">{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>}
             </div>
             {u.sharedInterests.length > 0 && (
               <div className="space-y-1.5 rounded-2xl bg-lavender-soft/70 p-3 text-left">
@@ -93,7 +93,6 @@ function Request({ userId }: { userId: string }) {
             {declined ? t('Your earlier request wasn’t accepted. You can try again later.', 'คำขอก่อนหน้ายังไม่ได้รับการตอบรับ ลองใหม่ได้ภายหลัง')
               : t(`${u.name} will need to accept your request before you can start chatting.`, `${u.name} ต้องรับคำขอก่อน จึงจะเริ่มแชทกันได้`)}
           </p>
-          {!me.cmuVerified && <p className="text-xs font-bold text-warning-foreground">{t('Verify your @cmu.ac.th email first to send chat requests.', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะส่งคำขอแชทได้')} <Link href="/me#cmu" className="underline">{t('Verify now', 'ยืนยันเลย')}</Link></p>}
           <ErrorText>{error}</ErrorText>
           <button type="button" onClick={send} disabled={busy || u.blockedByMe} className="flex h-12 w-full items-center justify-center rounded-[14px] bg-primary text-[15px] font-bold text-white hover:bg-primary/90 disabled:opacity-50">
             {busy ? t('Sending…', 'กำลังส่ง…') : u.blockedByMe ? t('You blocked this person', 'คุณบล็อกผู้ใช้นี้อยู่') : t('Send Chat Request', 'ส่งคำขอแชท')}

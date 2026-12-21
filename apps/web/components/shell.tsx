@@ -3,13 +3,12 @@ import { createContext, FormEvent, ReactNode, Suspense, useCallback, useContext,
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  BadgeCheck, Bell, CalendarDays, Check, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search,
-  GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, Compass, History,
+  Bell, CalendarDays, Check, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search, GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, Compass, History,
 } from 'lucide-react';
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
 import { api, getMe, post } from '@/lib/api';
-import { Avatar, cx, Logo, Spinner, yearLabel } from './ui';
+import { Avatar, cx, Logo, Spinner, yearLabel, VerifiedBadge } from './ui';
 import { setupPath } from '@/lib/setup';
 import { ChatMenu, ChatPopupProvider } from './chat/popup';
 
@@ -155,11 +154,11 @@ function AccountMenu({ me }: { me: MeResponse }) {
           <div className="flex items-center gap-3 px-2 py-2">
             <Avatar name={me.displayName} />
             <div className="min-w-0 leading-tight">
-              <p className="truncate font-extrabold">{me.displayName}</p>
+              <p className="flex items-center gap-1 font-extrabold"><span className="truncate">{me.displayName}</span>{me.cmuVerified && <VerifiedBadge size={15} />}</p>
               <p className="truncate text-xs text-muted-foreground">{me.faculty ? p(facultyLabel(me.faculty)) : ''} · {yearLabel(me.studyYear, lang)}</p>
               {me.cmuVerified
-                ? <p className="mt-1 flex items-center gap-1 text-[11px] font-bold text-success"><BadgeCheck className="size-3.5" />{t('Verified CMU student', 'ยืนยันนักศึกษา มช. แล้ว')}</p>
-                : <Link href="/me#cmu" className="mt-1 flex items-center gap-1 text-[11px] font-bold text-warning-foreground"><ShieldAlert className="size-3.5" />{t('@cmu.ac.th email not verified', 'ยังไม่ยืนยันอีเมล @cmu.ac.th')}</Link>}
+                ? <p className="mt-1 text-[11px] font-bold text-[#1d9bf0]">{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>
+                : <Link href="/me#cmu" className="mt-1 flex items-center gap-1 text-[11px] font-bold text-warning-foreground"><ShieldAlert className="size-3.5" />{t('Verify @cmu.ac.th to earn Coin', 'ยืนยัน @cmu.ac.th เพื่อรับเหรียญ')}</Link>}
             </div>
           </div>
           <hr className="mx-2 my-1.5 border-border" />

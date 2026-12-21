@@ -27,7 +27,7 @@ function Results({ id }: { id: string }) {
       <Link href={`/surveys/${id}`} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />{t('Back to the survey', 'กลับไปหน้าแบบสอบถาม')}</Link>
       <SectionHeader
         title={t(`Results: ${r.title}`, `ผลลัพธ์: ${r.title}`)}
-        subtitle={t(`${r.responses} responses · names and emails are never shown`, `ผู้ตอบทั้งหมด ${r.responses} คน · ไม่แสดงชื่อหรืออีเมลผู้ตอบ`)}
+        subtitle={t(`${r.responses} responses (${r.verifiedResponses} verified CMU students) · names and emails are never shown`, `ผู้ตอบทั้งหมด ${r.responses} คน (ยืนยันตัวตน มช. ${r.verifiedResponses} คน) · ไม่แสดงชื่อหรืออีเมลผู้ตอบ`)}
         action={<a href={`/api/surveys/${id}/results.csv`} className={buttonCls(r.responses ? 'primary' : 'outline', 'sm')}><Download />{t('Download CSV', 'ดาวน์โหลด CSV')}</a>}
       />
 

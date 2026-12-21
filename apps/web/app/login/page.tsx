@@ -81,7 +81,7 @@ export default function LoginPage() {
               onChange={(e) => setReferralCode(e.target.value.toUpperCase())} placeholder={t('e.g. AB12CD', 'เช่น AB12CD')} />
             <ErrorText>{error}</ErrorText>
             <Button className="w-full" disabled={loading || !email}>{loading ? t('Checking…', 'กำลังตรวจสอบ…') : t('Continue', 'ถัดไป')}</Button>
-            <p className="text-center text-xs text-muted-foreground">{t('Get 100 Coin when you sign up', 'สมัครครั้งแรกรับ 100 เหรียญ')}</p>
+            <p className="text-center text-xs text-muted-foreground">{t('Anyone can join · CMU students get 100 Coin after verifying', 'ทุกคนสมัครได้ · นักศึกษา มช. ยืนยันตัวตนรับ 100 เหรียญ')}</p>
           </form>
         ) : step === 'password' ? (
           <form onSubmit={requestCode} className="space-y-4">

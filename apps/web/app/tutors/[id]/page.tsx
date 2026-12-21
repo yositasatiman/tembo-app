@@ -1,7 +1,7 @@
 'use client';
 import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, BadgeCheck, CalendarCheck, Flag, GraduationCap, MapPin, MessageCircle, Monitor, Pencil, Timer } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, Flag, GraduationCap, MapPin, MessageCircle, Monitor, Pencil, Timer } from 'lucide-react';
 import {
   REPORT_REASON_LABEL, REPORT_REASONS, REVIEW_TAG_LABEL, TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, tutorPrice,
   type ReportReason, type TutorPostDetail,
@@ -9,7 +9,7 @@ import {
 import { api, post } from '@/lib/api';
 import { AppShell } from '@/components/shell';
 import { fmtSlot, RatingLine, Stars, TutorAvatar } from '@/components/tutor/ui';
-import { Button, cx, EmptyState, ErrorText, fmtDate, Modal, Spinner, Toast } from '@/components/ui';
+import { Button, cx, EmptyState, ErrorText, fmtDate, Modal, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { useT, CoinWord } from '@/lib/i18n';
 
 export default function TutorDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -52,7 +52,7 @@ function TutorDetail({ id }: { id: string }) {
         <div className="flex items-start gap-3">
           <TutorAvatar name={p.tutor.name} size="lg" />
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1 text-lg font-extrabold">{p.tutor.name}{p.tutor.verified && <BadgeCheck className="size-4 shrink-0 text-success" aria-label={t('Verified', 'ยืนยันแล้ว')} />}</p>
+            <p className="flex items-center gap-1 text-lg font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={16} />}</p>
             <p className="text-sm font-bold text-primary">{p.topic}</p>
             <RatingLine rating={p.rating} count={p.ratingCount} />
           </div>

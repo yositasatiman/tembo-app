@@ -321,6 +321,8 @@ model Survey {
   /// ว่าง = ทุกคณะ / ทุกชั้นปี
   eligibleFaculties  String[]         @default([])
   eligibleYears      Int[]            @default([])
+  /// true = ตอบได้เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว (false = ทุกคนตอบได้ แต่ได้เหรียญเฉพาะคนที่ยืนยัน)
+  verifiedOnly       Boolean          @default(false)
   rewardMode         SurveyRewardMode @default(EQUAL)
   /// DRAW: รางวัลอันดับ 1, 2, 3, … (Coin)
   prizes             Int[]            @default([])

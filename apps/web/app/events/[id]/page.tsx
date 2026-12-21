@@ -3,14 +3,13 @@ import { use, useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BadgeCheck, Ban, Bookmark, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, Clock, Coins, ExternalLink, Hourglass,
-  Lock, MapPin, Pencil, QrCode, Settings2, Share2, Ticket, UserCheck, XCircle, MessageCircle,
+  Ban, Bookmark, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, Clock, Coins, ExternalLink, Hourglass, Lock, MapPin, Pencil, QrCode, Settings2, Share2, Ticket, UserCheck, XCircle, MessageCircle,
 } from 'lucide-react';
 import { EVENT_CATEGORY_LABEL, facultyLabel, fmtDMYTime, interestLabel, type EventDetail } from '@tembo/shared';
 import { useT, CoinWord } from '@/lib/i18n';
 import { api, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
-import { Banner, buttonCls, cx, ErrorText, Modal, Spinner, Toast } from '@/components/ui';
+import { Banner, buttonCls, cx, ErrorText, Modal, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { EventCover } from '@/components/event/cover';
 import { downloadIcs, eventState, eventTimeLong, hostMark, shareLink, timeOnly } from '@/components/event/util';
 
@@ -103,7 +102,7 @@ function Detail({ id }: { id: string }) {
             <p className="text-xs font-bold">{e.hostName}</p>
             <p className="text-[10px] text-muted-foreground">{e.organizerVerified ? t('Organizer has a verified CMU email', 'ผู้จัดยืนยันอีเมล มช. แล้ว') : t('Organizer has not verified a CMU email', 'ผู้จัดยังไม่ยืนยันอีเมล มช.')}</p>
           </div>
-          {e.organizerVerified && <BadgeCheck className="size-4 text-success" aria-label={t('Verified', 'ยืนยันแล้ว')} />}
+          {e.organizerVerified && <VerifiedBadge size={16} />}
           {!e.isOrganizer && (
             <Link href={`/chat/u/${e.organizerId}`} className="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-lavender-soft px-3 py-1.5 text-xs font-bold text-primary hover:bg-lavender">
               <MessageCircle className="size-3.5" />{t('Message', 'ทักแชท')}

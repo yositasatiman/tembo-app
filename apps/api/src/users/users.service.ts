@@ -1,12 +1,14 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { MeResponse, preferencesSchema, topicOf, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
+import { COIN_RULES, MeResponse, preferencesSchema, topicOf, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
 import type { z } from 'zod';
+import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import { OtpService } from '../auth/otp.service';
+import { LedgerService } from '../ledger/ledger.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService, private readonly otp: OtpService) {}
+  constructor(private readonly prisma: PrismaService, private readonly otp: OtpService, private readonly ledger: LedgerService) {}
 
   async me(userId: string): Promise<MeResponse> {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { wallet: true } });
@@ -78,8 +80,18 @@ export class UsersService {
   async confirmCmuVerification(userId: string, code: string) {
     const cmuEmail = await this.otp.consume('VERIFY_CMU', code, { userId });
     try {
-      await this.prisma.user.update({ where: { id: userId }, data: { cmuEmail, cmuVerifiedAt: new Date() } });
-    } catch {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: userId }, data: { cmuEmail, cmuVerifiedAt: new Date() } });
+        // โบนัสสมัครสมาชิก: ให้ครั้งเดียวตอนยืนยันตัวตน มช. (กันสร้างบัญชีปลอมมาปั่นเหรียญ)
+        const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
+        await this.ledger.post(tx, {
+          type: 'SIGNUP_BONUS', idempotencyKey: `signup:${userId}`,
+          memo: bi('Welcome bonus for verifying your CMU email', 'โบนัสยืนยันตัวตน มช.'),
+          entries: [{ walletId: SYSTEM_WALLETS.MINT, delta: -COIN_RULES.SIGNUP_BONUS }, { walletId: wallet.id, delta: COIN_RULES.SIGNUP_BONUS }],
+        });
+      });
+    } catch (e) {
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
       throw new ConflictException(bi('This CMU email is already used by another account', 'อีเมล CMU นี้ถูกใช้กับบัญชีอื่นแล้ว'));
     }
     return this.me(userId);

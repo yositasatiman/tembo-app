@@ -50,7 +50,10 @@ describe('Surveys: คำถาม / แบบฟอร์ม / ผลลัพ�
     const { s } = await setup();
     const ok = await makeUser(app);
     expect((await ok.agent.get(`/surveys/${s.id}/form`).expect(200)).body.questions).toHaveLength(5);
+    // คนที่ยังไม่ยืนยัน มช. เปิดฟอร์มได้ (ตอบได้แต่ไม่ได้เหรียญ) เว้นแต่ผู้โพสต์ตั้งให้เฉพาะ มช.
     const nonCmu = await makeUser(app, { cmu: false });
+    await nonCmu.agent.get(`/surveys/${s.id}/form`).expect(200);
+    await prisma.survey.update({ where: { id: s.id }, data: { verifiedOnly: true } });
     await nonCmu.agent.get(`/surveys/${s.id}/form`).expect(403);
   });
 
@@ -68,7 +71,7 @@ describe('Surveys: คำถาม / แบบฟอร์ม / ผลลัพ�
     expect(await prisma.surveyResponse.count()).toBe(0);
 
     const ok = await send({ [ids[0]]: 1, [ids[1]]: [2, 0, 2], [ids[2]]: 4, [ids[3]]: '  วิศวะ  ', [ids[4]]: '' }).expect(200);
-    expect(ok.body).toEqual({ reward: 5, entered: false, balance: 5 });
+    expect(ok.body).toEqual({ reward: 5, entered: false, noCoin: false, balance: 5 });
     const saved = await prisma.surveyResponse.findFirstOrThrow();
     expect(saved.answers).toEqual({ [ids[0]]: 1, [ids[1]]: [0, 2], [ids[2]]: 4, [ids[3]]: 'วิศวะ' });
   });

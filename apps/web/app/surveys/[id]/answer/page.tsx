@@ -26,7 +26,7 @@ function AnswerForm({ id }: { id: string }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [done, setDone] = useState<{ reward: number; balance: number } | null>(null);
+  const [done, setDone] = useState<{ reward: number; balance: number; noCoin?: boolean } | null>(null);
 
   useEffect(() => {
     Promise.all([api<SurveyForm>(`/surveys/${id}/form`), api<{ isOwner: boolean }>(`/surveys/${id}`)])
@@ -61,7 +61,7 @@ function AnswerForm({ id }: { id: string }) {
     }
     setError(''); setLoading(true);
     try {
-      const r = await post<{ reward: number; balance: number }>(`/surveys/${id}/responses`, { answers });
+      const r = await post<{ reward: number; balance: number; noCoin?: boolean }>(`/surveys/${id}/responses`, { answers });
       setDone(r);
       reload();
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -77,7 +77,9 @@ function AnswerForm({ id }: { id: string }) {
         <Card className="flex flex-col items-center gap-3 py-12 text-center">
           <span className="flex size-14 items-center justify-center rounded-full bg-success-soft text-success"><CheckCircle2 className="size-8" /></span>
           <h1 className="text-xl font-extrabold">{t('Thanks for helping with this research!', 'ขอบคุณที่ช่วยงานวิจัย!')}</h1>
-          <p className="flex items-center gap-1.5 text-sm"><Coins className="size-4 text-primary" />{t('You received', 'ได้รับ')} <b>{done.reward} <CoinWord /></b> · {t('balance', 'คงเหลือ')} {done.balance.toLocaleString()} <CoinWord /></p>
+          {done.noCoin
+            ? <p className="text-sm text-muted-foreground">{t('Thanks! Verify your @cmu.ac.th email to earn Coin next time.', 'ขอบคุณที่ช่วยตอบ! ยืนยันอีเมล @cmu.ac.th เพื่อรับเหรียญครั้งต่อไป')} <Link href="/me#cmu" className="font-bold text-primary underline">{t('Verify now', 'ยืนยันเลย')}</Link></p>
+            : <p className="flex items-center gap-1.5 text-sm"><Coins className="size-4 text-primary" />{t('You received', 'ได้รับ')} <b>{done.reward} <CoinWord /></b> · {t('balance', 'คงเหลือ')} {done.balance.toLocaleString()} <CoinWord /></p>}
           <div className="mt-2 flex gap-2">
             <Link href="/surveys" className={buttonCls('primary', 'sm')}>{t('Answer another survey', 'ทำแบบสอบถามอื่นต่อ')}</Link>
             <Link href={`/surveys/${id}`} className={buttonCls('outline', 'sm')}>{t('Back to the survey', 'กลับไปหน้าแบบสอบถาม')}</Link>

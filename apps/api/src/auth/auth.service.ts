@@ -1,8 +1,8 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomInt } from 'crypto';
-import { Prisma, SYSTEM_WALLETS, User } from '@tembo/db';
-import { COIN_RULES, bi, PASSWORD_RULES, RequestOtpResponse } from '@tembo/shared';
+import { Prisma, User } from '@tembo/db';
+import { bi, PASSWORD_RULES, RequestOtpResponse } from '@tembo/shared';
 import { hashPassword, verifyPassword } from './password';
 import { config } from '../config';
 import { LedgerService } from '../ledger/ledger.service';
@@ -112,16 +112,8 @@ export class AuthService {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const user = await tx.user.create({ data: { email, referralCode: code, referredById: referrer?.id } });
-          const wallet = await tx.wallet.create({ data: { kind: 'USER', userId: user.id } });
-          await this.ledger.post(tx, {
-            type: 'SIGNUP_BONUS',
-            idempotencyKey: `signup:${user.id}`,
-            memo: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'),
-            entries: [
-              { walletId: SYSTEM_WALLETS.MINT, delta: -COIN_RULES.SIGNUP_BONUS },
-              { walletId: wallet.id, delta: COIN_RULES.SIGNUP_BONUS },
-            ],
-          });
+          await tx.wallet.create({ data: { kind: 'USER', userId: user.id } });
+          // โบนัสสมัครให้ตอนยืนยันอีเมล มช. (UsersService.confirmCmuVerification) — คนภายนอกใช้งานได้แต่ไม่ได้เหรียญ
           return user;
         });
       } catch (e) {

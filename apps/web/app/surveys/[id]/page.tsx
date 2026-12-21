@@ -9,7 +9,7 @@ import { AppShell, useMe } from '@/components/shell';
 import { ExternalOwnerSetup, ExternalRespond } from '@/components/survey/external';
 import { ScriptOwnerSetup, ScriptRespond } from '@/components/survey/script';
 import { SurveyCover } from '@/components/survey/card';
-import { Badge, Button, buttonCls, Card, ErrorText, fmtDate, inputCls, Notice, Progress, Spinner, StatusBadge } from '@/components/ui';
+import { Badge, Button, buttonCls, Card, ErrorText, fmtDate, inputCls, Notice, Progress, Spinner, StatusBadge, VerifiedBadge } from '@/components/ui';
 
 export default function SurveyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -54,7 +54,7 @@ function SurveyView({ id }: { id: string }) {
           <div className="min-w-0 flex-1">
             <div className="mb-2 flex gap-1.5"><StatusBadge status={s.status} />{s.isOwner && <Badge tone="outline">{t('Yours', 'ของคุณ')}</Badge>}</div>
             <h1 className="text-xl leading-snug font-extrabold">{s.title}</h1>
-            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"><span>{s.ownerName ?? t('Anonymous', 'ไม่ระบุชื่อ')}{s.ownerFaculty && (lang === 'th' ? ` · คณะ${s.ownerFaculty}` : ` · ${p(facultyLabel(s.ownerFaculty))}`)}</span>{!s.isOwner && <Link href={`/chat/u/${s.ownerId}`} className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"><MessageCircle className="size-3.5" />{t('Message', 'ทักแชท')}</Link>}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"><span className="inline-flex items-center gap-1">{s.ownerName ?? t('Anonymous', 'ไม่ระบุชื่อ')}{s.ownerVerified && <VerifiedBadge size={14} />}</span><span>{s.ownerFaculty && (lang === 'th' ? `คณะ${s.ownerFaculty}` : p(facultyLabel(s.ownerFaculty)))}</span>{!s.isOwner && <Link href={`/chat/u/${s.ownerId}`} className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"><MessageCircle className="size-3.5" />{t('Message', 'ทักแชท')}</Link>}</p>
           </div>
           <Badge tone="solid" className="px-3 py-1 text-sm">{s.rewardMode === 'DRAW' ? <><Gift />{t(`Win up to ${s.rewardPerResponse} Coin`, `ลุ้นสูงสุด ${s.rewardPerResponse} เหรียญ`)}</> : <><Coins />{t(`${s.rewardPerResponse} Coin / person`, `${s.rewardPerResponse} เหรียญ / คน`)}</>}</Badge>
         </div>
@@ -72,6 +72,7 @@ function SurveyView({ id }: { id: string }) {
           <span className="flex items-center gap-1.5"><Users />{s.rewardMode === 'DRAW' ? t(`${s.payableResponses} spots left`, `รับอีก ${s.payableResponses} คน`) : t(`${s.payableResponses} rewards left`, `รับรางวัลได้อีก ${s.payableResponses} คน`)}</span>
           {s.category && <span className="flex items-center gap-1.5"><Shapes />{p(SURVEY_CATEGORIES[s.category])}</span>}
           {s.estMinutes && <span className="flex items-center gap-1.5"><Clock3 />{p(estMinutesLabel(s.estMinutes) ?? '')}</span>}
+          {s.verifiedOnly && <span className="flex items-center gap-1.5 font-bold text-[#1d9bf0]"><VerifiedBadge size={16} />{t('CMU students only', 'เฉพาะนักศึกษา มช.')}</span>}
           {(s.eligibleFaculties.length > 0 || s.eligibleYears.length > 0) && (
             <span className="flex items-center gap-1.5"><UserCheck />
               {[s.eligibleFaculties.length ? s.eligibleFaculties.map((f) => p(facultyLabel(f))).join(', ') : null, s.eligibleYears.length ? t(`Year ${s.eligibleYears.join(', ')}`, `ปี ${s.eligibleYears.join(', ')}`) : null].filter(Boolean).join(' · ')}
@@ -81,6 +82,9 @@ function SurveyView({ id }: { id: string }) {
       </Card>
 
       {msg && <Notice tone="success">{msg}</Notice>}
+      {!s.isOwner && s.status !== 'CLOSED' && s.canRespond && !s.hasResponded && s.noCoinReason && (
+        <Notice tone="warning">{s.noCoinReason} · <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></Notice>
+      )}
 
       {s.isOwner && s.status !== 'CLOSED' && s.externalVerify === 'CODE' && <ExternalOwnerSetup s={s} />}
       {s.isOwner && s.status !== 'CLOSED' && s.externalVerify === 'SCRIPT' && <ScriptOwnerSetup s={s} reload={load} />}
@@ -88,7 +92,7 @@ function SurveyView({ id }: { id: string }) {
       {!s.isOwner && s.externalVerify === 'SCRIPT' && (s.hasResponded || (s.status !== 'CLOSED' && s.canRespond)) && <ScriptRespond s={s} reload={() => { load(); reloadMe(); }} />}
 
       {!s.isOwner && s.status !== 'CLOSED' && s.externalVerify === 'CODE' && s.canRespond && (
-        <ExternalRespond s={s} onDone={(r) => done(t(`Confirmed! You received ${r} Coin`, `ยืนยันการตอบแล้ว ได้รับ ${r} เหรียญ`))} />
+        <ExternalRespond s={s} onDone={(r) => done(r > 0 ? t(`Confirmed! You received ${r} Coin`, `ยืนยันการตอบแล้ว ได้รับ ${r} เหรียญ`) : t('Response confirmed. Thank you!', 'ยืนยันการตอบแล้ว ขอบคุณที่ช่วยตอบ'))} />
       )}
 
       {s.rewardMode === 'DRAW' && <DrawCard s={s} />}
@@ -99,7 +103,7 @@ function SurveyView({ id }: { id: string }) {
           {s.hasResponded ? <p className="flex items-center gap-2 text-sm text-success"><CheckCircle2 className="size-4" />{t('You have answered', 'คุณตอบแล้ว')}</p>
             : s.canRespond ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground">{t(`${s.questionCount} questions · get ${s.rewardPerResponse} Coin instantly when you finish`, `${s.questionCount} ข้อ · ตอบครบรับ ${s.rewardPerResponse} เหรียญทันที`)}</p>
+                <p className="text-sm text-muted-foreground">{s.noCoinReason ? t(`${s.questionCount} questions`, `${s.questionCount} ข้อ`) : t(`${s.questionCount} questions · get ${s.rewardPerResponse} Coin instantly when you finish`, `${s.questionCount} ข้อ · ตอบครบรับ ${s.rewardPerResponse} เหรียญทันที`)}</p>
                 <Link href={`/surveys/${s.id}/answer`} className={buttonCls('primary')}>{t('Start survey', 'เริ่มทำแบบสอบถาม')}</Link>
               </div>
             )

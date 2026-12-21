@@ -6,7 +6,7 @@ import type { ConversationSummary } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { AppShell } from '@/components/shell';
 import { ChatAvatar, shortTime } from '@/components/chat/ui';
-import { cx, EmptyState, Spinner } from '@/components/ui';
+import { cx, EmptyState, Spinner, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 export default function ChatInboxPage() {
@@ -76,7 +76,7 @@ function Row({ c }: { c: ConversationSummary }) {
       <Link href={`/chat/${c.id}`} className="flex items-center gap-3 px-3.5 py-3 hover:bg-lavender-soft/60">
         <ChatAvatar user={c.other} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-extrabold">{c.other.name}</p>
+          <p className="flex items-center gap-1 text-sm font-extrabold"><span className="truncate">{c.other.name}</span>{c.other.verified && <VerifiedBadge size={14} />}</p>
           <p className={cx('truncate text-xs', unread ? 'font-bold text-foreground' : 'text-muted-foreground')}>{preview}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">

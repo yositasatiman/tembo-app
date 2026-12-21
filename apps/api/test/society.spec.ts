@@ -47,7 +47,8 @@ describe('Society', () => {
     const b = await person('Bob', ['ดนตรี']);
     const c = await person('Carol', ['ดนตรี']);
     const unverified = await person('New', ['ดนตรี'], { cmu: false });
-    await unverified.agent.post('/society/requests').send({ userId: a.user.id }).expect(403);
+    const d = await person('Dan', ['ดนตรี']);
+    await unverified.agent.post('/society/requests').send({ userId: d.user.id }).expect(200);
     await a.agent.post('/society/requests').send({ userId: a.user.id }).expect(400);
 
     const pr = (await a.agent.post('/society/requests').send({ userId: b.user.id, message: 'เจอกันที่ชมรม' }).expect(200)).body;

@@ -13,7 +13,7 @@ import { api, post } from '@/lib/api';
 import { useMe } from '@/components/shell';
 import { useAds } from '@/components/ads';
 import { useChatPopup } from '@/components/chat/popup';
-import { cx, ErrorText } from '@/components/ui';
+import { cx, ErrorText, VerifiedBadge } from '@/components/ui';
 import { CoinWord, useT } from '@/lib/i18n';
 
 /**
@@ -306,7 +306,7 @@ function ChatPanel() {
         <Link key={c.id} href={`/chat/${c.id}`} onClick={(e) => { if (window.matchMedia('(min-width: 768px)').matches) { e.preventDefault(); popup.open(c.id); } }} className={cx(card, 'flex items-center gap-3 p-3 hover:ring-2 hover:ring-primary/20')}>
           <span className={cx('flex size-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold', AV[i % 3])}>{c.other.name.slice(0, 1).toUpperCase()}</span>
           <span className="min-w-0 flex-1 leading-tight">
-            <span className="flex items-center justify-between gap-2"><b className="truncate text-sm">{c.other.name}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>
+            <span className="flex items-center justify-between gap-2"><b className="flex min-w-0 items-center gap-1 text-sm"><span className="truncate">{c.other.name}</span>{c.other.verified && <VerifiedBadge size={13} />}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>
             <span className="flex items-center justify-between gap-2">
               <span className="truncate text-xs text-muted-foreground">{c.incoming ? t('Wants to chat with you', 'ส่งคำขอแชทมา') : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || t('Shared an activity', 'แชร์กิจกรรม')}` : ''}</span>
               {c.unread > 0 && <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">{c.unread}</span>}
@@ -346,7 +346,7 @@ export function VerifyNotice() {
   return (
     <div className="flex items-center gap-2.5 rounded-2xl bg-[#fde3e3] px-4 py-3 text-xs text-indigo">
       <ShieldAlert className="size-5 shrink-0 text-destructive" />
-      <span><b className="text-destructive">{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to unlock exclusive benefits.', 'เพื่อปลดล็อกสิทธิพิเศษ')} <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></span>
+      <span><b className="text-destructive">{t('Verify your @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th')}</b> {t('to get the blue verified badge, a 100 Coin welcome bonus and Coin rewards.', 'เพื่อรับติ๊กฟ้า โบนัส 100 เหรียญ และรับเหรียญจากกิจกรรมต่าง ๆ')} <Link href="/me#cmu" className="font-bold underline">{t('Verify now', 'ยืนยันเลย')}</Link></span>
     </div>
   );
 }

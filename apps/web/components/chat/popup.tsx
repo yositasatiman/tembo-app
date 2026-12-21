@@ -6,7 +6,7 @@ import { AlertCircle, Check, CheckCheck, Maximize2, MessageCircle, Minus, SendHo
 import type { ChatMessageItem, ConversationDetail, ConversationSummary } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { ChatAvatar, clockTime, initialsOf, SharedActivityCard, shortTime } from '@/components/chat/ui';
-import { cx } from '@/components/ui';
+import { cx, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 /**
@@ -173,8 +173,8 @@ function ChatWindow({ id, onMin, onClose }: { id: string; onMin: () => void; onC
         <button type="button" onClick={onMin} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-lavender-soft">
           {c ? <ChatAvatar user={c.other} size="sm" /> : <span className="size-9 rounded-full bg-lavender" />}
           <span className="min-w-0 leading-tight">
-            <b className="block truncate text-[15px]">{c?.other.name ?? '…'}</b>
-            <span className="block truncate text-[11px] text-muted-foreground">{c?.other.online ? t('Active now', 'ใช้งานอยู่') : c?.other.verified ? t('CMU student', 'นักศึกษา มช.') : ''}</span>
+            <b className="flex items-center gap-1 text-[15px]"><span className="truncate">{c?.other.name ?? '…'}</span>{c?.other.verified && <VerifiedBadge size={14} />}</b>
+            <span className="block truncate text-[11px] text-muted-foreground">{c?.other.online ? t('Active now', 'ใช้งานอยู่') : c?.other.verified ? t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว') : ''}</span>
           </span>
         </button>
         <Link href={`/chat/${id}`} onClick={onClose} title={t('Open in full chat', 'เปิดในหน้าแชท')} aria-label={t('Open in full chat', 'เปิดในหน้าแชท')} className="rounded-full p-2 text-primary hover:bg-lavender-soft"><Maximize2 className="size-4" /></Link>
@@ -189,7 +189,7 @@ function ChatWindow({ id, onMin, onClose }: { id: string; onMin: () => void; onC
         {c && (
           <div className="flex flex-col items-center gap-1 pb-3 text-center">
             <ChatAvatar user={c.other} size="lg" />
-            <b className="text-[15px]">{c.other.name}</b>
+            <b className="inline-flex items-center gap-1 text-[15px]">{c.other.name}{c.other.verified && <VerifiedBadge size={15} />}</b>
             {c.intro && <p className="max-w-[240px] text-xs text-muted-foreground">“{c.intro}”</p>}
           </div>
         )}
@@ -273,7 +273,7 @@ export function ChatMenu({ onPick }: { onPick: () => void }) {
               <button key={c.id} type="button" onClick={() => { open(c.id); onPick(); }} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-lavender-soft">
                 <ChatAvatar user={c.other} />
                 <span className="min-w-0 flex-1 leading-tight">
-                  <b className={cx('block truncate text-sm', c.unread ? 'text-indigo' : 'font-bold')}>{c.other.name}</b>
+                  <b className={cx('flex items-center gap-1 text-sm', c.unread ? 'text-indigo' : 'font-bold')}><span className="truncate">{c.other.name}</span>{c.other.verified && <VerifiedBadge size={13} />}</b>
                   <span className={cx('block truncate text-xs', c.unread || c.incoming ? 'font-bold text-indigo' : 'text-muted-foreground')}>
                     {c.incoming ? t('Wants to chat with you', 'ส่งคำขอแชทมา') : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || t('Shared an activity', 'แชร์กิจกรรม')} · ${shortTime(c.lastMessageAt, t)}` : ''}
                   </span>

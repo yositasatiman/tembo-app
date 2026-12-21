@@ -148,7 +148,7 @@ export class SocietyService {
     if (userId === me) throw new BadRequestException(bi('You can’t add yourself', 'เพิ่มตัวเองเป็นเพื่อนไม่ได้'));
     const [self, other] = await Promise.all([this.prisma.user.findUnique({ where: { id: me } }), this.prisma.user.findUnique({ where: { id: userId } })]);
     if (!other || !other.displayName) throw new NotFoundException(NOT_FOUND);
-    if (!self?.cmuVerifiedAt) throw new ForbiddenException(bi('Verify your @cmu.ac.th email to add friends', 'ยืนยันอีเมล @cmu.ac.th ก่อนจึงจะเพิ่มเพื่อนได้'));
+    if (!self) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
     if ((await this.blockedIds(me)).has(userId)) throw new ForbiddenException(bi('You can’t add this person', 'เพิ่มผู้ใช้นี้เป็นเพื่อนไม่ได้'));
     const key = this.pair(me, userId);
     const f = await this.prisma.friendship.findUnique({ where: { aId_bId: key } });

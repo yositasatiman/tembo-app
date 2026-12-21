@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { BadgeCheck, BookOpen, CalendarDays, GraduationCap, Pencil, SlidersHorizontal, Star, Users, Wallet, X } from 'lucide-react';
+import { BookOpen, CalendarDays, GraduationCap, Pencil, SlidersHorizontal, Star, Users, Wallet, X } from 'lucide-react';
 import {
   TUTOR_FILTERS, TUTOR_SUBJECT_LABEL, TUTOR_SUBJECTS, type DraftSummary, type TutorBoard, type TutorBookingItem, type TutorFilter, type TutorPostSummary,
 } from '@tembo/shared';
@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
 import { HomeLayout } from '@/components/home-layout';
 import { BookingCard, fmtSlot, RatingLine, TutorAvatar, TutorCard } from '@/components/tutor/ui';
-import { cx, EmptyState, Spinner } from '@/components/ui';
+import { cx, EmptyState, Spinner, VerifiedBadge } from '@/components/ui';
 import { useT, CoinWord } from '@/lib/i18n';
 
 /** เมนู Tutor: All (รายชื่อติวเตอร์) / Classes (คลาสเรียน) / My Bookings / My Classes */
@@ -133,7 +133,7 @@ function TutorPersonCard({ g, onOpen }: { g: TutorGroup; onOpen: () => void }) {
       <div className="flex items-start gap-3">
         <TutorAvatar name={g.tutor.name} />
         <div className="min-w-0 flex-1">
-          <Link href={`/society/u/${g.tutor.id}`} className="flex items-center gap-1 text-[15px] font-extrabold hover:text-primary">{g.tutor.name}{g.tutor.verified && <BadgeCheck className="size-4 shrink-0 text-success" />}</Link>
+          <Link href={`/society/u/${g.tutor.id}`} className="flex items-center gap-1 text-[15px] font-extrabold hover:text-primary">{g.tutor.name}{g.tutor.verified && <VerifiedBadge size={16} />}</Link>
           <RatingLine rating={g.rating} count={g.count} />
         </div>
         <div className="shrink-0 text-right leading-tight">
