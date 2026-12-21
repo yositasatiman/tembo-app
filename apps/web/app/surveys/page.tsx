@@ -7,6 +7,7 @@ import { EST_MINUTES, SURVEY_CATEGORIES, SURVEY_HISTORY_LABEL, type DraftSummary
 import { api } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
+import { HomeLayout } from '@/components/home-layout';
 import { SurveyCard } from '@/components/survey/card';
 import { Select } from '@/components/form';
 import { buttonCls, cx, EmptyState, fmtDate, Progress, Spinner, Toast } from '@/components/ui';
@@ -77,7 +78,7 @@ function applyFilters(rows: SurveySummary[], f: Filters) {
 }
 
 export default function SurveysPage() {
-  return <AppShell><Suspense fallback={<Spinner />}><Surveys /></Suspense></AppShell>;
+  return <AppShell wide><Suspense fallback={<Spinner />}><HomeLayout><Surveys /></HomeLayout></Suspense></AppShell>;
 }
 
 /** Figma: SURVEY / discovery */

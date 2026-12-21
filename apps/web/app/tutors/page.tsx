@@ -8,6 +8,7 @@ import {
 } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
+import { HomeLayout } from '@/components/home-layout';
 import { BookingCard, fmtSlot, RatingLine, TutorAvatar, TutorCard } from '@/components/tutor/ui';
 import { cx, EmptyState, Spinner } from '@/components/ui';
 import { useT, CoinWord } from '@/lib/i18n';
@@ -22,7 +23,7 @@ const LEGACY: Record<string, TutorFilter> = { class: 'myclasses', board: 'myclas
 const FILTER_KEYS = ['subject', 'mode', 'when', 'part', 'minRating', 'maxPrice', 'sort'] as const;
 
 export default function TutorsPage() {
-  return <AppShell><Suspense fallback={<Spinner />}><Tutors /></Suspense></AppShell>;
+  return <AppShell wide><Suspense fallback={<Spinner />}><HomeLayout><Tutors /></HomeLayout></Suspense></AppShell>;
 }
 
 /** Figma: TUTOR / Browse + SEARCH / Tutor Filters */

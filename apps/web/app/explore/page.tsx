@@ -7,7 +7,7 @@ import { EXPLORE_SORTS, type ExploreSort, type FeedItem } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
 import { useAds, withFeatured } from '@/components/ads';
-import { HomeLayout, InFeedAd, VerifyNotice } from '@/components/home-layout';
+import { HomeLayout, VerifyNotice } from '@/components/home-layout';
 import { FeedList, itemText } from '@/components/feed-list';
 import { EmptyState, Spinner, Toast } from '@/components/ui';
 import { useT } from '@/lib/i18n';
@@ -55,7 +55,7 @@ function Explore() {
         q ? <EmptyState icon={<Search />} title={t('No results', 'ไม่พบผลลัพธ์')} text={t('Try another keyword', 'ลองค้นด้วยคำอื่น')} />
           : sort === 'saved' ? <EmptyState icon={<Bookmark />} title={t('Nothing saved yet', 'ยังไม่มีรายการที่บันทึก')} text={t('Tap the bookmark on a survey, event or tutor to keep it here.', 'กดรูปบุ๊กมาร์กบนแบบสอบถาม กิจกรรม หรือติวเตอร์ เพื่อเก็บไว้ที่นี่')} />
             : <EmptyState icon={<Compass />} title={t('Nothing here yet', 'ยังไม่มีรายการ')} text={t('Be the first to post something!', 'ลองเป็นคนแรกที่โพสต์')} action={<Link href="/create" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Create', 'สร้าง')}</Link>} />
-      ) : <FeedList items={list} showReason={sort === 'closing'} onToast={setToast} insert={{ after: 1, node: <InFeedAd /> }} />}
+      ) : <FeedList items={list} showReason={sort === 'closing'} onToast={setToast} />}
       {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
     </HomeLayout>
   );

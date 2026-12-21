@@ -8,7 +8,7 @@ import { useT } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs, useMe } from '@/components/shell';
 import { useAds, withFeatured } from '@/components/ads';
-import { HomeLayout, InFeedAd, VerifyNotice } from '@/components/home-layout';
+import { HomeLayout, VerifyNotice } from '@/components/home-layout';
 import { FeedList } from '@/components/feed-list';
 import { EmptyState, Spinner, Toast } from '@/components/ui';
 
@@ -60,7 +60,7 @@ function Feed() {
         tab === 'foryou'
           ? <EmptyState icon={<Sparkles />} title={t('Nothing new yet', 'ยังไม่มีโพสต์ใหม่')} text={t('You are all caught up. Explore everything or pick more interests.', 'ดูครบแล้ว ลองไปที่หน้าทั้งหมด หรือเลือกความสนใจเพิ่ม')} action={<Link href="/explore" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Explore everything', 'ดูทั้งหมด')}</Link>} />
           : <EmptyState icon={tab === 'faculty' ? <GraduationCap /> : <Building2 />} title={tab === 'faculty' ? t('No faculty posts yet', 'ยังไม่มีโพสต์ของคณะ') : t('No university posts yet', 'ยังไม่มีโพสต์จากมหาวิทยาลัย')} text={t('Check back soon.', 'แวะมาดูใหม่เร็ว ๆ นี้')} />
-      ) : <FeedList items={shown} showReason={tab === 'foryou'} onToast={setToast} insert={{ after: 1, node: <InFeedAd /> }} />}
+      ) : <FeedList items={shown} showReason={tab === 'foryou'} onToast={setToast} />}
       {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
     </HomeLayout>
   );

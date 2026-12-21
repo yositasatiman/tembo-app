@@ -6,6 +6,7 @@ import { CalendarDays, FilePen, SlidersHorizontal, Trash2, X } from 'lucide-reac
 import { bi, EVENT_FILTERS, pick, type DraftSummary, type EventFilter, type EventSummary } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
+import { HomeLayout } from '@/components/home-layout';
 import { EventCard } from '@/components/event/card';
 import { Select } from '@/components/form';
 import { buttonCls, cx, EmptyState, fmtDate, Spinner, Toast } from '@/components/ui';
@@ -86,7 +87,7 @@ function applyFilters(rows: EventSummary[], f: Filters) {
 }
 
 export default function EventsPage() {
-  return <AppShell><Suspense fallback={<Spinner />}><Events /></Suspense></AppShell>;
+  return <AppShell wide><Suspense fallback={<Spinner />}><HomeLayout><Events /></HomeLayout></Suspense></AppShell>;
 }
 
 /** Figma: EVENT / Browse */

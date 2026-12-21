@@ -1483,13 +1483,12 @@ export interface TodoItem {
 export interface TodoResponse { items: TodoItem[]; pending: number }
 
 // ───────── สนใจลงโฆษณา → ส่งข้อความหาแอดมิน ─────────
-export const AD_PLACEMENTS = ['TOP_BANNER', 'SIDEBAR', 'IN_FEED', 'FEATURED', 'NOT_SURE'] as const;
+/** ตำแหน่งที่ผู้ลงโฆษณาเลือกได้ (การปักหมุดโพสต์ไว้บนสุดเป็นของแอดมินเท่านั้น) */
+export const AD_PLACEMENTS = ['TOP_BANNER', 'SIDEBAR', 'NOT_SURE'] as const;
 export type AdPlacement = (typeof AD_PLACEMENTS)[number];
 export const AD_PLACEMENT_LABEL: Record<AdPlacement, string> = {
   TOP_BANNER: bi('Top banner (full width)', 'แบนเนอร์บนสุด (เต็มความกว้าง)'),
-  SIDEBAR: bi('Side box 300 × 250', 'กล่องด้านข้าง 300 × 250'),
-  IN_FEED: bi('Card inside the feed', 'การ์ดแทรกในฟีด'),
-  FEATURED: bi('Pin my post on top', 'ปักหมุดโพสต์ของฉันไว้บนสุด'),
+  SIDEBAR: bi('Side box 300 × 250 (stays on screen)', 'กล่องด้านข้าง 300 × 250 (แสดงค้างขณะเลื่อน)'),
   NOT_SURE: bi('Not sure yet', 'ยังไม่แน่ใจ ขอคำแนะนำ'),
 };
 export const adInquirySchema = z.object({
