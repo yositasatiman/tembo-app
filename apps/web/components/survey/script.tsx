@@ -59,8 +59,9 @@ export function ScriptOwnerSetup({ s, reload }: { s: SurveyDetail; reload: () =>
       </div>
       <ol className="space-y-4 text-sm">
         <SetupStep n={1}>
-          {t('Open your form in', 'เปิดฟอร์มของคุณใน')} <a href="https://docs.google.com/forms" target="_blank" rel="noopener noreferrer" className="font-bold text-primary underline">Google Forms</a>
+          {t('Open your form in', 'เปิดฟอร์มของคุณใน')} <a href={formEditUrl(s.externalUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-bold text-primary underline">Google Forms<ExternalLink className="size-3.5" /></a>
           {t(' (edit mode) → the ', ' (โหมดแก้ไข) → เมนู ')}<b>⋮</b>{t(' menu at the top right → ', ' มุมขวาบน → ')}<b>{t('Script editor', 'ตัวแก้ไขสคริปต์')}</b>
+          {!isEditUrl(s.externalUrl) && <p className="mt-1 text-xs text-muted-foreground">{t('The link opens your form. If you see the answer page, press the pencil ✎ (Edit) at the top right first.', 'ลิงก์จะเปิดฟอร์มของคุณ ถ้าขึ้นเป็นหน้าตอบฟอร์ม ให้กดไอคอนดินสอ ✎ (แก้ไข) มุมขวาบนก่อน')}</p>}
           <span className="mt-2 flex w-fit items-center gap-2 rounded-xl border border-border bg-white px-3 py-1.5 text-xs text-muted-foreground">
             {t('It opens a new tab called', 'จะเปิดแท็บใหม่ชื่อ')}
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -105,6 +106,16 @@ export function ScriptOwnerSetup({ s, reload }: { s: SurveyDetail; reload: () =>
       <p className="text-xs text-muted-foreground">{t('The code contains this survey’s secret key. Do not share it.', 'โค้ดมีรหัสลับของแบบสอบถามนี้ อย่าแชร์ให้คนอื่น')}</p>
     </Card>
   );
+}
+
+/** ลิงก์ฟอร์มที่ผู้โพสต์วางไว้: ลิงก์แก้ไข (/forms/d/<id>/…) → เปิดโหมดแก้ไขตรง ๆ · ลิงก์เผยแพร่ (/d/e/…, forms.gle) → เปิดฟอร์มนั้น */
+function isEditUrl(url: string | null) {
+  return !!url && /^https:\/\/docs\.google\.com\/forms\/(u\/\d+\/)?d\/(?!e\/)[\w-]+/.test(url);
+}
+function formEditUrl(url: string | null) {
+  if (!url) return 'https://docs.google.com/forms';
+  const m = url.match(/^(https:\/\/docs\.google\.com\/forms\/(?:u\/\d+\/)?d\/(?!e\/)[\w-]+)/);
+  return m ? `${m[1]}/edit` : url;
 }
 
 /** รูปปุ่มจริงใน Apps Script วางในบรรทัดข้อความ */
