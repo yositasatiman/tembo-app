@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Copy, ExternalLink, Gift, Hourglass, Plug, RefreshCw } from 'lucide-react';
+import { Check, CheckCircle2, Copy, ExternalLink, Gift, Hourglass, Play, Plug, RefreshCw } from 'lucide-react';
 import type { ExternalStartResponse, SurveyDetail } from '@tembo/shared';
 import { post } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -76,7 +76,7 @@ export function ScriptOwnerSetup({ s, reload }: { s: SurveyDetail; reload: () =>
         </SetupStep>
         <SetupStep n={3}>
           {t('Make sure the function next to the Run button is ', 'ดูให้ช่องเลือกฟังก์ชันข้างปุ่มเรียกใช้เป็น ')}<code className="rounded bg-lavender-soft px-1.5 font-bold">setup</code>
-          {t(', then press', ' แล้วกด')} <Icon src="/apps-script/run.png" alt={t('Run', 'เรียกใช้')} w={64} h={21} />
+          {t(', then press', ' แล้วกด')} <RunButton label={t('Run', 'เรียกใช้')} />
           <p className="mt-1 text-xs text-muted-foreground">{t('The script adds a “TEMBO code” question to your form for you.', 'สคริปต์จะเพิ่มคำถาม “รหัส TEMBO” ในฟอร์มให้เอง')}</p>
         </SetupStep>
         <SetupStep n={4}>
@@ -111,6 +111,15 @@ export function ScriptOwnerSetup({ s, reload }: { s: SurveyDetail; reload: () =>
 function Icon({ src, alt, w, h }: { src: string; alt: string; w: number; h: number }) {
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt={alt} width={w} height={h} className="mx-0.5 inline-block rounded border border-border bg-white align-middle" style={{ width: w, height: h }} />;
+}
+
+/** ปุ่ม ▷ เรียกใช้ / ▷ Run ของ Apps Script (ทำเป็นตัวหนังสือให้เปลี่ยนตามภาษาได้) */
+function RunButton({ label }: { label: string }) {
+  return (
+    <span className="mx-0.5 inline-flex items-center gap-1 rounded border border-border bg-white px-1.5 py-0.5 align-middle text-xs font-medium text-[#3c4043]">
+      <Play className="size-3 fill-current" strokeWidth={2.5} />{label}
+    </span>
+  );
 }
 
 function SetupStep({ n, children }: { n: number; children: React.ReactNode }) {
