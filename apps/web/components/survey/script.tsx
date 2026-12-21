@@ -88,7 +88,7 @@ export function ScriptOwnerSetup({ s, reload }: { s: SurveyDetail; reload: () =>
               [t('Advanced', 'ขั้นสูง'), t('if you see “Google hasn’t verified this app”', 'ถ้าขึ้นว่า “Google ไม่ได้ยืนยันแอปนี้”')],
               [t('Go to Untitled project (unsafe)', 'ไปที่ โครงการไม่มีชื่อ (ไม่ปลอดภัย)'), t('(the script is your own, so this is fine)', '(สคริปต์เป็นของคุณเอง กดได้ปลอดภัย)')],
               [t('Select all', 'เลือกทั้งหมด'), t('to tick every permission', 'ให้ติ๊กครบทุกสิทธิ์')],
-              [t('Continue', 'ไปต่อ'), ''],
+              [t('Continue', 'ดำเนินการต่อ'), ''],
             ].map(([btn, note], k) => (
               <li key={k} className="flex flex-wrap items-center gap-1.5 text-[13px]">
                 <span className="w-4 shrink-0 text-xs font-extrabold text-primary">{k + 1}.</span>
