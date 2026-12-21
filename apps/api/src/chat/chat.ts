@@ -58,7 +58,10 @@ export class ChatService {
     const blocks = await this.prisma.userBlock.findMany({ where: { OR: [{ blockerId: me }, { blockedId: me }] } });
     const hide = [me, ...blocks.map((b) => (b.blockerId === me ? b.blockedId : b.blockerId))];
     const rows = await this.prisma.user.findMany({
-      where: { id: { notIn: hide }, displayName: { contains: term, mode: 'insensitive' } },
+      where: {
+        id: { notIn: hide }, displayName: { not: null },
+        OR: [{ displayName: { contains: term, mode: 'insensitive' } }, ...(term.includes('@') ? [{ email: term.toLowerCase() }, { cmuEmail: term.toLowerCase() }] : [])],
+      },
       select: userSelect, orderBy: { displayName: 'asc' }, take: 20,
     });
     return rows.map((u) => this.chatUser(u));

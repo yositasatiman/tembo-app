@@ -47,7 +47,7 @@ function Browse() {
       </div>
       <label className="flex h-11 items-center gap-2 rounded-2xl bg-card px-3.5 shadow-card">
         <Search className="size-4 text-muted-foreground" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search students, interests or skills', 'ค้นหาชื่อ ความสนใจ หรือทักษะ')} placeholder={t('Search students, interests or skills', 'ค้นหาชื่อ ความสนใจ หรือทักษะ')} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search students, interests or skills', 'ค้นหาชื่อ ความสนใจ หรือทักษะ')} placeholder={t('Search name, interests, skills or full email', 'ค้นหาชื่อ ความสนใจ ทักษะ หรืออีเมลเต็ม')} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
       </label>
       <div className="flex gap-2">{SOCIETY_FILTERS.map((f) => <Chip key={f} active={filter === f} onClick={() => router.replace(f === 'best' ? '/society' : `/society?filter=${f}`, { scroll: false })}>{label[f]}</Chip>)}</div>
       {!me.discoverable && <p className="rounded-2xl bg-coin-soft p-3 text-xs">{t('You’re hidden from Society. Others can’t find you here.', 'คุณซ่อนโปรไฟล์จาก Society อยู่ คนอื่นจะค้นหาคุณในหน้านี้ไม่เจอ')} <Link href="/profile" className="font-bold underline">{t('Change', 'เปลี่ยน')}</Link></p>}

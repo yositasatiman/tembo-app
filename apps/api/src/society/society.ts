@@ -1,8 +1,9 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, Post, Query, UseGuards } from '@nestjs/common';
 import {
-  bi, CHAT_RULES, fmtDMYTime, FriendRelation, FriendRequestInput, friendRequestSchema, FriendsResponse, interestLabel, pick, SOCIETY_FILTERS,
+  bi, CHAT_RULES, fmtDMYTime, FriendRelation, FriendRequestInput, friendRequestSchema, FriendsResponse, interestLabel, INTERESTS, pick, SOCIETY_FILTERS,
   SocietyActivity, SocietyFilter, SocietyPerson, SocietyProfile, TUTOR_SUBJECT_LABEL, TutorSubject,
 } from '@tembo/shared';
+import type { Prisma } from '@tembo/db';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
 import { NotificationsService } from '../notifications/notifications';
@@ -70,17 +71,36 @@ export class SocietyService {
     const v = await this.viewer(me);
     const filter = SOCIETY_FILTERS.includes(q.filter as SocietyFilter) ? q.filter : 'best';
     const blocked = await this.blockedIds(me);
+    const term = q.q?.trim().slice(0, 80) ?? '';
+    const lc = term.toLowerCase();
+    // ค้นหาในฐานข้อมูลโดยตรง (ไม่ใช่กรองจาก 400 คนล่าสุด): ชื่อ สาขา คณะ ทักษะ ความสนใจ หรืออีเมลเต็ม
+    let match: Prisma.UserWhereInput | undefined;
+    if (term) {
+      const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const skillIds = (await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE EXISTS (SELECT 1 FROM unnest(skills) s WHERE s ILIKE ${like}) LIMIT 300`).map((r) => r.id);
+      const interestKeys = INTERESTS.filter((i) => [i, pick(interestLabel(i), 'en'), pick(interestLabel(i), 'th')].some((x) => x.toLowerCase().includes(lc)));
+      match = {
+        OR: [
+          { displayName: { contains: term, mode: 'insensitive' } },
+          { major: { contains: term, mode: 'insensitive' } },
+          { faculty: { contains: term, mode: 'insensitive' } },
+          ...(term.includes('@') ? [{ email: lc }, { cmuEmail: lc }] : []),
+          ...(interestKeys.length ? [{ interests: { hasSome: interestKeys } }] : []),
+          ...(skillIds.length ? [{ id: { in: skillIds } }] : []),
+        ],
+      };
+    }
     const rows = await this.prisma.user.findMany({
       where: {
-        id: { notIn: [me, ...blocked] }, discoverable: true, displayName: { not: null }, NOT: { interests: { isEmpty: true } },
+        id: { notIn: [me, ...blocked] }, discoverable: true, displayName: { not: null },
         ...(filter === 'faculty' && v.faculty ? { faculty: v.faculty } : {}),
         ...(filter === 'year' && v.studyYear ? { studyYear: v.studyYear } : {}),
+        ...(match ?? {}),
       },
       select: userSelect, orderBy: { lastSeenAt: { sort: 'desc', nulls: 'last' } }, take: 400,
     });
-    const term = q.q?.trim().toLowerCase();
-    const list = term ? rows.filter((u) => [u.displayName, u.major, u.faculty, ...u.skills, ...u.interests.flatMap((i) => [pick(interestLabel(i), 'en'), pick(interestLabel(i), 'th')])]
-      .some((x) => (x ?? '').toLowerCase().includes(term))) : rows;
+    const list = rows;
     const mine = await this.friendRows(me);
     const myFriends = new Set(mine.filter((f) => f.status === 'ACCEPTED').map((f) => this.otherId(f, me)));
     const sets = await this.friendSets(list.map((u) => u.id));
