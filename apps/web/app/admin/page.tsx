@@ -10,6 +10,7 @@ import { eventTimeShort } from '@/components/event/util';
 import { AdminRewards } from './rewards';
 import { GrantCoins } from './grant-coins';
 import { AdminTopups } from './topups';
+import { AdminNav, AdminSection } from './nav';
 import { AdminReports } from './reports';
 import { AdminDisputes } from './disputes';
 import { OfficialPosters } from './official';
@@ -25,22 +26,25 @@ interface PendingEvent {
 export default function AdminPage() {
   const { t } = useT();
   return (
-    <AppShell>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-[22px] font-extrabold tracking-tight">{t('Admin', 'แอดมิน')}</h1>
-          <p className="text-xs text-muted-foreground">{t('Review events, support requests, platform settings, ads and rewards', 'ตรวจกิจกรรม คำขอสนับสนุน ตั้งค่าแพลตฟอร์ม โฆษณา และร้านรางวัล')}</p>
+    <AppShell wide>
+      <div className="mx-auto max-w-[1120px] lg:grid lg:grid-cols-[232px_minmax(0,1fr)] lg:gap-8">
+        <AdminNav />
+        <div className="min-w-0 space-y-10">
+          <div>
+            <h1 className="text-[22px] font-extrabold tracking-tight">{t('Admin', 'แอดมิน')}</h1>
+            <p className="text-xs text-muted-foreground">{t('Review top-ups, events and support requests, and manage platform settings, ads and rewards', 'ตรวจคำขอเติมเหรียญ กิจกรรม และคำขอสนับสนุน รวมถึงตั้งค่าแพลตฟอร์ม โฆษณา และร้านรางวัล')}</p>
+          </div>
+          <AdminSection id="topups"><AdminTopups /></AdminSection>
+          <AdminSection id="events"><AdminEvents /></AdminSection>
+          <AdminSection id="support"><AdminSupport /></AdminSection>
+          <AdminSection id="rewards"><AdminRewards /></AdminSection>
+          <AdminSection id="disputes"><AdminDisputes /></AdminSection>
+          <AdminSection id="reports"><AdminReports /></AdminSection>
+          <AdminSection id="settings"><AdminSettings /></AdminSection>
+          <AdminSection id="ads"><AdminAds /></AdminSection>
+          <AdminSection id="official"><OfficialPosters /></AdminSection>
+          <AdminSection id="grant"><GrantCoins /></AdminSection>
         </div>
-        <AdminTopups />
-        <AdminEvents />
-        <AdminSupport />
-        <AdminSettings />
-        <AdminAds />
-        <AdminRewards />
-        <GrantCoins />
-        <OfficialPosters />
-        <AdminDisputes />
-        <AdminReports />
       </div>
     </AppShell>
   );

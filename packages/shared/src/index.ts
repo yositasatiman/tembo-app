@@ -1566,3 +1566,6 @@ export interface TopupItem {
   creditedCoins: number | null; note: string | null; reviewedAt: string | null; createdAt: string;
 }
 export interface AdminTopupItem extends TopupItem { user: { id: string; name: string | null; email: string; verified: boolean } ; reviewer: string | null }
+
+/** งานค้างของแอดมิน (ป้ายตัวเลขในเมนูหน้าแอดมิน) */
+export interface AdminSummary { topups: number; events: number; support: number; redemptions: number; disputes: number; reports: number }

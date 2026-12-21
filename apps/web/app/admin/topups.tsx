@@ -25,7 +25,7 @@ export function AdminTopups() {
 
   const tabs: [TopupStatus, string][] = [['PENDING', t('Waiting', 'รอตรวจ')], ['APPROVED', t('Approved', 'อนุมัติแล้ว')], ['REJECTED', t('Rejected', 'ไม่ผ่าน')]];
   return (
-    <div id="topups" className="scroll-mt-24 space-y-4">
+    <div className="space-y-4">
       <SectionHeader title={t('Coin top-ups', 'คำขอเติมเหรียญ')} subtitle={t('Check each slip against the bank account (amount, date and time), then approve. 10 Coin = 1 THB.', 'ตรวจสลิปกับยอดเงินเข้าบัญชีจริง (ยอด วัน เวลา) แล้วจึงอนุมัติ · 10 เหรียญ = 1 บาท')} />
       <div className="flex gap-1.5">
         {tabs.map(([k, l]) => (

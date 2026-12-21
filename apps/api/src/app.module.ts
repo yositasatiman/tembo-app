@@ -4,6 +4,7 @@ import { LangExceptionFilter, LangInterceptor } from './common/i18n';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ImagesController, ImagesService } from './images/images';
+import { AdminSummaryController } from './admin-summary';
 import { AdminTopupsController, TopupsController, TopupsService } from './topups/topups';
 import { ClientThrottlerGuard } from './common/throttler';
 import { AuthController } from './auth/auth.controller';
@@ -47,7 +48,7 @@ class HealthController {
     JwtModule.registerAsync({ global: true, useFactory: () => ({ secret: config.jwtSecret }) }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
   ],
-  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController, OfficialPostersController, PolicyController, AdminPolicyController, AdsController, AdminAdsController, TodoController, ImagesController, TopupsController, AdminTopupsController],
+  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController, OfficialPostersController, PolicyController, AdminPolicyController, AdsController, AdminAdsController, TodoController, ImagesController, TopupsController, AdminTopupsController, AdminSummaryController],
   providers: [
     { provide: APP_GUARD, useClass: ClientThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: LangInterceptor },

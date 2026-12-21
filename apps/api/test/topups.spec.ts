@@ -42,6 +42,8 @@ describe('เติมเหรียญ (โอนเงิน + สลิป �
     expect(list).toMatchObject([{ id: t.id, coins: 200, amountBaht: 20, user: { id: u.user.id, verified: false } }]);
     expect((await admin.agent.get('/notifications').expect(200)).body.items[0].type).toBe('TOPUP_REQUESTED');
 
+    expect((await admin.agent.get('/admin/summary').expect(200)).body).toMatchObject({ topups: 1, events: 0, reports: 0 });
+    await u.agent.get('/admin/summary').expect(403);
     const ok = (await admin.agent.post(`/admin/topups/${t.id}/review`).send({ approve: true }).expect(200)).body;
     expect(ok).toMatchObject({ status: 'APPROVED', creditedCoins: 200 });
     await admin.agent.post(`/admin/topups/${t.id}/review`).send({ approve: true }).expect(400); // อนุมัติซ้ำไม่ได้
