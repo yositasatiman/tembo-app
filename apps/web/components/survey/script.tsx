@@ -57,22 +57,46 @@ export function ScriptOwnerSetup({ s, reload }: { s: SurveyDetail; reload: () =>
           <p className="text-sm text-muted-foreground">{t('A one-time setup, about 3 minutes. Your survey appears in the feed once it is connected.', 'ทำครั้งเดียวประมาณ 3 นาที — ก่อนเชื่อมเสร็จ แบบสอบถามจะยังไม่ขึ้นฟีด')}</p>
         </div>
       </div>
-      <ol className="space-y-3 text-sm">
+      <ol className="space-y-4 text-sm">
         <SetupStep n={1}>
           {t('Open your form in', 'เปิดฟอร์มของคุณใน')} <a href="https://docs.google.com/forms" target="_blank" rel="noopener noreferrer" className="font-bold text-primary underline">Google Forms</a>
-          {t(' (edit mode) → the ', ' (โหมดแก้ไข) → เมนู ')}<b>⋮</b>{t(' menu at the top right → ', ' มุมขวาบน → ')}<b>{t('Script editor (Apps Script)', 'ตัวแก้ไขสคริปต์ (Apps Script)')}</b>
+          {t(' (edit mode) → the ', ' (โหมดแก้ไข) → เมนู ')}<b>⋮</b>{t(' menu at the top right → ', ' มุมขวาบน → ')}<b>{t('Script editor', 'ตัวแก้ไขสคริปต์')}</b>
+          <span className="mt-2 flex w-fit items-center gap-2 rounded-xl border border-border bg-white px-3 py-1.5 text-xs text-muted-foreground">
+            {t('It opens a new tab called', 'จะเปิดแท็บใหม่ชื่อ')}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/apps-script/logo.png" alt="Apps Script" width={140} height={48} className="h-10 w-auto" />
+          </span>
         </SetupStep>
         <SetupStep n={2}>
-          {t('Delete the existing code, paste this code, then press ', 'ลบโค้ดเดิมทั้งหมด แล้ววางโค้ดนี้ → กด ')}<b>{t('Save', 'บันทึก')}</b>
+          {t('Delete the existing code, paste this code, then press Save', 'ลบโค้ดเดิมทั้งหมด แล้ววางโค้ดนี้ → กดปุ่มบันทึก')} <Icon src="/apps-script/save.png" alt={t('Save', 'บันทึก')} w={18} h={18} />
           <div className="mt-2 space-y-2">
             <pre className="max-h-40 overflow-auto rounded-xl bg-indigo p-3 text-[11px] leading-relaxed text-white/90">{code}</pre>
             <CopyButton text={code} label={t('Copy code', 'คัดลอกโค้ด')} />
           </div>
         </SetupStep>
         <SetupStep n={3}>
-          {t('Choose the ', 'เลือกฟังก์ชัน ')}<code className="rounded bg-lavender-soft px-1.5 font-bold">setup</code>{t(' function and press ', ' แล้วกด ')}<b>Run</b>
-          {t(', then allow access with your Google account. If you see “Google hasn’t verified this app”, choose Advanced → Go to the project.', ' → อนุญาตสิทธิ์ด้วยบัญชี Google ของคุณ (ถ้าเจอ “Google ยังไม่ได้ยืนยันแอปนี้” กด ขั้นสูง → ไปที่โปรเจกต์)')}
+          {t('Make sure the function next to the Run button is ', 'ดูให้ช่องเลือกฟังก์ชันข้างปุ่มเรียกใช้เป็น ')}<code className="rounded bg-lavender-soft px-1.5 font-bold">setup</code>
+          {t(', then press', ' แล้วกด')} <Icon src="/apps-script/run.png" alt={t('Run', 'เรียกใช้')} w={64} h={21} />
           <p className="mt-1 text-xs text-muted-foreground">{t('The script adds a “TEMBO code” question to your form for you.', 'สคริปต์จะเพิ่มคำถาม “รหัส TEMBO” ในฟอร์มให้เอง')}</p>
+        </SetupStep>
+        <SetupStep n={4}>
+          <p>{t('The first time, Google asks you to allow the script. Follow these steps:', 'ครั้งแรก Google จะให้อนุญาตสิทธิ์สคริปต์ ทำตามนี้:')}</p>
+          <ol className="mt-2 space-y-1.5 rounded-xl bg-lavender-soft/70 p-3">
+            {[
+              [t('Review permissions', 'ตรวจสอบสิทธิ์'), t('in the pop-up, then choose your Google account', 'ในหน้าต่างที่เด้งขึ้น แล้วเลือกบัญชี Google ของคุณ')],
+              [t('Advanced', 'ขั้นสูง'), t('if you see “Google hasn’t verified this app”', 'ถ้าขึ้นว่า “Google ไม่ได้ยืนยันแอปนี้”')],
+              [t('Go to Untitled project (unsafe)', 'ไปที่ โครงการไม่มีชื่อ (ไม่ปลอดภัย)'), t('(the script is your own, so this is fine)', '(สคริปต์เป็นของคุณเอง กดได้ปลอดภัย)')],
+              [t('Select all', 'เลือกทั้งหมด'), t('to tick every permission', 'ให้ติ๊กครบทุกสิทธิ์')],
+              [t('Continue', 'ไปต่อ'), ''],
+            ].map(([btn, note], k) => (
+              <li key={k} className="flex flex-wrap items-center gap-1.5 text-[13px]">
+                <span className="w-4 shrink-0 text-xs font-extrabold text-primary">{k + 1}.</span>
+                {t('Press', 'กด')}<span className="rounded-md border border-[#c7c9cc] bg-white px-2 py-0.5 text-xs font-bold text-[#1a73e8] shadow-sm">{btn}</span>
+                {note && <span className="text-xs text-muted-foreground">{note}</span>}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-2 text-xs text-muted-foreground">{t('The script only reads this form and tells TEMBO when someone submits it. If nothing happens after allowing, press Run again.', 'สคริปต์อ่านเฉพาะฟอร์มนี้ และแจ้ง TEMBO เมื่อมีคนส่งฟอร์มเท่านั้น · ถ้าอนุญาตแล้วยังไม่เชื่อม ให้กด “เรียกใช้” อีกครั้ง')}</p>
         </SetupStep>
       </ol>
       <p className="flex items-center gap-2 rounded-xl bg-lavender-soft px-3 py-2.5 text-xs text-muted-foreground">
@@ -81,6 +105,12 @@ export function ScriptOwnerSetup({ s, reload }: { s: SurveyDetail; reload: () =>
       <p className="text-xs text-muted-foreground">{t('The code contains this survey’s secret key. Do not share it.', 'โค้ดมีรหัสลับของแบบสอบถามนี้ อย่าแชร์ให้คนอื่น')}</p>
     </Card>
   );
+}
+
+/** รูปปุ่มจริงใน Apps Script วางในบรรทัดข้อความ */
+function Icon({ src, alt, w, h }: { src: string; alt: string; w: number; h: number }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={alt} width={w} height={h} className="mx-0.5 inline-block rounded border border-border bg-white align-middle" style={{ width: w, height: h }} />;
 }
 
 function SetupStep({ n, children }: { n: number; children: React.ReactNode }) {
