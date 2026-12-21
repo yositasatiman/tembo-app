@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, Clock3, Coins, ImageIcon, Link2, Lock, Shapes, Users } from 'lucide-react';
 import {
   EST_MINUTES, FACULTIES, facultyLabel, INTERESTS, interestLabel, STUDY_YEARS, SURVEY_CATEGORIES, SURVEY_EDIT_RULES, SURVEY_RULES,
-  type SurveyCategory, type SurveyDetail, type UpdateSurveyInput,
-} from '@tembo/shared';
+  type SurveyCategory, type SurveyDetail, type UpdateSurveyInput, isCoverUrl } from '@tembo/shared';
+import { CoverField } from '@/components/image/cover-field';
 import { api, ApiError } from '@/lib/api';
 import { CoinWord, useT } from '@/lib/i18n';
 import { AppShell, useMe } from '@/components/shell';
@@ -85,7 +85,7 @@ function EditSurvey({ id }: { id: string }) {
     if (c < Date.now() + 3_600_000) issues.push({ field: 'closesOn', message: t('Choose today or a later date.', 'วันปิดรับต้องเป็นวันนี้หรือหลังจากนี้') });
     else if (c > maxClose.getTime()) issues.push({ field: 'closesOn', message: t(`Up to ${SURVEY_EDIT_RULES.MAX_DURATION_DAYS} days after posting.`, `เปิดรับได้ไม่เกิน ${SURVEY_EDIT_RULES.MAX_DURATION_DAYS} วันนับจากวันโพสต์`) });
   }
-  if (f.coverUrl.trim() && !/^https:\/\/\S+\.\S+/.test(f.coverUrl.trim())) issues.push({ field: 'coverUrl', message: t('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://') });
+  if (f.coverUrl.trim() && !isCoverUrl(f.coverUrl)) issues.push({ field: 'coverUrl', message: t('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://') });
   if (!Number.isFinite(f.quota)) issues.push({ field: 'quota', message: t('Enter the number of participants.', 'กรุณากรอกจำนวนผู้ตอบ'), missing: t('Participant count', 'จำนวนผู้ตอบ') });
   else if (f.quota < s.quota) issues.push({ field: 'quota', message: t(`You can only increase it (currently ${s.quota}).`, `เพิ่มได้อย่างเดียว (ตอนนี้ ${s.quota} คน)`) });
   else if (f.quota > SURVEY_RULES.MAX_QUOTA) issues.push({ field: 'quota', message: t(`Up to ${SURVEY_RULES.MAX_QUOTA}.`, `ไม่เกิน ${SURVEY_RULES.MAX_QUOTA} คน`) });
@@ -166,13 +166,7 @@ function EditSurvey({ id }: { id: string }) {
             ))}
           </div>
         </div>
-        <F label={t('Cover image link (optional)', 'ลิงก์รูปปก (ไม่บังคับ)')} error={errOf('coverUrl')}>
-          <div className={fieldBox(!!errOf('coverUrl'))}>
-            <ImageIcon className="size-[17px] shrink-0 text-muted-foreground" />
-            <input type="url" inputMode="url" aria-label={t('Cover image link', 'ลิงก์รูปปก')} aria-invalid={!!errOf('coverUrl') || undefined} className={bareInput} maxLength={500}
-              value={f.coverUrl} onChange={(e) => set('coverUrl', e.target.value)} placeholder="https://…" />
-          </div>
-        </F>
+        <CoverField value={f.coverUrl} onChange={(u) => set('coverUrl', u)} error={errOf('coverUrl')} label={t('Cover image (optional)', 'รูปปก (ไม่บังคับ)')} />
       </Card>
 
       <Card className="space-y-3.5 p-5">

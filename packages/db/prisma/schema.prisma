@@ -176,6 +176,7 @@ model User {
   /// กันเดารหัสผ่าน: ผิดติดกัน 5 ครั้ง ล็อก 15 นาที
   passwordFails Int       @default(0)
   passwordLockedUntil DateTime?
+  images        Image[]
   role          SystemRole @default(MEMBER)
   /// โค้ดชวนเพื่อน 6 หลัก
   referralCode  String     @unique
@@ -915,4 +916,20 @@ model Ad {
   createdAt   DateTime @default(now())
 
   @@index([kind, active, startsAt, endsAt])
+}
+
+/// รูปที่ผู้ใช้อัปโหลด (รูปปกแบบสอบถาม/กิจกรรม/ติวเตอร์) — ครอปที่เบราว์เซอร์ แล้วเซิร์ฟเวอร์แปลงเป็น WebP ขนาดมาตรฐาน + ลบ EXIF
+/// เก็บใน Postgres เพราะดิสก์ของ Render ฟรีถูกล้างทุกครั้งที่ deploy — ใช้ผ่าน /api/images/:id
+model Image {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  mime      String
+  width     Int
+  height    Int
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([ownerId, createdAt])
 }

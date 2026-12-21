@@ -213,6 +213,24 @@ z.setErrorMap((issue, ctx) => {
 const email = z.string().trim().toLowerCase().email(bi('Invalid email address', 'อีเมลไม่ถูกต้อง')).max(254);
 /** ลิงก์ https เท่านั้น */
 export const httpsUrlSchema = z.string().trim().max(500).url(bi('Invalid link', 'ลิงก์ไม่ถูกต้อง')).refine((u) => u.startsWith('https://'), bi('Link must start with https://', 'ลิงก์ต้องขึ้นต้นด้วย https://'));
+/** รูปที่อัปโหลดเข้า TEMBO: เก็บในฐานข้อมูล เรียกผ่าน /api/images/:id */
+export const IMAGE_RULES = {
+  /** รูปปก: สัดส่วน 16:9 ขนาดมาตรฐาน 1600×900 */
+  COVER_WIDTH: 1600, COVER_HEIGHT: 900,
+  /** ไฟล์ที่เลือกจากเครื่องได้ไม่เกิน (ก่อนครอป) */
+  MAX_SOURCE_MB: 20,
+  /** ไฟล์ที่ส่งขึ้นเซิร์ฟเวอร์หลังครอปไม่เกิน */
+  MAX_UPLOAD_BYTES: 4 * 1024 * 1024,
+  /** อัปโหลดได้ไม่เกิน … รูป / ชั่วโมง / คน */
+  MAX_PER_HOUR: 30,
+  QUALITY: 82,
+} as const;
+export const IMAGE_PATH_RE = /^\/api\/images\/[a-z0-9]{20,40}$/;
+/** ลิงก์รูปปก: https://… หรือรูปที่อัปโหลดเข้า TEMBO (/api/images/…) */
+export const isCoverUrl = (u: string) => IMAGE_PATH_RE.test(u.trim()) || /^https:\/\/\S+\.\S+/.test(u.trim());
+export const coverUrlSchema = z.string().trim().max(500).refine((u) => isCoverUrl(u), bi('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://'));
+export interface UploadedImage { id: string; url: string; width: number; height: number; size: number }
+
 const otpCode = z.string().trim().regex(/^\d{6}$/, bi('The code must be 6 digits', 'รหัส OTP ต้องเป็นตัวเลข 6 หลัก'));
 
 /**
@@ -545,7 +563,7 @@ export const createSurveySchema = z.object({
   /** EXTERNAL: วิธีตรวจการส่ง */
   externalVerify: z.enum(EXTERNAL_VERIFY).default('CODE'),
   /** รูปปก (ลิงก์ https) — ไม่บังคับ */
-  coverUrl: z.union([httpsUrlSchema, z.literal('').transform(() => undefined)]).optional(),
+  coverUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
 }).superRefine((v, ctx) => {
   if (v.mode === 'EXTERNAL' && v.externalVerify === 'SCRIPT' && v.externalUrl && !isGoogleFormUrl(v.externalUrl)) {
     ctx.addIssue({ code: 'custom', path: ['externalUrl'], message: bi('Please enter your Google Form link', 'กรุณากรอกลิงก์ Google Form ของคุณ') });
@@ -613,7 +631,7 @@ export const updateSurveySchema = z.object({
   verifiedOnly: z.boolean().optional(),
   quota: coin(SURVEY_RULES.MAX_QUOTA).optional(),
   /** '' = ลบรูปปก */
-  coverUrl: z.union([httpsUrlSchema, z.literal('')]).optional(),
+  coverUrl: z.union([coverUrlSchema, z.literal('')]).optional(),
 });
 export type UpdateSurveyInput = z.infer<typeof updateSurveySchema>;
 
@@ -777,7 +795,7 @@ export const createEventSchema = z.object({
   hostName: z.string().trim().min(2, bi('Enter the organizer name', 'กรอกชื่อผู้จัด')).max(80),
   category: z.enum(EVENT_CATEGORIES),
   tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).default([]),
-  coverUrl: optionalUrl,
+  coverUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200),
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date(),
@@ -822,7 +840,7 @@ export const updateEventSchema = z.object({
   category: z.enum(EVENT_CATEGORIES).optional(),
   tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).optional(),
   /** '' = ลบ */
-  coverUrl: z.union([httpsUrlSchema, z.literal('')]).optional(),
+  coverUrl: z.union([coverUrlSchema, z.literal('')]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200).optional(),
   startsAt: z.coerce.date().optional(),
   endsAt: z.coerce.date().optional(),
@@ -1280,7 +1298,7 @@ const tutorFields = {
   mode: z.enum(TUTOR_MODES),
   place: z.string().trim().max(150).optional().default(''),
   tags: z.array(z.string().trim().min(1).max(24)).max(TUTOR_RULES.MAX_TAGS).default([]),
-  coverUrl: z.string().trim().max(500).refine((u) => u === '' || /^https:\/\/\S+$/.test(u), bi('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://')).optional().default(''),
+  coverUrl: z.string().trim().max(500).refine((u) => u === '' || isCoverUrl(u), bi('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://')).optional().default(''),
   durations: z.array(z.number().int().refine((n) => TUTOR_RULES.DURATIONS.includes(n))).min(1, bi('Pick at least one lesson length', 'เลือกความยาวคาบอย่างน้อย 1 แบบ')).default([60]),
   availability: availabilitySchema.min(1, bi('Add at least one available time', 'เพิ่มเวลาว่างอย่างน้อย 1 ช่วง')),
 };

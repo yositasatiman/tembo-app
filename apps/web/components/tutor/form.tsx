@@ -3,8 +3,8 @@ import { ReactNode, useState } from 'react';
 import { BookOpen, Clock3, Coins, ImageIcon, MapPin, Plus, X } from 'lucide-react';
 import {
   TUTOR_MODE_LABEL, TUTOR_MODES, TUTOR_RULES, TUTOR_SUBJECT_LABEL, TUTOR_SUBJECTS, WEEKDAY_LABEL, tutorFee,
-  type Availability, type TutorMode, type TutorPostDetail, type TutorSubject,
-} from '@tembo/shared';
+  type Availability, type TutorMode, type TutorPostDetail, type TutorSubject, isCoverUrl } from '@tembo/shared';
+import { CoverField } from '@/components/image/cover-field';
 import { bareInput, FieldError, fieldBox, Req, Select } from '@/components/form';
 import { cx } from '@/components/ui';
 import { useT, type TFn } from '@/lib/i18n';
@@ -39,7 +39,7 @@ export function tutorIssues(f: TutorForm, t: TFn): TutorIssue[] {
   need('experience', f.experience.trim().length >= 2, t('Experience', 'ประสบการณ์'), t('Add your experience.', 'กรอกประสบการณ์'));
   if (!Number.isFinite(f.price) || f.price < 0 || f.price > TUTOR_RULES.MAX_PRICE) out.push({ field: 'price', message: t(`Between 0 and ${TUTOR_RULES.MAX_PRICE} Coin.`, `ระหว่าง 0–${TUTOR_RULES.MAX_PRICE} เหรียญ`), missing: t('Price', 'ราคา') });
   if (f.mode !== 'ONLINE' && f.place.trim().length < 2) out.push({ field: 'place', message: t('Where do you meet students?', 'กรอกสถานที่สอน'), missing: t('Place', 'สถานที่') });
-  if (f.coverUrl.trim() && !/^https:\/\/\S+$/.test(f.coverUrl.trim())) out.push({ field: 'coverUrl', message: t('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://') });
+  if (f.coverUrl.trim() && !isCoverUrl(f.coverUrl)) out.push({ field: 'coverUrl', message: t('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://') });
   if (!f.durations.length) out.push({ field: 'durations', message: t('Pick at least one lesson length.', 'เลือกความยาวคาบอย่างน้อย 1 แบบ') });
   if (!f.availability.length) out.push({ field: 'availability', message: t('Add at least one available time.', 'เพิ่มเวลาว่างอย่างน้อย 1 ช่วง'), missing: t('Availability', 'เวลาว่าง') });
   else if (f.availability.some((w) => w.start >= w.end)) out.push({ field: 'availability', message: t('Each end time must be after its start time.', 'เวลาจบต้องหลังเวลาเริ่ม') });
@@ -146,12 +146,7 @@ export function TutorFields({ f, set, errOf }: { f: TutorForm; set: SetFn; errOf
             )}
           </div>
         </F>
-        <F label={t('Image link (optional)', 'ลิงก์รูป (ไม่บังคับ)')} error={errOf('coverUrl')}>
-          <div className={fieldBox(!!errOf('coverUrl'))}>
-            <ImageIcon className="size-[17px] shrink-0 text-muted-foreground" />
-            <input type="url" inputMode="url" aria-label={t('Image link', 'ลิงก์รูป')} className={bareInput} maxLength={500} value={f.coverUrl} onChange={(e) => set('coverUrl', e.target.value)} placeholder="https://…" />
-          </div>
-        </F>
+        <CoverField value={f.coverUrl} onChange={(u) => set('coverUrl', u)} error={errOf('coverUrl')} label={t('Image (optional)', 'รูปภาพ (ไม่บังคับ)')} />
       </section>
     </>
   );

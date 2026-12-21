@@ -9,8 +9,8 @@ import {
 import {
   DRAW_RULES, EST_MINUTES, estMinutesLabel, FACULTIES, facultyLabel, fmtDMY, INTERESTS, interestLabel, isGoogleFormUrl, quoteSurvey,
   REWARD_MODE_LABEL, STUDY_YEARS, SURVEY_CATEGORIES, SURVEY_RULES, surveyBand,
-  type DraftDetail, type DraftSummary, type RewardMode, type SurveyCategory, type SurveyDetail, type SurveyQuoteResponse,
-} from '@tembo/shared';
+  type DraftDetail, type DraftSummary, type RewardMode, type SurveyCategory, type SurveyDetail, type SurveyQuoteResponse, isCoverUrl } from '@tembo/shared';
+import { CoverField } from '@/components/image/cover-field';
 import { api, post } from '@/lib/api';
 import { useT, type TFn, CoinWord } from '@/lib/i18n';
 import { AppShell, useMe } from '@/components/shell';
@@ -67,7 +67,7 @@ function issuesOf(step: number, d: Draft, t: TFn): Issue[] {
     if (d.title.trim().length > 0 && d.title.trim().length < 3) out.push({ field: 'title', message: t('Use at least 3 characters.', 'ชื่อต้องมีอย่างน้อย 3 ตัวอักษร') });
     need('description', d.description.trim().length > 0, t('Description', 'รายละเอียด'), t('Add a short description.', 'กรุณากรอกรายละเอียด'));
     need('category', !!d.category, t('Category', 'หมวดหมู่'), t('Select a category.', 'กรุณาเลือกหมวดหมู่'));
-    if (d.coverUrl.trim() && !/^https:\/\/\S+\.\S+/.test(d.coverUrl.trim())) out.push({ field: 'coverUrl', message: t('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://') });
+    if (d.coverUrl.trim() && !isCoverUrl(d.coverUrl)) out.push({ field: 'coverUrl', message: t('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://') });
     need('estMinutes', d.estMinutes > 0, t('Est. completion', 'เวลาทำโดยประมาณ'), t('Select the completion time.', 'กรุณาเลือกเวลาทำโดยประมาณ'));
     if (!d.closesOn) out.push({ field: 'closesOn', message: t('Enter a valid date (dd/mm/yyyy).', 'กรอกวันที่ให้ถูกต้อง (dd/mm/yyyy)'), missing: t('Expiration', 'วันปิดรับ') });
     else {
@@ -370,13 +370,7 @@ function InfoStep({ d, set, band, errOf, done }: { d: Draft; set: SetFn; band: R
           </div>
         </div>
       )}
-      <F label={t('Cover image link (optional)', 'ลิงก์รูปปก (ไม่บังคับ)')} error={errOf('coverUrl')}>
-        <div className={fieldBox(!!errOf('coverUrl'))}>
-          <ImageIcon className="size-[17px] shrink-0 text-muted-foreground" />
-          <input type="url" inputMode="url" aria-label={t('Cover image link', 'ลิงก์รูปปก')} aria-invalid={!!errOf('coverUrl') || undefined} className={bareInput} maxLength={500}
-            value={d.coverUrl} onChange={(e) => set('coverUrl', e.target.value)} placeholder="https://…" />
-        </div>
-      </F>
+      <CoverField value={d.coverUrl} onChange={(u) => set('coverUrl', u)} error={errOf('coverUrl')} label={t('Cover image (optional)', 'รูปปก (ไม่บังคับ)')} />
       <div className="flex gap-2">
         <F label={t('Est. completion', 'เวลาทำโดยประมาณ')} required error={errOf('estMinutes')}>
           <Select label={t('Est. completion', 'เวลาทำโดยประมาณ')} icon={<Clock3 />} placeholder={t('Select', 'เลือก')} invalid={!!errOf('estMinutes')}

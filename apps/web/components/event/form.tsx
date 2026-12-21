@@ -3,8 +3,8 @@ import { ReactNode } from 'react';
 import { Clock3, Coins, ImageIcon, Link2, Lock, MapPin, Shapes, UserRound, Users } from 'lucide-react';
 import {
   EVENT_CATEGORIES, EVENT_CATEGORY_LABEL, EVENT_RULES, FACULTIES, facultyLabel, INTERESTS, interestLabel, quoteEvent, STUDY_YEARS,
-  type EventCategory, type EventDetail, type EventSummary, type UpdateEventInput,
-} from '@tembo/shared';
+  type EventCategory, type EventDetail, type EventSummary, type UpdateEventInput, isCoverUrl } from '@tembo/shared';
+import { CoverField } from '@/components/image/cover-field';
 import { CoinWord, useT, type TFn } from '@/lib/i18n';
 import { bareInput, DateField, FieldError, fieldBox, Req, Select } from '@/components/form';
 import { cx } from '@/components/ui';
@@ -110,7 +110,7 @@ export function eventIssues(f: EventForm, t: TFn, ctx: { mode: 'create' | 'edit'
   need('category', !!f.category, t('Category', 'ประเภท'), t('Select a category.', 'กรุณาเลือกประเภท'));
   need('description', !!f.description.trim(), t('Description', 'รายละเอียด'), t('Add a short description.', 'กรุณากรอกรายละเอียด'));
   if (f.description.trim() && f.description.trim().length < 10) out.push({ field: 'description', message: t('Use at least 10 characters.', 'รายละเอียดอย่างน้อย 10 ตัวอักษร') });
-  if (f.coverUrl.trim() && !isUrl(f.coverUrl)) out.push({ field: 'coverUrl', message: t('The image link must start with https://', 'ลิงก์รูปต้องขึ้นต้นด้วย https://') });
+  if (f.coverUrl.trim() && !isCoverUrl(f.coverUrl)) out.push({ field: 'coverUrl', message: t('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://') });
   need('location', !!f.location.trim(), t('Location', 'สถานที่'), t('Enter the location.', 'กรุณากรอกสถานที่'));
   const s = joinDT(f.startDay, f.startTime); const e = joinDT(f.endDay, f.endTime);
   need('start', !!s, t('Start', 'เวลาเริ่ม'), t('Enter the start date and time.', 'กรุณากรอกวันและเวลาเริ่ม'));
@@ -159,7 +159,7 @@ export function previewSummary(f: EventForm): EventSummary {
   const s = joinDT(f.startDay, f.startTime) ?? new Date(); const e = joinDT(f.endDay, f.endTime) ?? s;
   return {
     id: 'preview', title: f.title.trim() || '—', hostName: f.hostName.trim() || '—', category: (f.category || 'CLUB') as EventCategory, tags: f.tags,
-    coverUrl: isUrl(f.coverUrl) ? f.coverUrl.trim() : null, location: f.location.trim() || '—', startsAt: s.toISOString(), endsAt: e.toISOString(),
+    coverUrl: isCoverUrl(f.coverUrl) ? f.coverUrl.trim() : null, location: f.location.trim() || '—', startsAt: s.toISOString(), endsAt: e.toISOString(),
     capacity: f.limited ? f.capacity : null, registeredCount: 0, isFull: false, rewardPerCheckIn: f.withReward ? f.reward : 0, rewardsLeft: f.withReward ? f.slots : 0,
     status: 'PUBLISHED', isOrganizer: false, myStatus: null, myCheckedIn: false, myCancelled: false, saved: false, createdAt: new Date().toISOString(),
     registrationClosesAt: null, registrationClosed: false, eligibleFaculties: f.faculties, eligibleYears: f.years,
@@ -213,14 +213,7 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
             ))}
           </div>
         </div>
-        <F label={t('Cover image link (optional)', 'ลิงก์รูปปก (ไม่บังคับ)')} error={errOf('coverUrl')}>
-          <div className={fieldBox(!!errOf('coverUrl'))}>
-            <ImageIcon className="size-[17px] shrink-0 text-muted-foreground" />
-            <input type="url" inputMode="url" aria-label={t('Cover image link', 'ลิงก์รูปปก')} aria-invalid={!!errOf('coverUrl') || undefined} className={bareInput} maxLength={500}
-              value={f.coverUrl} onChange={(e) => set('coverUrl', e.target.value)} placeholder="https://…" />
-          </div>
-          {isUrl(f.coverUrl) && <EventCover e={{ coverUrl: f.coverUrl.trim(), category: (f.category || 'CLUB') as EventCategory, title: f.title }} className="mt-1 h-[82px] rounded-xl" />}
-        </F>
+        <CoverField value={f.coverUrl} onChange={(u) => set('coverUrl', u)} error={errOf('coverUrl')} label={t('Cover image (optional)', 'รูปปก (ไม่บังคับ)')} />
       </section>
 
       <section className="space-y-3.5 rounded-[20px] bg-card p-4 shadow-card">

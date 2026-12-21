@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import { join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
+import { raw } from 'express';
+import { IMAGE_RULES } from '@tembo/shared';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { langMiddleware } from './common/i18n';
@@ -13,6 +15,8 @@ export function configureApp(app: { use: (...a: any[]) => any; enableCors: (o: o
   app.use(helmet());
   app.use(cookieParser());
   app.use(langMiddleware);
+  // อัปโหลดรูป: รับไฟล์ดิบ (ไม่ใช่ JSON) ขนาดไม่เกิน MAX_UPLOAD_BYTES
+  app.use('/images', raw({ type: () => true, limit: IMAGE_RULES.MAX_UPLOAD_BYTES }));
   app.enableCors({ origin: config.webOrigin, credentials: true });
 }
 
