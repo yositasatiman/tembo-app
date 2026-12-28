@@ -3,7 +3,7 @@ import { createContext, FormEvent, ReactNode, Suspense, useCallback, useContext,
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  Bell, CalendarDays, Check, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search, GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, Compass, History,
+  Bell, CalendarDays, Check, ClipboardList, Coins, FileText, Gift, Home, Languages, LogOut, Menu, Search, GraduationCap, MessageCircle, ShieldAlert, UsersRound, ShieldCheck, Ticket, Trophy, UserRound, History,
 } from 'lucide-react';
 import { facultyLabel, type Lang, type MeResponse } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
@@ -52,8 +52,7 @@ function Shell({ children, requireOnboarded = true, wide = false }: { children: 
 // ───────────── เมนู ─────────────
 
 const MAIN_NAV = [
-  { href: '/explore', en: 'All', th: 'ทั้งหมด', icon: Compass, match: (p: string) => p === '/explore' },
-  { href: '/feed', en: 'Feed', th: 'ฟีด', icon: Home, match: (p: string) => p === '/feed' },
+  { href: '/explore', en: 'Feed', th: 'ฟีด', icon: Home, match: (p: string) => p === '/explore' || p === '/feed' },
   { href: '/surveys', en: 'Surveys', th: 'แบบสอบถาม', icon: FileText, match: (p: string) => p.startsWith('/surveys') },
   { href: '/events', en: 'Events', th: 'กิจกรรม', icon: CalendarDays, match: (p: string) => p.startsWith('/events') },
   { href: '/tutors', en: 'Tutors', th: 'ติวเตอร์', icon: GraduationCap, match: (p: string) => p.startsWith('/tutors') || p.startsWith('/bookings') },
@@ -275,8 +274,7 @@ export const announceUnread = (n: number) => window.dispatchEvent(new CustomEven
 
 /** เมนูหลัก 5 หมวด (Navigation Menu Structure): All · Feed · Surveys · Events · Tutor */
 const FEED_TABS = [
-  { key: 'all', en: 'All', th: 'ทั้งหมด', href: '/explore' },
-  { key: 'feed', en: 'Your feed', th: 'ฟีดของคุณ', href: '/feed' },
+  { key: 'feed', en: 'Feed', th: 'ฟีด', href: '/explore' },
   { key: 'survey', en: 'Surveys', th: 'แบบสอบถาม', href: '/surveys' },
   { key: 'event', en: 'Events', th: 'กิจกรรม', href: '/events' },
   { key: 'tutor', en: 'Tutors', th: 'ติวเตอร์', href: '/tutors' },
@@ -294,6 +292,28 @@ export function FeedTabs({ active }: { active: (typeof FEED_TABS)[number]['key']
               active === t.key ? 'bg-primary text-white' : 'mb-1 rounded-b-[14px] bg-lavender text-indigo/70 hover:text-indigo')}>{tr(t.en, t.th)}</Link>
         ))}
       </div>
+    </nav>
+  );
+}
+
+/** แท็บย่อยของ Feed: ทั้งหมด (/explore) · สำหรับคุณ · คณะของฉัน · มหาวิทยาลัย (/feed?tab=) — แต่ละแท็บใช้ logic เดิม */
+const FEED_SUB = [
+  { key: 'all', en: 'All', th: 'ทั้งหมด', href: '/explore' },
+  { key: 'foryou', en: 'For You', th: 'สำหรับคุณ', href: '/feed' },
+  { key: 'faculty', en: 'My Faculty', th: 'คณะของฉัน', href: '/feed?tab=faculty' },
+  { key: 'university', en: 'University', th: 'มหาวิทยาลัย', href: '/feed?tab=university' },
+] as const;
+export type FeedSubKey = (typeof FEED_SUB)[number]['key'];
+export function FeedSubTabs({ active }: { active: FeedSubKey }) {
+  const { t } = useT();
+  return (
+    <nav aria-label={t('Feed', 'ฟีด')} className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-0.5">
+      {FEED_SUB.map((x) => (
+        <Link key={x.key} href={x.href} scroll={false} aria-current={active === x.key ? 'page' : undefined}
+          className={cx('shrink-0 rounded-full px-4 py-2 text-[13px] font-bold whitespace-nowrap', active === x.key ? 'bg-indigo text-white' : 'bg-card text-indigo shadow-sm hover:bg-lavender-soft')}>
+          {t(x.en, x.th)}
+        </Link>
+      ))}
     </nav>
   );
 }

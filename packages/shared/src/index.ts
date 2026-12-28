@@ -1512,6 +1512,21 @@ export interface TodoItem {
 }
 export interface TodoResponse { items: TodoItem[]; pending: number }
 
+/** Reminder (คอลัมน์ขวา): กำหนดการที่กำลังจะมาถึงของผู้ใช้ เรียงตามความใกล้ — ไม่รวมแบบสอบถาม */
+export type ReminderKind = 'EVENT' | 'WAITLIST' | 'HOSTING' | 'LESSON' | 'TUTOR_NOTE';
+export interface ReminderItem {
+  id: string; kind: ReminderKind; title: string;
+  /** สถานที่ / กับใคร / ข้อความจากติวเตอร์ */
+  detail: string | null;
+  /** เวลาเริ่ม (หรือเวลาที่แจ้งเตือน สำหรับ TUTOR_NOTE) */
+  at: string;
+  /** "อีก 3 วัน" / "พรุ่งนี้ · 18:00" / "กำลังจัดอยู่" */
+  when: string;
+  urgent: boolean;
+  link: string;
+}
+export interface RemindersResponse { items: ReminderItem[] }
+
 // ───────── สนใจลงโฆษณา → ส่งข้อความหาแอดมิน ─────────
 /** ตำแหน่งที่ผู้ลงโฆษณาเลือกได้ (การปักหมุดโพสต์ไว้บนสุดเป็นของแอดมินเท่านั้น) */
 export const AD_PLACEMENTS = ['TOP_BANNER', 'SIDEBAR', 'NOT_SURE'] as const;

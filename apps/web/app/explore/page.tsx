@@ -5,11 +5,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Bookmark, ChevronRight, Compass, Search, UsersRound } from 'lucide-react';
 import { EXPLORE_SORTS, type ExploreSort, type FeedItem, type SocietyPerson } from '@tembo/shared';
 import { api } from '@/lib/api';
-import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
+import { AppShell, FeedSubTabs, FeedTabs, PageHeading } from '@/components/shell';
 import { useAds, withFeatured } from '@/components/ads';
 import { HomeLayout, VerifyNotice } from '@/components/home-layout';
 import { FeedList, itemText } from '@/components/feed-list';
-import { EmptyState, Spinner, Toast, VerifiedBadge } from '@/components/ui';
+import { cx, EmptyState, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { ChatAvatar } from '@/components/chat/ui';
 import { personLine } from '@/components/society/ui';
 import { useT } from '@/lib/i18n';
@@ -56,9 +56,19 @@ function Explore() {
   return (
     <HomeLayout ads={ads}>
       <VerifyNotice />
-      <PageHeading title={q ? t(`Search “${q}”`, `ค้นหา “${q}”`) : t('All', 'ทั้งหมด')} subtitle={q ? undefined : t(...SUBTITLE[sort])} create={{ label: t('Post', 'โพสต์') }} />
-      <FeedTabs active="all" />
-      {!q && <SubTabs label={t('Sort', 'เรียง')} items={SUBMENU} active={sort} onSelect={(k) => router.replace(k === 'newest' ? '/explore' : `/explore?sort=${k}`, { scroll: false })} />}
+      <PageHeading title={q ? t(`Search “${q}”`, `ค้นหา “${q}”`) : t('Feed', 'ฟีด')} subtitle={q ? undefined : t(...SUBTITLE[sort])} create={{ label: t('Post', 'โพสต์') }} />
+      <FeedTabs active="feed" />
+      {!q && <FeedSubTabs active="all" />}
+      {/* ตัวเรียงของแท็บ "ทั้งหมด" (เดิม) — ย่อเป็นแถบเล็กใต้แท็บ */}
+      {!q && (
+        <div role="tablist" aria-label={t('Sort', 'เรียง')} className="-mx-5 flex items-center gap-1.5 overflow-x-auto px-5">
+          <span className="shrink-0 text-[11px] font-bold text-muted-foreground">{t('Sort:', 'เรียงตาม:')}</span>
+          {SUBMENU.map((x) => (
+            <button key={x.key} type="button" role="tab" aria-selected={sort === x.key} onClick={() => router.replace(x.key === 'newest' ? '/explore' : `/explore?sort=${x.key}`, { scroll: false })}
+              className={cx('shrink-0 rounded-full px-3 py-1 text-[11px] font-bold whitespace-nowrap', sort === x.key ? 'bg-lavender text-primary' : 'text-indigo/70 hover:bg-lavender-soft')}>{t(x.en, x.th)}</button>
+          ))}
+        </div>
+      )}
       {q && people.length > 0 && <PeopleResults q={q} people={people} />}
       {list === null ? <Spinner /> : !list.length ? (
         q ? (people.length ? null : <EmptyState icon={<Search />} title={t('No results', 'ไม่พบผลลัพธ์')} text={t('Try another keyword', 'ลองค้นด้วยคำอื่น')} />)

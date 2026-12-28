@@ -1,22 +1,16 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Building2, GraduationCap, Sparkles } from 'lucide-react';
 import { facultyLabel, FEED_TABS, interestLabel, topicLabel, type FeedItem, type FeedTab } from '@tembo/shared';
 import { useT } from '@/lib/i18n';
 import { api } from '@/lib/api';
-import { AppShell, FeedTabs, PageHeading, SubTabs, useMe } from '@/components/shell';
+import { AppShell, FeedSubTabs, FeedTabs, PageHeading, useMe } from '@/components/shell';
 import { useAds, withFeatured } from '@/components/ads';
 import { HomeLayout, VerifyNotice } from '@/components/home-layout';
 import { FeedList } from '@/components/feed-list';
 import { EmptyState, Spinner, Toast } from '@/components/ui';
-
-const SUBMENU: { key: FeedTab; en: string; th: string }[] = [
-  { key: 'foryou', en: 'For You', th: 'สำหรับคุณ' },
-  { key: 'faculty', en: 'Faculty', th: 'คณะของฉัน' },
-  { key: 'university', en: 'University', th: 'มหาวิทยาลัย' },
-];
 
 export default function FeedPage() {
   return <AppShell wide><Suspense fallback={<Spinner />}><Feed /></Suspense></AppShell>;
@@ -26,7 +20,6 @@ export default function FeedPage() {
 function Feed() {
   const { me } = useMe();
   const { t, p } = useT();
-  const router = useRouter();
   const params = useSearchParams();
   const tab: FeedTab = (FEED_TABS as readonly string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as FeedTab) : 'foryou';
   const [items, setItems] = useState<FeedItem[] | null>(null);
@@ -46,7 +39,7 @@ function Feed() {
       <VerifyNotice />
       <PageHeading title={t('Feed', 'ฟีด')} subtitle={subtitle} create={{ label: t('Post', 'โพสต์') }} />
       <FeedTabs active="feed" />
-      <SubTabs label={t('Feed', 'ฟีด')} items={SUBMENU} active={tab} onSelect={(k) => router.replace(k === 'foryou' ? '/feed' : `/feed?tab=${k}`, { scroll: false })} />
+      <FeedSubTabs active={tab} />
       {tab === 'foryou' && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground"><Sparkles className="size-4 shrink-0 text-primary" />
           <span>{t('Sorted by how well posts match your interests. Higher rewards help a little.', 'เรียงจากความตรงกับความสนใจก่อน รางวัลสูงช่วยดันได้บ้าง')} <Link href="/preferences" className="font-bold whitespace-nowrap text-primary">{t('Edit interests', 'ปรับความสนใจ')}</Link></span>

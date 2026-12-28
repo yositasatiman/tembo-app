@@ -2,7 +2,7 @@
 import { createContext, FormEvent, KeyboardEvent, ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { AlertCircle, Check, CheckCheck, Maximize2, MessageCircle, Minus, SendHorizontal, SquarePen, ThumbsUp, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCheck, MessageCircle, SendHorizontal, SquarePen, ThumbsUp, X } from 'lucide-react';
 import type { ChatMessageItem, ConversationDetail, ConversationSummary } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { ChatAvatar, clockTime, initialsOf, SharedActivityCard, shortTime } from '@/components/chat/ui';
@@ -10,39 +10,35 @@ import { cx, VerifiedBadge } from '@/components/ui';
 import { useT } from '@/lib/i18n';
 
 /**
- * แชทป๊อปอัปแบบ Facebook (จอ ≥ 768px)
- * - กดห้องแชทจากเมนูแชท/รายการแชท → เปิดหน้าต่างเล็กมุมขวาล่าง (สูงสุด 3 หน้าต่าง เกินนั้นย่อเป็นหัวกลมด้านขวา)
- * - หัวหน้าต่าง: ย่อ / ขยายเป็นหน้าแชทเต็ม / ปิด · ข้อความใหม่ดึงซ้ำทุก 4 วินาที
- * - จอมือถือ: เปิดหน้าแชทเต็มเหมือนเดิม · จำหน้าต่างที่เปิดไว้ข้ามหน้า (sessionStorage)
+ * หน้าต่างแชทลอย (Floating Chat) — เปิดได้ครั้งละ 1 ห้อง
+ * - เปิดห้องใหม่ = แทนที่ห้องเดิม · ปิดได้ แต่ไม่มีย่อ/ขยาย · อยู่หน้าสุดเสมอ
+ * - หน้าที่มีคอลัมน์ขวา (จอ ≥ 1280px): หน้าต่างวางอยู่ใต้รายชื่อแชทในคอลัมน์ขวา (ChatDockSlot)
+ * - หน้าอื่น / จอแท็บเล็ต: ลอยมุมขวาล่าง · จอมือถือ: เปิดหน้าแชทเต็ม
+ * - จำห้องที่เปิดไว้ข้ามหน้า (sessionStorage) · ข้อความใหม่ดึงซ้ำทุก 4 วินาที
  */
-interface Win { id: string; min: boolean }
-interface Ctx { open: (id: string) => void }
-const PopupCtx = createContext<Ctx>({ open: () => undefined });
+interface Ctx { open: (id: string) => void; close: () => void; current: string | null; setDocked: (on: boolean) => void }
+const PopupCtx = createContext<Ctx>({ open: () => undefined, close: () => undefined, current: null, setDocked: () => undefined });
 export const useChatPopup = () => useContext(PopupCtx);
 
-const KEY = 'tembo:chat-popups';
-const MAX_OPEN = 3;
+const KEY = 'tembo:chat-open';
 const wide = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
 const newClientId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function ChatPopupProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
-  const [wins, setWins] = useState<Win[]>([]);
-  useEffect(() => { try { setWins(JSON.parse(sessionStorage.getItem(KEY) ?? '[]')); } catch { /* ไม่มีที่เก็บ */ } }, []);
-  const save = (w: Win[]) => { setWins(w); try { sessionStorage.setItem(KEY, JSON.stringify(w)); } catch { /* ignore */ } };
-
+  const [current, setCurrent] = useState<string | null>(null);
+  const [docked, setDocked] = useState(false);
+  useEffect(() => { try { setCurrent(sessionStorage.getItem(KEY)); } catch { /* ไม่มีที่เก็บ */ } }, []);
+  const remember = useCallback((id: string | null) => {
+    setCurrent(id);
+    try { if (id) sessionStorage.setItem(KEY, id); else sessionStorage.removeItem(KEY); } catch { /* ignore */ }
+  }, []);
   const open = useCallback((id: string) => {
     if (!wide()) { router.push(`/chat/${id}`); return; }
-    setWins((cur) => {
-      const rest = cur.filter((w) => w.id !== id);
-      // หน้าต่างใหม่อยู่ขวาสุด · เปิดเกิน 3 → หน้าต่างเก่าสุดย่อเป็นหัวกลม
-      const opened = rest.filter((w) => !w.min);
-      const next = [...rest.map((w) => (opened.length >= MAX_OPEN && w.id === opened[0].id ? { ...w, min: true } : w)), { id, min: false }];
-      try { sessionStorage.setItem(KEY, JSON.stringify(next)); } catch { /* ignore */ }
-      return next;
-    });
-  }, [router]);
+    remember(id);
+  }, [router, remember]);
+  const close = useCallback(() => remember(null), [remember]);
 
   useEffect(() => {
     const h = (e: Event) => open((e as CustomEvent<string>).detail);
@@ -51,61 +47,41 @@ export function ChatPopupProvider({ children }: { children: ReactNode }) {
   }, [open]);
 
   const onChatPage = path.startsWith('/chat');
-  const openWins = wins.filter((w) => !w.min);
-  const heads = wins.filter((w) => w.min);
   return (
-    <PopupCtx.Provider value={{ open }}>
+    <PopupCtx.Provider value={{ open, close, current, setDocked }}>
       {children}
-      {!onChatPage && wins.length > 0 && (
-        <div className="pointer-events-none fixed right-0 bottom-0 z-[45] hidden items-end gap-3 pr-[84px] md:flex">
-          {openWins.map((w) => (
-            <ChatWindow key={w.id} id={w.id}
-              onMin={() => save(wins.map((x) => (x.id === w.id ? { ...x, min: true } : x)))}
-              onClose={() => save(wins.filter((x) => x.id !== w.id))} />
-          ))}
-        </div>
-      )}
-      {!onChatPage && heads.length > 0 && (
-        <div className="fixed right-4 bottom-4 z-[45] hidden flex-col-reverse gap-2.5 md:flex">
-          {heads.map((w) => <Head key={w.id} id={w.id} onOpen={() => open(w.id)} onClose={() => save(wins.filter((x) => x.id !== w.id))} />)}
+      {/* ไม่มีที่วางในคอลัมน์ขวา → ลอยมุมขวาล่าง */}
+      {!onChatPage && current && !docked && (
+        <div className="fixed right-4 bottom-4 z-[60] hidden md:block">
+          <ChatWindow key={current} id={current} onClose={close} />
         </div>
       )}
     </PopupCtx.Provider>
   );
 }
 
+/** ที่วางหน้าต่างแชทในคอลัมน์ขวา (จอ ≥ 1280px) — ถ้ามีช่องนี้ หน้าต่างจะไม่ลอยมุมจอ */
+export function ChatDockSlot({ className }: { className?: string }) {
+  const { current, close, setDocked } = useChatPopup();
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1280px)');
+    const sync = () => { setOn(mq.matches); setDocked(mq.matches); };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => { mq.removeEventListener('change', sync); setDocked(false); };
+  }, [setDocked]);
+  if (!on || !current) return null;
+  return <div className={className}><ChatWindow key={current} id={current} onClose={close} docked /></div>;
+}
+
 /** เปิดป๊อปอัปจากที่ไหนก็ได้ (นอก Provider ใช้ event) */
 export const openChatPopup = (id: string) => window.dispatchEvent(new CustomEvent('tembo:open-chat', { detail: id }));
 
-/** หัวกลม (ย่อหน้าต่าง) แบบ Facebook */
-function Head({ id, onOpen, onClose }: { id: string; onOpen: () => void; onClose: () => void }) {
-  const { t } = useT();
-  const [c, setC] = useState<ConversationSummary | null>(null);
-  useEffect(() => {
-    const load = () => api<ConversationSummary[]>('/chat').then((r) => setC(r.find((x) => x.id === id) ?? null)).catch(() => undefined);
-    load();
-    const timer = setInterval(load, 15_000);
-    return () => clearInterval(timer);
-  }, [id]);
-  if (!c) return null;
-  return (
-    <div className="group relative">
-      <button type="button" onClick={onOpen} title={c.other.name} aria-label={t(`Open chat with ${c.other.name}`, `เปิดแชทกับ ${c.other.name}`)}
-        className="flex size-12 items-center justify-center rounded-full bg-lavender text-sm font-extrabold text-primary shadow-float ring-2 ring-card transition hover:scale-105">
-        {initialsOf(c.other.name)}
-        {c.other.online && <span className="absolute right-0 bottom-0 size-3.5 rounded-full border-2 border-card bg-success" />}
-        {c.unread > 0 && <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-white">{c.unread}</span>}
-      </button>
-      <button type="button" onClick={onClose} aria-label={t('Close', 'ปิด')}
-        className="absolute -top-1.5 -left-1.5 hidden size-5 items-center justify-center rounded-full bg-card text-muted-foreground shadow-card group-hover:flex"><X className="size-3" /></button>
-    </div>
-  );
-}
-
 type Local = ChatMessageItem & { state?: 'sending' | 'failed' };
 
-/** หน้าต่างแชท 328 × 455 */
-function ChatWindow({ id, onMin, onClose }: { id: string; onMin: () => void; onClose: () => void }) {
+/** หน้าต่างแชท: ลอย 340 × สูงไม่เกินจอ · หรือวางในคอลัมน์ขวา (docked) เต็มความกว้าง */
+function ChatWindow({ id, onClose, docked = false }: { id: string; onClose: () => void; docked?: boolean }) {
   const { t } = useT();
   const [c, setC] = useState<ConversationDetail | null | undefined>(undefined);
   const [local, setLocal] = useState<Local[]>([]);
@@ -167,18 +143,17 @@ function ChatWindow({ id, onMin, onClose }: { id: string; onMin: () => void; onC
   const canSend = c?.status === 'ACCEPTED' && !c.blockedByMe && !c.blockedMe;
   return (
     <section aria-label={c ? t(`Chat with ${c.other.name}`, `แชทกับ ${c.other.name}`) : t('Chat', 'แชท')}
-      className="pointer-events-auto flex h-[455px] w-[328px] flex-col overflow-hidden rounded-t-xl bg-card shadow-[0_12px_28px_rgba(30,20,70,0.22),0_2px_4px_rgba(30,20,70,0.12)]">
+      className={cx('flex flex-col overflow-hidden rounded-[20px] bg-card ring-1 ring-black/5 shadow-[0_18px_40px_-8px_rgba(30,20,70,0.28),0_4px_10px_rgba(30,20,70,0.10)]',
+        docked ? 'h-full min-h-[280px] w-full' : 'h-[min(520px,calc(100dvh-104px))] w-[340px] max-w-[calc(100vw-32px)]')}>
       {/* หัวหน้าต่าง */}
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-1.5">
-        <button type="button" onClick={onMin} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-lavender-soft">
+      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-gradient-to-b from-lavender-soft/60 to-card px-2">
+        <Link href={`/chat/${id}`} onClick={onClose} title={t('Open in full chat', 'เปิดในหน้าแชท')} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-lavender-soft">
           {c ? <ChatAvatar user={c.other} size="sm" /> : <span className="size-9 rounded-full bg-lavender" />}
           <span className="min-w-0 leading-tight">
             <b className="flex items-center gap-1 text-[15px]"><span className="truncate">{c?.other.name ?? '…'}</span>{c?.other.verified && <VerifiedBadge size={14} />}</b>
-            <span className="block truncate text-[11px] text-muted-foreground">{c?.other.online ? t('Active now', 'ใช้งานอยู่') : c?.other.verified ? t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว') : ''}</span>
+            <span className={cx('flex items-center gap-1 truncate text-[11px]', c?.other.online ? 'font-bold text-success' : 'text-muted-foreground')}>{c?.other.online && <span className="size-1.5 rounded-full bg-success" />}{c?.other.online ? t('Online', 'ออนไลน์') : c?.other.verified ? t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว') : ''}</span>
           </span>
-        </button>
-        <Link href={`/chat/${id}`} onClick={onClose} title={t('Open in full chat', 'เปิดในหน้าแชท')} aria-label={t('Open in full chat', 'เปิดในหน้าแชท')} className="rounded-full p-2 text-primary hover:bg-lavender-soft"><Maximize2 className="size-4" /></Link>
-        <button type="button" onClick={onMin} title={t('Minimize', 'ย่อ')} aria-label={t('Minimize', 'ย่อ')} className="rounded-full p-2 text-primary hover:bg-lavender-soft"><Minus className="size-4" /></button>
+        </Link>
         <button type="button" onClick={onClose} title={t('Close', 'ปิด')} aria-label={t('Close', 'ปิด')} className="rounded-full p-2 text-primary hover:bg-lavender-soft"><X className="size-4" /></button>
       </header>
 

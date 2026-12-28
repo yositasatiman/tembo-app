@@ -1,58 +1,85 @@
 'use client';
-import { createContext, FormEvent, ReactNode, useEffect, useState } from 'react';
+import { createContext, CSSProperties, FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  CalendarDays, Check, ExternalLink, Flame, GraduationCap, Megaphone, MessageCircle, Plus, Send, ShieldAlert, Sun, Trophy, X,
+  ArrowUpRight, BellRing, CalendarDays, Clock3, ExternalLink, Flame, GraduationCap, Hourglass, Megaphone, MessageCircle, Send, ShieldAlert, Sun, Trophy, Users, X,
 } from 'lucide-react';
 import {
   AD_PLACEMENT_LABEL, AD_PLACEMENTS, type ActiveAds, type AdPlacement, type ConversationSummary, type QuestOverview, type QuestPeriod,
-  type TodoItem, type TodoResponse,
+  type ReminderItem, type RemindersResponse,
 } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { useMe } from '@/components/shell';
 import { useAds } from '@/components/ads';
-import { useChatPopup } from '@/components/chat/popup';
+import { ChatDockSlot, useChatPopup } from '@/components/chat/popup';
 import { cx, ErrorText, VerifiedBadge } from '@/components/ui';
 import { CoinWord, useT } from '@/lib/i18n';
 
 /**
  * Figma: Feed — Desktop · Tablet · Mobile
- * Desktop (≥1200): แบนเนอร์บนสุด + 3 คอลัมน์ (ซ้าย: โฆษณา/ภารกิจ · กลาง: ฟีด · ขวา: To-do/แชท)
- * Tablet (≥768): ฟีด + คอลัมน์ขวา (ภารกิจ/To-do/แชท) · Mobile: เรียงลงมา + แถบแชทด้านล่าง
+ * Desktop (≥1280): แบนเนอร์บน (ค้างใต้แถบหัว) + 3 คอลัมน์ — ซ้าย/ขวาอยู่กับที่ สูงพอดีจอ เลื่อนภายในได้ · เลื่อนเฉพาะฟีดตรงกลาง
+ *   คอลัมน์ขวา: Reminder → แชทล่าสุด 3–4 ห้อง → หน้าต่างแชท (ทีละ 1 ห้อง) วางต่อใต้รายชื่อ
+ * Tablet (≥768): ฟีด + คอลัมน์ขวาที่อยู่กับที่ · Mobile: เรียงลงมา + แถบแชทด้านล่าง
  */
 const InquiryCtx = createContext<(p: AdPlacement) => void>(() => undefined);
+
+/** วัดขอบล่างของแบนเนอร์ที่ค้างอยู่ → ใช้เป็นจุดเริ่มของคอลัมน์ซ้าย/ขวา */
+function useStickyBottom() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [bottom, setBottom] = useState(160);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setBottom(Math.round((parseFloat(getComputedStyle(el).top) || 0) + el.offsetHeight));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('resize', measure);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  return { ref, bottom };
+}
+
+const SIDE = 'md:sticky md:top-[var(--dash-top)] md:h-[calc(100dvh-var(--dash-top))] md:overflow-y-auto md:overscroll-contain [scrollbar-width:thin]';
 
 export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; children: ReactNode }) {
   const own = useAds();
   const ads = given === undefined ? own : given;
   const [inquiry, setInquiry] = useState<AdPlacement | null>(null);
   const quests = useQuests();
-  const todo = useTodo();
+  const reminders = useReminders();
+  const { ref, bottom } = useStickyBottom();
+  const chatOpen = useDockedChatOpen();
   return (
     <InquiryCtx.Provider value={setInquiry}>
-    <div className="space-y-5 pb-20 md:pb-4">
-      <TopAd ads={ads} onInquiry={setInquiry} />
+    <div className="pb-20 md:-mb-16 md:pb-0" style={{ '--dash-top': `${bottom}px` } as CSSProperties}>
+      {/* แถบหัว + แบนเนอร์ยาวด้านบน ค้างอยู่ตลอดเวลาเลื่อน */}
+      <div ref={ref} className="sticky top-[60px] z-30 -mx-5 -mt-4 bg-background px-5 pt-3 pb-3 md:top-[68px] md:-mx-6 md:px-6 xl:top-[72px]">
+        <TopAd ads={ads} onInquiry={setInquiry} />
+      </div>
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_256px] xl:grid-cols-[300px_minmax(0,680px)_300px] xl:justify-center">
-        {/* กล่องโฆษณาค้างอยู่ตลอดเวลาเลื่อน ส่วนภารกิจเลื่อนผ่านไปตามปกติ */}
-        <aside className="hidden h-full flex-col gap-4 self-stretch xl:flex">
-          <div className="sticky top-[88px] z-10"><SideAd onInquiry={setInquiry} /></div>
+        <aside className={cx('hidden flex-col gap-4 pb-4 xl:flex', SIDE)}>
+          <SideAd onInquiry={setInquiry} />
           <QuestHero q={quests} />
           <QuestCategories q={quests} />
         </aside>
-        <section className="min-w-0 space-y-3">
+        <section className="min-w-0 space-y-3 md:min-h-[calc(100dvh-var(--dash-top))] md:pb-6">
           <div className="space-y-4 md:hidden">
             <QuestHero q={quests} />
-            <TodoCard todo={todo} />
+            <ReminderCard data={reminders} />
           </div>
           {children}
         </section>
-        <aside className="hidden h-full flex-col gap-4 self-stretch md:flex">
+        <aside className={cx('hidden flex-col gap-4 pb-4 md:flex', SIDE)}>
           <div className="xl:hidden"><QuestHero q={quests} /></div>
-          <TodoCard todo={todo} />
-          <ChatPanel />
-          {/* แท็บเล็ต: กล่องโฆษณาอยู่คอลัมน์ขวา ค้างไว้ตลอดเวลาเลื่อน */}
-          <div className="sticky top-[88px] z-10 xl:hidden"><SideAd onInquiry={setInquiry} /></div>
+          {/* เปิดแชทอยู่ (จอกว้าง) → ย่อ Reminder เหลือ 1 รายการ ให้หน้าต่างแชทมีที่พอ */}
+          <ReminderCard data={reminders} limit={chatOpen ? 1 : 3} />
+          <ChatPanel compact={chatOpen} />
+          {/* หน้าต่างแชทที่เปิดอยู่ (จอ ≥ 1280px) วางต่อใต้รายชื่อแชท กว้างเท่ากัน */}
+          <ChatDockSlot className="-mt-2 flex min-h-[300px] flex-1 flex-col" />
+          {/* แท็บเล็ต: กล่องโฆษณาอยู่ท้ายคอลัมน์ขวา */}
+          <div className="xl:hidden"><SideAd onInquiry={setInquiry} /></div>
         </aside>
       </div>
       <ChatDock />
@@ -62,17 +89,28 @@ export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; c
   );
 }
 
-
-
 function useQuests() {
   const [q, setQ] = useState<QuestOverview | null>(null);
   useEffect(() => { api<QuestOverview>('/quests').then(setQ).catch(() => undefined); }, []);
   return q;
 }
-function useTodo() {
-  const [t, setT] = useState<TodoResponse | null>(null);
-  useEffect(() => { api<TodoResponse>('/todo').then(setT).catch(() => setT({ items: [], pending: 0 })); }, []);
-  return t;
+/** มีหน้าต่างแชทวางอยู่ในคอลัมน์ขวา (จอ ≥ 1280px) */
+function useDockedChatOpen() {
+  const { current } = useChatPopup();
+  const [xl, setXl] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1280px)');
+    const sync = () => setXl(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  return xl && !!current;
+}
+function useReminders() {
+  const [r, setR] = useState<RemindersResponse | null>(null);
+  useEffect(() => { api<RemindersResponse>('/reminders').then(setR).catch(() => setR({ items: [] })); }, []);
+  return r;
 }
 
 const card = 'rounded-[20px] bg-card shadow-card';
@@ -90,16 +128,16 @@ function TopAd({ ads, onInquiry }: { ads: ActiveAds | null; onInquiry: (p: AdPla
         {b.linkUrl && <span className="flex shrink-0 items-center gap-1 rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white">{t('Learn more', 'ดูเพิ่มเติม')}<ExternalLink className="size-3.5" /></span>}
       </>
     );
-    const cls = 'flex min-h-[90px] items-center gap-3 rounded-[20px] bg-gradient-to-r from-[#d9d0ff] to-[#ffe3a6] px-5 py-3';
+    const cls = 'flex min-h-[56px] items-center gap-3 rounded-[20px] bg-gradient-to-r from-[#d9d0ff] to-[#ffe3a6] px-4 py-2 md:min-h-[90px] md:px-5 md:py-3';
     return b.linkUrl
       ? <a href={b.linkUrl} target="_blank" rel="noopener noreferrer sponsored" onClick={() => { post(`/ads/${b.id}/click`, {}).catch(() => undefined); }} className={cls}>{inner}</a>
       : <div className={cls}>{inner}</div>;
   }
   return (
-    <div className="flex min-h-[90px] items-center gap-3 rounded-[20px] bg-gradient-to-r from-[#d9d0ff] to-[#ffe3a6] px-5 py-3">
+    <div className="flex min-h-[56px] items-center gap-3 rounded-[20px] bg-gradient-to-r from-[#d9d0ff] to-[#ffe3a6] px-4 py-2 md:min-h-[90px] md:px-5 md:py-3">
       <span className="hidden rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-bold text-indigo sm:inline">{t('Ad space', 'พื้นที่โฆษณา')}</span>
       <span className="min-w-0 flex-1 leading-tight">
-        <span className="block text-[15px] font-extrabold text-indigo">{t('Reach CMU students here', 'โปรโมตถึงนักศึกษา มช. ตรงนี้')}</span>
+        <span className="block text-[13px] font-extrabold text-indigo md:text-[15px]">{t('Reach CMU students here', 'โปรโมตถึงนักศึกษา มช. ตรงนี้')}</span>
         <span className="hidden text-xs text-indigo/70 sm:block">{t('Shops, clubs and campaigns: put your banner in front of every TEMBO user.', 'ร้านค้า ชมรม หรือแคมเปญ ลงแบนเนอร์ให้ผู้ใช้ TEMBO ทุกคนเห็น')}</span>
       </span>
       <button type="button" onClick={() => onInquiry('TOP_BANNER')} className="shrink-0 rounded-full bg-indigo px-4 py-2 text-xs font-bold text-white hover:bg-indigo/90">{t('Advertise with us', 'สนใจลงโฆษณา')}</button>
@@ -235,36 +273,60 @@ function QuestCategories({ q }: { q: QuestOverview | null }) {
   );
 }
 
-// ───────── To-do ─────────
+// ───────── Reminder: กำหนดการส่วนตัวที่ใกล้ถึง ─────────
 
-const TONE: Record<TodoItem['tone'], string> = {
-  danger: 'bg-[#fde3e3] text-destructive', warning: 'bg-coin-soft text-warning-foreground', info: 'bg-lavender text-primary', success: 'bg-success-soft text-success',
+const KIND: Record<ReminderItem['kind'], { icon: typeof CalendarDays; tile: string; en: string; th: string }> = {
+  EVENT: { icon: CalendarDays, tile: 'bg-lavender text-primary', en: 'Event', th: 'กิจกรรม' },
+  WAITLIST: { icon: Hourglass, tile: 'bg-coin-soft text-warning-foreground', en: 'Waitlist', th: 'รอคิว' },
+  HOSTING: { icon: Users, tile: 'bg-success-soft text-success', en: 'Hosting', th: 'คุณจัด' },
+  LESSON: { icon: GraduationCap, tile: 'bg-[#e3efff] text-[#2f6fd6]', en: 'Lesson', th: 'คาบติว' },
+  TUTOR_NOTE: { icon: BellRing, tile: 'bg-[#fde3e3] text-destructive', en: 'Tutoring update', th: 'อัปเดตการติว' },
 };
-function TodoCard({ todo }: { todo: TodoResponse | null }) {
-  const { t } = useT();
+
+function ReminderCard({ data, limit = 3 }: { data: RemindersResponse | null; limit?: number }) {
+  const { t, p, lang } = useT();
   const [all, setAll] = useState(false);
-  if (!todo) return <div className={cx(card, 'h-40 animate-pulse')} />;
-  const items = all ? todo.items : todo.items.slice(0, 4);
+  if (!data) return <div className={cx(card, 'h-40 shrink-0 animate-pulse')} />;
+  const items = all ? data.items : data.items.slice(0, limit);
+  const locale = lang === 'th' ? 'th-TH' : 'en-GB';
   return (
-    <div className={cx(card, 'p-4')}>
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-[17px] font-extrabold">To-do</h3>
-        {todo.pending > 0 && <span className="rounded-full bg-coin-soft px-2 py-0.5 text-[11px] font-bold">{t(`${todo.pending} pending`, `ค้าง ${todo.pending}`)}</span>}
-        {todo.items.length > 4 && <button type="button" onClick={() => setAll(!all)} className="ml-auto text-xs font-bold text-primary">{all ? t('Show less', 'ย่อ') : t('View all', 'ดูทั้งหมด')}</button>}
+    <div className={cx(card, 'shrink-0 p-4')}>
+      <div className="mb-2.5 flex items-center gap-2">
+        <span className="flex size-7 items-center justify-center rounded-full bg-lavender text-primary"><BellRing className="size-4" /></span>
+        <h3 className="text-[17px] font-extrabold">{t('Reminder', 'การแจ้งเตือนของฉัน')}</h3>
+        {data.items.length > limit && <button type="button" onClick={() => setAll(!all)} className="ml-auto text-xs font-bold text-primary">{all ? t('Show less', 'ย่อ') : t(`All ${data.items.length}`, `ทั้งหมด ${data.items.length}`)}</button>}
       </div>
-      {!items.length ? <p className="py-3 text-center text-xs text-muted-foreground">{t('All caught up 🎉', 'ไม่มีอะไรค้าง 🎉')}</p> : (
-        <ul className="space-y-2.5">
-          {items.map((i) => (
-            <li key={i.id}>
-              <Link href={i.link} className="flex gap-2.5 rounded-xl hover:bg-lavender-soft/50">
-                <span className={cx('mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2', i.done ? 'border-success bg-success text-white' : 'border-primary')}>{i.done && <Check className="size-3" />}</span>
-                <span className="min-w-0 leading-tight">
-                  <span className={cx('block text-[13px] font-bold', i.done && 'text-muted-foreground line-through')}>{i.title}</span>
-                  {i.badge && <span className={cx('mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold', TONE[i.tone])}>{i.badge}</span>}
-                </span>
-              </Link>
-            </li>
-          ))}
+      {!items.length ? (
+        <div className="flex flex-col items-center gap-1 py-3 text-center">
+          <Clock3 className="size-6 text-muted-foreground/60" />
+          <p className="text-xs text-muted-foreground">{t('Nothing coming up. Events you join and lessons you book show up here.', 'ยังไม่มีกำหนดการ กิจกรรมที่ลงทะเบียนและคาบติวที่จองจะขึ้นที่นี่')}</p>
+        </div>
+      ) : (
+        <ul className="space-y-1">
+          {items.map((i) => {
+            const k = KIND[i.kind];
+            const d = new Date(i.at);
+            const note = i.kind === 'TUTOR_NOTE';
+            return (
+              <li key={i.id}>
+                <Link href={i.link} className="flex gap-2.5 rounded-xl p-1.5 hover:bg-lavender-soft/60">
+                  {/* ป้ายวันที่ */}
+                  <span className={cx('flex size-11 shrink-0 flex-col items-center justify-center rounded-xl leading-none', k.tile)}>
+                    {note ? <k.icon className="size-5" /> : <>
+                      <b className="text-[17px] font-extrabold">{d.getDate()}</b>
+                      <span className="mt-0.5 text-[10px] font-bold">{d.toLocaleDateString(locale, { month: 'short' })}</span>
+                    </>}
+                  </span>
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="flex items-center gap-1 text-[10px] font-bold text-muted-foreground"><k.icon className="size-3" />{t(k.en, k.th)}</span>
+                    <b className="block truncate text-[13px]">{p(i.title)}</b>
+                    {i.detail && <span className="block truncate text-[11px] text-muted-foreground">{p(i.detail)}</span>}
+                    <span className={cx('mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold', i.urgent ? 'bg-[#fde3e3] text-destructive' : 'bg-lavender-soft text-primary')}>{p(i.when)}</span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -289,34 +351,60 @@ const ago = (iso: string, lang: 'en' | 'th') => {
 };
 const AV = ['bg-[#dff5e8] text-success', 'bg-coin-soft text-warning-foreground', 'bg-lavender text-primary'];
 
-function ChatPanel() {
+/** จำนวนห้องล่าสุดที่แสดง: จอสูง 4 ห้อง · จอเตี้ย 3 ห้อง */
+function useRowCount() {
+  const [n, setN] = useState(3);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-height: 900px)');
+    const sync = () => setN(mq.matches ? 4 : 3);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  return n;
+}
+
+function ChatPanel({ compact = false }: { compact?: boolean }) {
   const { t, lang } = useT();
   const popup = useChatPopup();
   const { rows, unread } = useChats();
+  const count = useRowCount() - (compact ? 1 : 0);
   return (
-    <div className="space-y-2">
+    <div className="shrink-0 space-y-2">
       <div className="flex items-center gap-2 px-1">
         <h3 className="text-[17px] font-extrabold">{t('Chat', 'แชท')}</h3>
         {unread > 0 && <span className="rounded-full bg-lavender px-2 py-0.5 text-[11px] font-bold text-primary">{t(`${unread} new`, `ใหม่ ${unread}`)}</span>}
-        <Link href="/society" aria-label={t('Find people to chat with', 'หาเพื่อนคุย')} className="ml-auto rounded-full p-1 text-primary hover:bg-lavender-soft"><Plus className="size-5" /></Link>
+        {/* ไปหน้าแชทเต็ม (การค้นหาคนแยกอยู่ที่ช่องค้นหาด้านบน) */}
+        <Link href="/chat" className="ml-auto flex items-center gap-1 rounded-full bg-lavender-soft px-3 py-1.5 text-xs font-bold text-primary hover:bg-lavender">
+          <MessageCircle className="size-3.5" />{t('Open Chat', 'เปิดหน้าแชท')}<ArrowUpRight className="size-3.5" />
+        </Link>
       </div>
       {rows === null ? <div className={cx(card, 'h-32 animate-pulse')} /> : !rows.length ? (
         <div className={cx(card, 'p-4 text-center text-xs text-muted-foreground')}>{t('No chats yet', 'ยังไม่มีแชท')}</div>
-      ) : rows.slice(0, 3).map((c, i) => (
-        <Link key={c.id} href={`/chat/${c.id}`} onClick={(e) => { if (window.matchMedia('(min-width: 768px)').matches) { e.preventDefault(); popup.open(c.id); } }} className={cx(card, 'flex items-center gap-3 p-3 hover:ring-2 hover:ring-primary/20')}>
-          <span className={cx('flex size-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold', AV[i % 3])}>{c.other.name.slice(0, 1).toUpperCase()}</span>
-          <span className="min-w-0 flex-1 leading-tight">
-            <span className="flex items-center justify-between gap-2"><b className="flex min-w-0 items-center gap-1 text-sm"><span className="truncate">{c.other.name}</span>{c.other.verified && <VerifiedBadge size={13} />}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>
-            <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs text-muted-foreground">{c.incoming ? t('Wants to chat with you', 'ส่งคำขอแชทมา') : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || t('Shared an activity', 'แชร์กิจกรรม')}` : ''}</span>
-              {c.unread > 0 && <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">{c.unread}</span>}
-            </span>
-          </span>
-        </Link>
-      ))}
-      <Link href="/chat" className="flex h-11 items-center justify-center gap-2 rounded-full bg-primary text-sm font-bold text-white hover:bg-primary/90">
-        <MessageCircle className="size-4" />{t('Open chat', 'เปิดหน้าแชท')}
-      </Link>
+      ) : (
+        <div className={cx(card, 'divide-y divide-border/60 overflow-hidden p-1')}>
+          {rows.slice(0, count).map((c, i) => {
+            const active = popup.current === c.id;
+            return (
+              <Link key={c.id} href={`/chat/${c.id}`} aria-current={active || undefined}
+                onClick={(e) => { if (window.matchMedia('(min-width: 768px)').matches) { e.preventDefault(); popup.open(c.id); } }}
+                className={cx('flex items-center gap-3 rounded-2xl p-2.5 transition', active ? 'bg-lavender' : 'hover:bg-lavender-soft/70')}>
+                <span className="relative shrink-0">
+                  <span className={cx('flex size-10 items-center justify-center rounded-full text-base font-extrabold', AV[i % 3])}>{c.other.name.slice(0, 1).toUpperCase()}</span>
+                  {c.other.online && <span className="absolute right-0 bottom-0 size-3 rounded-full border-2 border-card bg-success" />}
+                </span>
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="flex items-center justify-between gap-2"><b className="flex min-w-0 items-center gap-1 text-sm"><span className="truncate">{c.other.name}</span>{c.other.verified && <VerifiedBadge size={13} />}</b><span className="shrink-0 text-[10px] text-muted-foreground">{ago(c.lastMessageAt, lang)}</span></span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs text-muted-foreground">{c.incoming ? t('Wants to chat with you', 'ส่งคำขอแชทมา') : c.last ? `${c.last.mine ? t('You: ', 'คุณ: ') : ''}${c.last.body || t('Shared an activity', 'แชร์กิจกรรม')}` : ''}</span>
+                    {c.unread > 0 && <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">{c.unread}</span>}
+                  </span>
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
