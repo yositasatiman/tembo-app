@@ -26,7 +26,7 @@ export class AuthController {
   @Post('otp/request')
   @HttpCode(200)
   requestOtp(@Body(new ZodPipe(requestOtpSchema)) body: RequestOtpInput) {
-    return this.auth.requestLoginOtp(body.email, body.password, body.reset);
+    return this.auth.requestLoginOtp(body.email, body.password, body.reset, body.mode);
   }
 
   @Post('otp/verify')
@@ -36,7 +36,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { user, isNew, tokens } = await this.auth.login(body.email, body.code, body.referralCode, req.headers['user-agent'], { ticket: body.ticket, reset: body.reset });
+    const { user, isNew, tokens } = await this.auth.login(body.email, body.code, body.referralCode, req.headers['user-agent'], { ticket: body.ticket, reset: body.reset, mode: body.mode });
     setAuthCookies(res, tokens);
     return { isNew, me: await this.users.me(user.id) };
   }

@@ -34,7 +34,7 @@ function Shell({ children, requireOnboarded = true, wide = false }: { children: 
       // บังคับตั้งรหัสผ่านทุกคน (รวมผู้ใช้เดิม) ก่อนใช้งานหน้าไหนก็ได้
       if (!m.hasPassword || (requireOnboarded && !m.onboarded)) { router.replace(setupPath(m)!); return; }
       setMe(m);
-    } catch { router.replace('/login'); }
+    } catch { router.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`); }
   }, [router, requireOnboarded]);
   useEffect(() => { reload(); }, [reload]);
 

@@ -245,7 +245,10 @@ export const passwordSchema = z.string()
   .refine((v) => /\d/.test(v), bi('Add a number (0–9)', 'ต้องมีตัวเลข (0–9)'))
   .refine((v) => /[^A-Za-z0-9\s]/.test(v), bi('Add a special character such as ! @ # $ %', 'ต้องมีอักขระพิเศษ เช่น ! @ # $ %'));
 /** ขอ OTP: บัญชีที่มีรหัสผ่านต้องส่ง password มาด้วย · reset = ลืมรหัสผ่าน (ยืนยันอีเมลแล้วตั้งรหัสใหม่) */
-export const requestOtpSchema = z.object({ email, password: z.string().max(200).optional(), reset: z.boolean().optional() });
+/** signin = เข้าสู่ระบบบัญชีเดิมเท่านั้น (ไม่สร้างบัญชี) · signup = สมัครใหม่ (อีเมลต้องยังไม่มีบัญชี) · ไม่ส่ง = แบบเดิม */
+export const AUTH_MODES = ['signin', 'signup'] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
+export const requestOtpSchema = z.object({ email, password: z.string().max(200).optional(), reset: z.boolean().optional(), mode: z.enum(AUTH_MODES).optional() });
 export const verifyOtpSchema = z.object({
   email,
   code: otpCode,
@@ -253,12 +256,16 @@ export const verifyOtpSchema = z.object({
   /** ได้จากขั้นรหัสผ่าน (ผ่านรหัสผ่านแล้ว) — ใช้ได้ 10 นาที */
   ticket: z.string().max(2000).optional(),
   reset: z.boolean().optional(),
+  mode: z.enum(AUTH_MODES).optional(),
 });
 export interface RequestOtpResponse {
   /** true = บัญชีนี้มีรหัสผ่าน ต้องกรอกรหัสผ่านก่อน (ยังไม่ได้ส่ง OTP) */
   needsPassword: boolean;
   otpSent: boolean;
   ticket?: string;
+  /** รหัสหมดอายุใน (นาที) · ขอรหัสใหม่ได้อีกใน (วินาที) */
+  expiresInMin?: number;
+  resendInSec?: number;
 }
 export const setPasswordSchema = z.object({ password: passwordSchema, currentPassword: z.string().max(200).optional() });
 export const updateProfileSchema = z.object({

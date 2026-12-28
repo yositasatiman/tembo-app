@@ -1,8 +1,8 @@
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes, randomInt } from 'crypto';
 import { Prisma, SYSTEM_WALLETS, User } from '@tembo/db';
-import { COIN_RULES, bi, PASSWORD_RULES, RequestOtpResponse } from '@tembo/shared';
+import { AuthMode, COIN_RULES, bi, PASSWORD_RULES, RequestOtpResponse } from '@tembo/shared';
 import { hashPassword, verifyPassword } from './password';
 import { config } from '../config';
 import { LedgerService } from '../ledger/ledger.service';
@@ -30,17 +30,30 @@ export class AuthService {
    * - บัญชีที่ตั้งรหัสผ่านแล้ว: ต้องส่งรหัสผ่านที่ถูกต้องก่อน จึงจะส่ง OTP + ออก ticket (ใช้คู่กับ OTP ภายใน 10 นาที)
    * - บัญชีใหม่ / ยังไม่มีรหัสผ่าน / ลืมรหัสผ่าน (reset): ส่ง OTP เลย แล้วบังคับตั้งรหัสผ่านหลังเข้าสู่ระบบ
    */
-  async requestLoginOtp(email: string, password?: string, reset?: boolean): Promise<RequestOtpResponse> {
+  async requestLoginOtp(email: string, password?: string, reset?: boolean, mode?: AuthMode): Promise<RequestOtpResponse> {
     const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true, passwordHash: true, passwordFails: true, passwordLockedUntil: true } });
+    const sent = { otpSent: true, expiresInMin: config.otp.ttlMin, resendInSec: config.otp.resendCooldownSec };
+    // สมัครใหม่: อีเมลที่มีบัญชีแล้วสมัครซ้ำไม่ได้
+    if (mode === 'signup') {
+      if (user) throw new ConflictException(bi('This email already has an account. Please sign in instead.', 'อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบแทน'));
+      await this.otp.issue('LOGIN', email);
+      return { needsPassword: false, ...sent };
+    }
+    // เข้าสู่ระบบ: อีเมลที่ไม่มีบัญชี ตอบเหมือน "รหัสผ่านผิด" ไม่บอกว่ามีบัญชีหรือไม่ และไม่ส่ง OTP / ไม่สร้างบัญชี
+    if (mode === 'signin' && !user) {
+      if (reset) return { needsPassword: false, ...sent };
+      if (!password) return { needsPassword: true, otpSent: false };
+      throw new UnauthorizedException(bi('Wrong email or password', 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'));
+    }
     if (!user?.passwordHash || reset) {
       await this.otp.issue('LOGIN', email);
-      return { needsPassword: false, otpSent: true };
+      return { needsPassword: false, ...sent };
     }
     if (!password) return { needsPassword: true, otpSent: false };
     await this.checkPassword(user, password);
     await this.otp.issue('LOGIN', email);
     const ticket = await this.jwt.signAsync({ sub: user.id, typ: 'pw', email }, { expiresIn: 600 });
-    return { needsPassword: true, otpSent: true, ticket };
+    return { needsPassword: true, ...sent, ticket };
   }
 
   /** ตรวจรหัสผ่าน + ล็อก 15 นาทีเมื่อผิดติดกัน 5 ครั้ง */
@@ -70,8 +83,10 @@ export class AuthService {
   }
 
   /** ยืนยัน OTP → หาผู้ใช้หรือสร้างบัญชีใหม่ (พร้อมกระเป๋าและโบนัสสมัคร) → ออก token */
-  async login(email: string, code: string, referralCode: string | undefined, userAgent?: string, opts: { ticket?: string; reset?: boolean } = {}) {
+  async login(email: string, code: string, referralCode: string | undefined, userAgent?: string, opts: { ticket?: string; reset?: boolean; mode?: AuthMode } = {}) {
     const existing = await this.prisma.user.findUnique({ where: { email }, select: { id: true, passwordHash: true } });
+    if (opts.mode === 'signin' && !existing) throw new BadRequestException(bi('The code is incorrect or has expired', 'รหัสไม่ถูกต้องหรือหมดอายุ'));
+    if (opts.mode === 'signup' && existing) throw new ConflictException(bi('This email already has an account. Please sign in instead.', 'อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบแทน'));
     // บัญชีที่มีรหัสผ่าน: OTP อย่างเดียวไม่พอ ต้องผ่านขั้นรหัสผ่านมาแล้ว (หรือกำลังรีเซ็ตรหัสผ่าน)
     if (existing?.passwordHash && !opts.reset) {
       const ok = opts.ticket && await this.jwt.verifyAsync<{ sub: string; typ: string; email: string }>(opts.ticket).then((t) => t.typ === 'pw' && t.sub === existing.id && t.email === email).catch(() => false);
