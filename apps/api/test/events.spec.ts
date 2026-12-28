@@ -140,7 +140,8 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     for (const u of [a, b, c]) await u.agent.post(`/events/${ev.id}/register`).expect(200);
     await w.agent.post(`/events/${ev.id}/register`).expect(200); // คิวรอ
 
-    await org.agent.get(`/events/${ev.id}/checkin-code`).expect(400); // ยังไม่ถึงเวลา
+    // ยังไม่ถึงเวลา: ได้สถานะแต่ไม่ได้รหัส (QR แบบเปลี่ยนทุกนาที)
+    expect((await org.agent.get(`/events/${ev.id}/checkin-code`).expect(200)).body).toMatchObject({ windowOpen: false, code: '', qrMode: 'DYNAMIC' });
     await startNow(ev.id);
     await a.agent.get(`/events/${ev.id}/checkin-code`).expect(403);
     const { code, checkInUrl } = (await org.agent.get(`/events/${ev.id}/checkin-code`).expect(200)).body;

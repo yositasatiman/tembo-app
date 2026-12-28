@@ -30,7 +30,7 @@ export class RemindersService {
     const upcoming = { status: 'PUBLISHED' as const, endsAt: { gt: now }, startsAt: { lt: until } };
     const [regs, hosting, lessons, notes] = await Promise.all([
       this.prisma.eventRegistration.findMany({
-        where: { userId, status: { in: ['REGISTERED', 'WAITLISTED'] }, checkedInAt: null, event: upcoming },
+        where: { userId, status: { in: ['REGISTERED', 'WAITLISTED', 'PENDING'] }, checkedInAt: null, event: upcoming },
         include: { event: { select: { id: true, title: true, location: true, startsAt: true, endsAt: true } } }, take: 20,
       }),
       this.prisma.event.findMany({
@@ -51,10 +51,10 @@ export class RemindersService {
     const items: ReminderItem[] = [];
     for (const r of regs) {
       const e = r.event;
-      const w = r.status === 'WAITLISTED';
+      const w = r.status !== 'REGISTERED';
       items.push({
         id: `e-${e.id}`, kind: w ? 'WAITLIST' : 'EVENT', title: e.title, at: e.startsAt.toISOString(),
-        detail: w ? bi('On the waitlist', 'อยู่ในรายชื่อสำรอง') : e.location,
+        detail: r.status === 'PENDING' ? bi('Waiting for the organizer to approve', 'รอผู้จัดอนุมัติ') : w ? bi('On the waitlist', 'อยู่ในรายชื่อสำรอง') : e.location,
         when: when(e.startsAt, e.endsAt, now), urgent: !w && soon(e.startsAt), link: `/events/${e.id}`,
       });
     }

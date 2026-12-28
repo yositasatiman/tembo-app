@@ -3,7 +3,7 @@ import { use, useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Ban, Bookmark, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, Clock, Coins, ExternalLink, Hourglass, Lock, MapPin, Pencil, QrCode, Settings2, Share2, Ticket, UserCheck, XCircle, MessageCircle,
+  Ban, Bookmark, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, Clock, Coins, ExternalLink, Hourglass, Lock, MapPin, Pencil, QrCode, Settings2, Share2, Ticket, UserCheck, XCircle, MessageCircle, Globe, Phone, ShieldCheck,
 } from 'lucide-react';
 import { EVENT_CATEGORY_LABEL, facultyLabel, fmtDMYTime, interestLabel, type EventDetail } from '@tembo/shared';
 import { useT, CoinWord } from '@/lib/i18n';
@@ -59,6 +59,7 @@ function Detail({ id }: { id: string }) {
   }
   // ลงทะเบียนไม่ได้เพราะไม่อยู่ในกลุ่มเป้าหมาย (คณะ/ชั้นปี) ทั้งที่ยังเปิดรับ
   const blocked = !e.isOrganizer && !e.myStatus && (state === 'open' || state === 'full') ? e.registerBlockedReason : null;
+  const formRequired = !!e.registrationUrl && e.registrationMode === 'BOTH' && e.formRequired;
   const editable = e.isOrganizer && (e.status === 'PENDING_REVIEW' || e.status === 'PUBLISHED') && new Date(e.startsAt) > new Date();
 
   const registrationBadge = {
@@ -71,6 +72,10 @@ function Detail({ id }: { id: string }) {
     cancelled: [t('Cancelled', 'ยกเลิกแล้ว'), 'bg-destructive-soft text-destructive'],
     ended: [t('Ended', 'จบแล้ว'), 'bg-muted text-muted-foreground'],
     closed: [t('Registration closed', 'ปิดรับสมัครแล้ว'), 'bg-muted text-muted-foreground'],
+    applied: [t('Awaiting approval', 'รอผู้จัดอนุมัติ'), 'bg-coin-soft text-warning-foreground'],
+    declined: [t('Not approved', 'ไม่ได้รับอนุมัติ'), 'bg-destructive-soft text-destructive'],
+    form: [t('Register via form', 'ลงทะเบียนผ่านฟอร์ม'), 'bg-success-soft text-success'],
+    upcoming: [t('Registration opens soon', 'ยังไม่เปิดรับสมัคร'), 'bg-coin-soft text-warning-foreground'],
   }[state];
 
   return (
@@ -121,12 +126,16 @@ function Detail({ id }: { id: string }) {
 
       <section className="space-y-2 rounded-2xl bg-card p-3">
         <InfoRow icon={<CalendarDays />} label={t('Date and time', 'วันและเวลา')} value={eventTimeLong(e.startsAt, e.endsAt, lang)} />
-        <InfoRow icon={<MapPin />} label={t('Location', 'สถานที่')} value={e.location} />
+        <InfoRow icon={e.isOnline ? <Globe /> : <MapPin />} label={e.isOnline ? t('Online', 'ออนไลน์') : t('Location', 'สถานที่')} value={e.location} />
+        {e.registrationOpensAt && (
+          <InfoRow icon={<CalendarClock />} label={t('Registration opens', 'เปิดรับสมัคร')} value={fmtDMYTime(e.registrationOpensAt)} />
+        )}
         {e.registrationClosesAt && (
           <InfoRow icon={<CalendarClock />} label={t('Registration closes', 'ปิดรับสมัคร')} value={fmtDMYTime(e.registrationClosesAt)} />
         )}
-        {(e.eligibleFaculties.length > 0 || e.eligibleYears.length > 0) && (
+        {(e.eligibleFaculties.length > 0 || e.eligibleYears.length > 0 || e.verifiedOnly) && (
           <InfoRow icon={<UserCheck />} label={t('Who can join', 'ใครเข้าร่วมได้')} value={[
+            e.verifiedOnly ? t('Verified @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th แล้ว') : null,
             e.eligibleFaculties.length ? e.eligibleFaculties.map((f) => p(facultyLabel(f))).join(', ') : null,
             e.eligibleYears.length ? t(`Year ${e.eligibleYears.join(', ')}`, `ปี ${e.eligibleYears.join(', ')}`) : null,
           ].filter(Boolean).join(' · ')} />
@@ -134,8 +143,12 @@ function Detail({ id }: { id: string }) {
         {e.rewardPerCheckIn > 0 && (
           <InfoRow icon={<Coins />} label={t('Reward for checking in', 'รางวัลเมื่อเช็กอินที่งาน')} value={t(`+${e.rewardPerCheckIn} Coin · ${e.rewardsLeft.toLocaleString()} left`, `+${e.rewardPerCheckIn} เหรียญ · เหลือ ${e.rewardsLeft.toLocaleString()} สิทธิ์`)} coin />
         )}
+        {e.approvalMode === 'MANUAL' && e.registrationMode !== 'FORM' && (
+          <InfoRow icon={<ShieldCheck />} label={t('Approval', 'การอนุมัติ')} value={t('The organizer reviews each registration', 'ผู้จัดพิจารณาผู้สมัครทีละคน')} />
+        )}
+        {e.contactInfo && <InfoRow icon={<Phone />} label={t('Contact', 'ติดต่อผู้จัด')} value={e.contactInfo} />}
         {e.registrationUrl && (
-          <InfoRow icon={<ExternalLink />} label={t("Organizer's registration form", 'ฟอร์มลงทะเบียนของผู้จัด')} value={<a href={e.registrationUrl} target="_blank" rel="noopener noreferrer" className="break-all text-primary underline">{new URL(e.registrationUrl).host}</a>} />
+          <InfoRow icon={<ExternalLink />} label={e.registrationMode === 'FORM' ? t('Registration form', 'แบบฟอร์มลงทะเบียน') : formRequired ? t("Organizer's form (required)", 'ฟอร์มของผู้จัด (ต้องกรอก)') : t("Organizer's form (optional)", 'ฟอร์มของผู้จัด (ไม่บังคับ)')} value={<a href={e.registrationUrl} target="_blank" rel="noopener noreferrer" className="break-all text-primary underline">{new URL(e.registrationUrl).host}</a>} />
         )}
       </section>
 
@@ -212,10 +225,16 @@ function StatusBanner({ e, state }: { e: EventDetail; state: ReturnType<typeof e
     );
   }
   switch (state) {
+    case 'applied':
+      return <Banner tone="warning" icon={<Clock />} title={t('Waiting for the organizer', 'รอผู้จัดอนุมัติ')}>{t('We’ll notify you when the organizer approves or declines your registration.', 'เราจะแจ้งเตือนเมื่อผู้จัดอนุมัติหรือปฏิเสธการสมัครของคุณ')}</Banner>;
+    case 'declined':
+      return <Banner tone="danger" icon={<XCircle />} title={t('Your registration wasn’t approved', 'การสมัครของคุณไม่ได้รับอนุมัติ')}>{e.myRejectReason ? t(`Reason: ${e.myRejectReason}`, `เหตุผล: ${e.myRejectReason}`) : t('The organizer declined this registration.', 'ผู้จัดปฏิเสธการสมัครครั้งนี้')}</Banner>;
+    case 'upcoming':
+      return <Banner tone="info" icon={<CalendarClock />} title={t('Registration hasn’t opened yet', 'ยังไม่เปิดรับสมัคร')}>{t(`Opens ${fmtDMYTime(e.registrationOpensAt!)}. Save it so you don’t miss it.`, `เปิดรับ ${fmtDMYTime(e.registrationOpensAt!)} · กดสนใจไว้จะได้ไม่พลาด`)}</Banner>;
     case 'registered':
       return (
         <Banner tone="success" icon={<Ticket />} title={t("You're registered", 'คุณลงทะเบียนแล้ว')}>
-          {e.registrationUrl
+          {e.registrationUrl && e.formRequired
             ? <>{t('Saved in TEMBO. Fill in the ', 'บันทึกการลงทะเบียนใน TEMBO แล้ว กรอก ')}<a href={e.registrationUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-primary underline">{t("organizer's form", 'ฟอร์มของผู้จัด')}</a>{t(' to confirm your spot.', ' ให้เรียบร้อยเพื่อยืนยันที่นั่ง')}</>
             : t("See you there! Open this page and scan the organizer's QR to check in.", 'เจอกันที่งาน! เปิดหน้านี้แล้วสแกน QR ของผู้จัดเพื่อเช็กอิน')}
         </Banner>
@@ -294,7 +313,7 @@ function Actions({ e, state, busy, onRegister, onUnregister, onNotInterested, on
     return (
       <div className="flex gap-2">
         {(live || e.status === 'PENDING_REVIEW') && <button type="button" disabled={busy} onClick={onCancelEvent} className={outline}><Ban />{t('Cancel event', 'ยกเลิกกิจกรรม')}</button>}
-        {(e.status === 'PUBLISHED' || e.status === 'ENDED') && <Link href={`/events/${e.id}/manage`} className={primary}>{live ? <><QrCode />{t('Open check-in QR', 'เปิด QR เช็กอิน')}</> : <><Settings2 />{t('View attendees', 'ดูผู้เข้าร่วม')}</>}</Link>}
+        {(e.status === 'PUBLISHED' || e.status === 'ENDED') && <Link href={`/events/${e.id}/manage`} className={primary}><Settings2 />{t('Manage event', 'จัดการกิจกรรม')}{!!e.pendingCount && <span className="rounded-full bg-white/25 px-1.5 text-[11px]">{e.pendingCount}</span>}</Link>}
       </div>
     );
   }
@@ -304,7 +323,24 @@ function Actions({ e, state, busy, onRegister, onUnregister, onNotInterested, on
       return (
         <div className="flex gap-2">
           <button type="button" disabled={busy} onClick={onNotInterested} className={outline}>{t('Not interested', 'ไม่สนใจ')}</button>
-          <button type="button" disabled={busy} onClick={onRegister} className={primary}>{e.registrationUrl ? <ExternalLink /> : <Ticket />}{t('Register', 'ลงทะเบียน')}</button>
+          <button type="button" disabled={busy} onClick={onRegister} className={primary}><Ticket />{e.approvalMode === 'MANUAL' ? t('Apply to join', 'สมัครเข้าร่วม') : t('Register', 'ลงทะเบียน')}</button>
+        </div>
+      );
+    case 'form':
+      return (
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={onNotInterested} className={outline}>{t('Not interested', 'ไม่สนใจ')}</button>
+          <a href={e.registrationUrl!} target="_blank" rel="noopener noreferrer" className={primary}><ExternalLink />{t('Fill in Registration Form', 'กรอกแบบฟอร์มลงทะเบียน')}</a>
+        </div>
+      );
+    case 'applied':
+      return (
+        <div className="space-y-2">
+          {e.registrationUrl && <a href={e.registrationUrl} target="_blank" rel="noopener noreferrer" className={cx(outline, 'w-full')}><ExternalLink />{t("Organizer's form", 'ฟอร์มของผู้จัด')}</a>}
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={onUnregister} className={outline}>{t('Withdraw', 'ถอนการสมัคร')}</button>
+            <button type="button" onClick={onCalendar} className={primary}><CalendarPlus />{t('Add to calendar', 'เพิ่มลงปฏิทิน')}</button>
+          </div>
         </div>
       );
     case 'full':
@@ -317,7 +353,7 @@ function Actions({ e, state, busy, onRegister, onUnregister, onNotInterested, on
     case 'registered':
       return (
         <div className="space-y-2">
-          {e.registrationUrl && <a href={e.registrationUrl} target="_blank" rel="noopener noreferrer" className={cx(primary, 'w-full')}><ExternalLink />{t("Fill in the organizer's form", 'กรอกฟอร์มของผู้จัด')}</a>}
+          {e.registrationUrl && <a href={e.registrationUrl} target="_blank" rel="noopener noreferrer" className={cx(primary, 'w-full')}><ExternalLink />{e.formRequired ? t('Fill in Registration Form', 'กรอกแบบฟอร์มลงทะเบียน') : t("Organizer's form (optional)", 'ฟอร์มของผู้จัด (ไม่บังคับ)')}</a>}
           {e.checkInOpen && <Link href={`/events/${e.id}/checkin`} className={cx(e.registrationUrl ? outline : primary, 'w-full')}><QrCode />{t('Check in', 'เช็กอินเข้างาน')}</Link>}
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={onUnregister} className={danger}>{t('Cancel registration', 'ยกเลิกการลงทะเบียน')}</button>

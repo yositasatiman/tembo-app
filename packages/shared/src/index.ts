@@ -794,6 +794,27 @@ export function quoteEvent(i: { rewardPerCheckIn: number; rewardSlots: number; p
 
 const optionalUrl = z.union([httpsUrlSchema, z.literal('').transform(() => undefined)]).optional();
 
+export const EVENT_APPROVALS = ['AUTO', 'MANUAL'] as const;
+export type EventApproval = (typeof EVENT_APPROVALS)[number];
+export const EVENT_REG_MODES = ['TEMBO', 'FORM', 'BOTH'] as const;
+export type EventRegMode = (typeof EVENT_REG_MODES)[number];
+export const CHECKIN_QR_MODES = ['DYNAMIC', 'STATIC'] as const;
+export type CheckInQrMode = (typeof CHECKIN_QR_MODES)[number];
+
+/** ตั้งค่าการลงทะเบียน (ใช้ทั้งตอนสร้างและแก้ไข) */
+const registrationFields = {
+  /** เฉพาะผู้ยืนยันอีเมล @cmu.ac.th */
+  verifiedOnly: z.boolean(),
+  approvalMode: z.enum(EVENT_APPROVALS),
+  waitlistEnabled: z.boolean(),
+  registrationOpensAt: z.coerce.date().nullable(),
+  registrationMode: z.enum(EVENT_REG_MODES),
+  formRequired: z.boolean(),
+  isOnline: z.boolean(),
+  contactInfo: z.string().trim().max(200),
+};
+const formLinkIssue = bi('Add the registration form link', 'ใส่ลิงก์ฟอร์มลงทะเบียน');
+
 export const createEventSchema = z.object({
   title: z.string().trim().min(3, bi('Title needs at least 3 characters', 'ชื่ออย่างน้อย 3 ตัวอักษร')).max(120),
   description: z.string().trim().min(10, bi('Description needs at least 10 characters', 'รายละเอียดอย่างน้อย 10 ตัวอักษร')).max(3000),
@@ -815,8 +836,22 @@ export const createEventSchema = z.object({
   registrationClosesAt: z.coerce.date().nullable().default(null),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).default([]),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).default([]),
+  verifiedOnly: registrationFields.verifiedOnly.default(false),
+  approvalMode: registrationFields.approvalMode.default('AUTO'),
+  waitlistEnabled: registrationFields.waitlistEnabled.default(true),
+  registrationOpensAt: registrationFields.registrationOpensAt.default(null),
+  /** ไม่ส่ง = TEMBO (หรือ BOTH ถ้ามีลิงก์ฟอร์ม — เข้ากันกับของเดิม) */
+  registrationMode: registrationFields.registrationMode.optional(),
+  formRequired: registrationFields.formRequired.default(true),
+  isOnline: registrationFields.isOnline.default(false),
+  contactInfo: registrationFields.contactInfo.optional().default(''),
 }).superRefine((v, ctx) => {
   const now = Date.now();
+  if (v.registrationMode && v.registrationMode !== 'TEMBO' && !v.registrationUrl) ctx.addIssue({ code: 'custom', path: ['registrationUrl'], message: formLinkIssue });
+  if (v.registrationOpensAt) {
+    if (v.registrationOpensAt >= v.startsAt) ctx.addIssue({ code: 'custom', path: ['registrationOpensAt'], message: bi('Registration must open before the event starts', 'ต้องเปิดรับสมัครก่อนกิจกรรมเริ่ม') });
+    else if (v.registrationClosesAt && v.registrationOpensAt >= v.registrationClosesAt) ctx.addIssue({ code: 'custom', path: ['registrationOpensAt'], message: bi('Registration must open before it closes', 'วันเปิดรับสมัครต้องก่อนวันปิดรับ') });
+  }
   if (v.registrationClosesAt) {
     if (v.registrationClosesAt.getTime() <= now) ctx.addIssue({ code: 'custom', path: ['registrationClosesAt'], message: bi('The registration deadline must be in the future', 'วันปิดรับสมัครต้องอยู่ในอนาคต') });
     else if (v.registrationClosesAt > v.startsAt) ctx.addIssue({ code: 'custom', path: ['registrationClosesAt'], message: bi('Registration must close before the event starts', 'ต้องปิดรับสมัครก่อนกิจกรรมเริ่ม') });
@@ -854,16 +889,56 @@ export const updateEventSchema = z.object({
   registrationClosesAt: z.coerce.date().nullable().optional(),
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).optional(),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).optional(),
+  verifiedOnly: registrationFields.verifiedOnly.optional(),
+  approvalMode: registrationFields.approvalMode.optional(),
+  waitlistEnabled: registrationFields.waitlistEnabled.optional(),
+  registrationOpensAt: registrationFields.registrationOpensAt.optional(),
+  registrationMode: registrationFields.registrationMode.optional(),
+  formRequired: registrationFields.formRequired.optional(),
+  isOnline: registrationFields.isOnline.optional(),
+  contactInfo: registrationFields.contactInfo.optional(),
 });
 export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 
-export const checkInSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/, bi('Invalid check-in code', 'รหัสเช็กอินไม่ถูกต้อง')) });
+/** ผู้จัดตั้งค่าเช็กอิน (แก้ได้ระหว่างงาน) — ช่วงเวลา null = ค่าเริ่มต้น */
+export const checkInSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  opensAt: z.coerce.date().nullable().optional(),
+  closesAt: z.coerce.date().nullable().optional(),
+  qrMode: z.enum(CHECKIN_QR_MODES).optional(),
+});
+export type CheckInSettingsInput = z.infer<typeof checkInSettingsSchema>;
+
+/** ผู้จัดตัดสินผู้สมัคร: อนุมัติ / ปฏิเสธ (ใส่เหตุผลได้) / ย้ายเข้าคิวรอ */
+export const registrationDecisionSchema = z.object({
+  action: z.enum(['approve', 'reject', 'waitlist']),
+  reason: z.string().trim().max(300).optional(),
+});
+export type RegistrationDecisionInput = z.infer<typeof registrationDecisionSchema>;
+
+export const checkInSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6,8}$/, bi('Invalid check-in code', 'รหัสเช็กอินไม่ถูกต้อง')) });
 export type CheckInInput = z.infer<typeof checkInSchema>;
 export const reviewEventSchema = z.object({ approve: z.boolean(), note: z.string().trim().max(500).optional() });
 export type ReviewEventInput = z.infer<typeof reviewEventSchema>;
 
 export type EventStatus = 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'CANCELLED' | 'ENDED';
-export type RegistrationStatus = 'REGISTERED' | 'WAITLISTED' | 'CANCELLED';
+/** REGISTERED = อนุมัติแล้ว (Approved) · เช็กอินแล้วดูจาก checkedInAt */
+export type RegistrationStatus = 'REGISTERED' | 'WAITLISTED' | 'CANCELLED' | 'PENDING' | 'REJECTED';
+/**
+ * สถานะกิจกรรมที่แสดงผล: ร่างแยกเก็บใน Drafts
+ * PUBLISHED (เปิดรับ) → REGISTRATION_CLOSED → ONGOING → COMPLETED · หรือ CANCELLED
+ */
+export type EventPhase = 'PENDING_REVIEW' | 'REJECTED' | 'UPCOMING' | 'PUBLISHED' | 'REGISTRATION_CLOSED' | 'ONGOING' | 'COMPLETED' | 'CANCELLED';
+export const EVENT_PHASE_LABEL: Record<EventPhase, string> = {
+  PENDING_REVIEW: bi('Waiting for review', 'รอแอดมินตรวจ'),
+  REJECTED: bi('Not approved', 'ไม่ผ่านการตรวจ'),
+  UPCOMING: bi('Registration not open yet', 'ยังไม่เปิดรับสมัคร'),
+  PUBLISHED: bi('Open for registration', 'เปิดรับสมัคร'),
+  REGISTRATION_CLOSED: bi('Registration closed', 'ปิดรับสมัคร'),
+  ONGOING: bi('Happening now', 'กำลังจัด'),
+  COMPLETED: bi('Completed', 'จบแล้ว'),
+  CANCELLED: bi('Cancelled', 'ยกเลิก'),
+};
 /** เมนู Events: All / University / Faculty / Clubs / Saved / My Events */
 export const EVENT_FILTERS = ['all', 'UNIVERSITY', 'FACULTY', 'CLUB', 'saved', 'mine'] as const;
 export type EventFilter = (typeof EVENT_FILTERS)[number];
@@ -898,6 +973,14 @@ export interface EventSummary {
   registrationClosed: boolean;
   eligibleFaculties: string[];
   eligibleYears: number[];
+  phase: EventPhase;
+  verifiedOnly: boolean;
+  approvalMode: EventApproval;
+  registrationMode: EventRegMode;
+  formRequired: boolean;
+  waitlistEnabled: boolean;
+  registrationOpensAt: string | null;
+  isOnline: boolean;
 }
 
 export interface EventDetail extends EventSummary {
@@ -929,10 +1012,36 @@ export interface EventDetail extends EventSummary {
   rewardSlots: number;
   rewardedCount: number;
   reviewNote: string | null;
+  contactInfo: string | null;
+  /** เหตุผลที่ผู้จัดปฏิเสธ (เฉพาะของผู้ดู) */
+  myRejectReason: string | null;
+  // ตั้งค่าเช็กอิน
+  checkInEnabled: boolean;
+  checkInQrMode: CheckInQrMode;
+  /** ผู้จัดกำหนดช่วงเช็กอินเอง (false = ค่าเริ่มต้น) */
+  checkInCustomWindow: boolean;
+  /** เฉพาะผู้จัด: จำนวนที่รออนุมัติ / ถูกปฏิเสธ */
+  pendingCount: number | null;
+  rejectedCount: number | null;
 }
 
-export interface EventAttendee { name: string | null; faculty: string | null; status: RegistrationStatus; checkedInAt: string | null; registeredAt: string }
-export interface CheckInCodeResponse { code: string; expiresInSec: number; checkInUrl: string }
+/** รายชื่อผู้สมัคร (เฉพาะผู้จัด/แอดมิน) */
+export interface EventAttendee {
+  id: string;
+  name: string | null;
+  email: string;
+  faculty: string | null;
+  studyYear: number | null;
+  verified: boolean;
+  status: RegistrationStatus;
+  checkedInAt: string | null;
+  registeredAt: string;
+  reward: number;
+  rejectReason: string | null;
+  decidedAt: string | null;
+}
+/** QR เช็กอิน — แบบคงที่: expiresInSec = null · windowOpen = อยู่ในช่วงเช็กอิน */
+export interface CheckInCodeResponse { code: string; expiresInSec: number | null; checkInUrl: string; qrMode: CheckInQrMode; windowOpen: boolean; opensAt: string; closesAt: string; enabled: boolean }
 export interface CheckInResponse { checkedInAt: string; reward: number; balance: number; note: string | null }
 
 // ───────────────────────── ฟีดรวม + จับคู่ความสนใจ (ขั้นที่ 5) ─────────────────────────
@@ -1014,7 +1123,7 @@ export interface WalletResponse { balance: number; earned: number; spent: number
 
 // ───────────────────────── แจ้งเตือน + บันทึก (ขั้นที่ 5.2) ─────────────────────────
 
-export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANCELLED' | 'WAITLIST_PROMOTED'
+export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANCELLED' | 'WAITLIST_PROMOTED' | 'REGISTRATION_APPROVED' | 'REGISTRATION_REJECTED' | 'REGISTRATION_WAITLISTED'
   | 'SUBSIDY_APPROVED' | 'SUBSIDY_REJECTED' | 'SURVEY_SPONSORED' | 'SURVEY_CLOSED'
   | 'REWARD_FULFILLED' | 'REWARD_CANCELLED' | 'SURVEY_REWARDED' | 'SURVEY_PRIZE_WON' | 'SURVEY_CONNECTED'
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'

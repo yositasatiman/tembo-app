@@ -29,9 +29,11 @@ export function EventCard({ e, onHide, onToast, reason, preview }: { e: EventSum
     open: t('Join', 'เข้าร่วม'), full: t('Join waitlist', 'เข้าคิวรอ'), registered: t('Registered', 'ลงทะเบียนแล้ว'), waitlisted: t('On waitlist', 'อยู่ในคิวรอ'),
     pending: t('In review', 'รอแอดมินตรวจ'), rejected: t('Not approved', 'ไม่ผ่านการตรวจ'), cancelled: t('Cancelled', 'ยกเลิกแล้ว'), ended: t('Ended', 'จบแล้ว'),
     closed: t('Registration closed', 'ปิดรับสมัครแล้ว'),
+    applied: t('Awaiting approval', 'รอผู้จัดอนุมัติ'), declined: t('Not approved', 'ไม่ได้รับอนุมัติ'),
+    form: t('Register via form', 'ลงทะเบียนผ่านฟอร์ม'), upcoming: t('Opens soon', 'ยังไม่เปิดรับสมัคร'),
   }[state];
   const Wrap = (x: { className?: string; children: React.ReactNode; label?: string }) => <MaybeLink {...x} href={preview ? null : href} />;
-  const primary = state === 'open' || state === 'full';
+  const primary = state === 'open' || state === 'full' || state === 'form';
   return (
     <article className={cx('overflow-hidden rounded-2xl bg-card shadow-card', preview && 'pointer-events-none select-none')}>
       <Wrap label={e.title} className="block"><EventCover e={e} className="h-[82px]" /></Wrap>

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
-  CheckInInput, checkInSchema, CreateEventInput, createEventSchema, EVENT_FILTERS, EventFilter,
-  ReviewEventInput, reviewEventSchema, UpdateEventInput, updateEventSchema,
+  CheckInInput, checkInSchema, CheckInSettingsInput, checkInSettingsSchema, CreateEventInput, createEventSchema, EVENT_FILTERS, EventFilter,
+  RegistrationDecisionInput, registrationDecisionSchema, ReviewEventInput, reviewEventSchema, UpdateEventInput, updateEventSchema,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
@@ -64,6 +64,19 @@ export class EventsController {
   @HttpCode(200)
   checkIn(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(checkInSchema)) body: CheckInInput) {
     return this.events.checkIn(u.id, id, body.code);
+  }
+
+  /** ผู้จัด: เปิด/ปิดเช็กอิน · ช่วงเวลา · แบบ QR */
+  @Patch(':id/checkin-settings')
+  checkInSettings(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(checkInSettingsSchema)) body: CheckInSettingsInput) {
+    return this.events.checkInSettings(u.id, id, body);
+  }
+
+  /** ผู้จัด: อนุมัติ / ปฏิเสธ / ย้ายเข้าคิวรอ */
+  @Post(':id/registrations/:regId/decision')
+  @HttpCode(200)
+  decide(@CurrentUser() u: AuthUser, @Param('id') id: string, @Param('regId') regId: string, @Body(new ZodPipe(registrationDecisionSchema)) body: RegistrationDecisionInput) {
+    return this.events.decide(u.id, id, regId, body);
   }
 
   @Get(':id/attendees')

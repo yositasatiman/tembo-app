@@ -293,7 +293,7 @@ function ReminderCard({ data, limit = 3 }: { data: RemindersResponse | null; lim
     <div className={cx(card, 'shrink-0 p-4')}>
       <div className="mb-2.5 flex items-center gap-2">
         <span className="flex size-7 items-center justify-center rounded-full bg-lavender text-primary"><BellRing className="size-4" /></span>
-        <h3 className="text-[17px] font-extrabold">{t('Reminder', 'การแจ้งเตือนของฉัน')}</h3>
+        <h3 className="text-[17px] font-extrabold">{t('Reminder', 'กำหนดการของฉัน')}</h3>
         {data.items.length > limit && <button type="button" onClick={() => setAll(!all)} className="ml-auto text-xs font-bold text-primary">{all ? t('Show less', 'ย่อ') : t(`All ${data.items.length}`, `ทั้งหมด ${data.items.length}`)}</button>}
       </div>
       {!items.length ? (

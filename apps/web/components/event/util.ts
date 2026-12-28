@@ -46,8 +46,15 @@ export function eventState(e: EventSummary) {
   if (e.status === 'REJECTED') return 'rejected' as const;
   if (e.myStatus === 'REGISTERED') return 'registered' as const;
   if (e.myStatus === 'WAITLISTED') return 'waitlisted' as const;
+  if (e.myStatus === 'PENDING') return 'applied' as const;
+  if (e.myStatus === 'REJECTED') return 'declined' as const;
   if (e.registrationClosed) return 'closed' as const;
-  if (e.isFull) return 'full' as const;
+  // ลงทะเบียนผ่านฟอร์มภายนอกอย่างเดียว
+  if (e.registrationMode === 'FORM') return 'form' as const;
+  if (e.registrationOpensAt && new Date(e.registrationOpensAt) > new Date()) return 'upcoming' as const;
+  // เต็มแล้วและไม่เปิดคิวรอ (อนุมัติอัตโนมัติ) = ปิดรับ
+  if (e.isFull && !e.waitlistEnabled && e.approvalMode === 'AUTO') return 'closed' as const;
+  if (e.isFull && e.approvalMode === 'AUTO') return 'full' as const;
   return 'open' as const;
 }
 

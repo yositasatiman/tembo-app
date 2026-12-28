@@ -107,9 +107,33 @@ enum EventCategory {
 }
 
 enum RegistrationStatus {
+  /// อนุมัติแล้ว (Approved)
   REGISTERED
   WAITLISTED
   CANCELLED
+  /// รอผู้จัดอนุมัติ (กิจกรรมแบบอนุมัติเอง)
+  PENDING
+  /// ผู้จัดปฏิเสธ
+  REJECTED
+}
+
+/// การอนุมัติผู้สมัคร: อัตโนมัติ (ตามคุณสมบัติ+ที่ว่าง) / ผู้จัดอนุมัติเองทีละคน
+enum EventApproval {
+  AUTO
+  MANUAL
+}
+
+/// ช่องทางลงทะเบียน: ใน TEMBO / ฟอร์มภายนอกเท่านั้น / ทั้งสองอย่าง
+enum EventRegMode {
+  TEMBO
+  FORM
+  BOTH
+}
+
+/// QR เช็กอิน: เปลี่ยนทุกนาที (กันแชร์) / คงที่ (ดาวน์โหลดไปพิมพ์ได้)
+enum CheckInQrMode {
+  DYNAMIC
+  STATIC
 }
 
 enum NotificationType {
@@ -120,6 +144,9 @@ enum NotificationType {
   EVENT_REJECTED
   EVENT_CANCELLED
   WAITLIST_PROMOTED
+  REGISTRATION_APPROVED
+  REGISTRATION_REJECTED
+  REGISTRATION_WAITLISTED
   SUBSIDY_APPROVED
   SUBSIDY_REJECTED
   SURVEY_SPONSORED
@@ -467,6 +494,25 @@ model Event {
   /// ว่าง = ทุกคณะ / ทุกชั้นปี
   eligibleFaculties    String[]      @default([])
   eligibleYears        Int[]         @default([])
+  /// เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว
+  verifiedOnly         Boolean       @default(false)
+  approvalMode         EventApproval @default(AUTO)
+  /// เต็มแล้วรับเข้าคิวรอ (false = ปิดรับเมื่อเต็ม)
+  waitlistEnabled      Boolean       @default(true)
+  /// เปิดรับสมัครเมื่อ (null = เปิดทันทีที่เผยแพร่)
+  registrationOpensAt  DateTime?
+  registrationMode     EventRegMode  @default(TEMBO)
+  /// ต้องกรอกฟอร์มภายนอกด้วย (ระบบตรวจไม่ได้ว่ากรอกแล้ว)
+  formRequired         Boolean       @default(true)
+  /// กิจกรรมออนไลน์ (location = ลิงก์/แพลตฟอร์ม)
+  isOnline             Boolean       @default(false)
+  /// ช่องทางติดต่อผู้จัด
+  contactInfo          String?
+  checkInEnabled       Boolean       @default(true)
+  /// ช่วงเช็กอินที่ผู้จัดกำหนด (null = ค่าเริ่มต้น 60 นาทีก่อนเริ่ม ถึง 120 นาทีหลังจบ)
+  checkInOpensAt       DateTime?
+  checkInClosesAt      DateTime?
+  checkInQrMode        CheckInQrMode @default(DYNAMIC)
   /// ส่งแจ้งเตือน "กิจกรรมใกล้เริ่ม" แล้วเมื่อ
   remindedAt           DateTime?
   /// Coin ต่อคนที่เช็กอิน (0 = ไม่มีรางวัล) — จ่ายจาก Escrow ที่ผู้จัดลงไว้
@@ -511,6 +557,9 @@ model EventRegistration {
   status      RegistrationStatus
   checkedInAt DateTime?
   reward      Int                @default(0)
+  /// เหตุผลที่ผู้จัดปฏิเสธ / เวลาที่ผู้จัดตัดสิน
+  rejectReason String?
+  decidedAt   DateTime?
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 

@@ -1,9 +1,9 @@
 'use client';
 import { ReactNode } from 'react';
-import { Clock3, Coins, ImageIcon, Link2, Lock, MapPin, Shapes, UserRound, Users } from 'lucide-react';
+import { BadgeCheck, Clock3, Coins, Globe, Link2, Lock, MapPin, Phone, Shapes, UserRound, Users } from 'lucide-react';
 import {
   EVENT_CATEGORIES, EVENT_CATEGORY_LABEL, EVENT_RULES, FACULTIES, facultyLabel, INTERESTS, interestLabel, quoteEvent, STUDY_YEARS,
-  type EventCategory, type EventDetail, type EventSummary, type UpdateEventInput, isCoverUrl } from '@tembo/shared';
+  type EventApproval, type EventCategory, type EventDetail, type EventRegMode, type EventSummary, type UpdateEventInput, isCoverUrl } from '@tembo/shared';
 import { CoverField } from '@/components/image/cover-field';
 import { CoinWord, useT, type TFn } from '@/lib/i18n';
 import { bareInput, DateField, FieldError, fieldBox, Req, Select } from '@/components/form';
@@ -19,11 +19,17 @@ export interface EventForm {
   limitClose: boolean; closeDay: string; closeTime: string;
   limited: boolean; capacity: number; registrationUrl: string;
   faculties: string[]; years: number[];
+  /** เฉพาะผู้ยืนยันอีเมล มช. */
+  verifiedOnly: boolean;
+  approvalMode: EventApproval; waitlist: boolean;
+  limitOpen: boolean; openDay: string; openTime: string;
+  regMode: EventRegMode; formRequired: boolean;
+  isOnline: boolean; contactInfo: string;
   withReward: boolean; reward: number; slots: number;
   /** Request Support: เหรียญที่ขอให้แอดมินสนับสนุนรางวัล (0 = ไม่ขอ) */
   support: number; supportReason: string;
 }
-export type EventField = 'title' | 'hostName' | 'category' | 'description' | 'coverUrl' | 'location' | 'start' | 'end' | 'close'
+export type EventField = 'title' | 'hostName' | 'category' | 'description' | 'coverUrl' | 'location' | 'start' | 'end' | 'close' | 'open'
   | 'capacity' | 'registrationUrl' | 'reward' | 'slots';
 export interface EventIssue { field: EventField; message: string; missing?: string }
 
@@ -45,18 +51,24 @@ export function blankEventForm(): EventForm {
     location: '', startDay: dayOf(start), startTime: '17:00', endDay: dayOf(start), endTime: '20:00',
     limitClose: false, closeDay: '', closeTime: '12:00',
     limited: true, capacity: 50, registrationUrl: '', faculties: [], years: [],
+    verifiedOnly: false, approvalMode: 'AUTO', waitlist: true, limitOpen: false, openDay: '', openTime: '09:00',
+    regMode: 'TEMBO', formRequired: true, isOnline: false, contactInfo: '',
     withReward: false, reward: 5, slots: 20, support: 0, supportReason: '',
   };
 }
 
 export function eventFormOf(e: EventDetail): EventForm {
   const s = new Date(e.startsAt); const en = new Date(e.endsAt); const c = e.registrationClosesAt ? new Date(e.registrationClosesAt) : null;
+  const op = e.registrationOpensAt ? new Date(e.registrationOpensAt) : null;
   return {
     title: e.title, hostName: e.hostName, category: e.category, description: e.description, tags: e.tags, coverUrl: e.coverUrl ?? '',
     location: e.location, startDay: dayOf(s), startTime: timeOf(s), endDay: dayOf(en), endTime: timeOf(en),
     limitClose: !!c, closeDay: c ? dayOf(c) : '', closeTime: c ? timeOf(c) : '12:00',
     limited: e.capacity !== null, capacity: e.capacity ?? Math.max(50, e.registeredCount), registrationUrl: e.registrationUrl ?? '',
     faculties: e.eligibleFaculties, years: e.eligibleYears,
+    verifiedOnly: e.verifiedOnly, approvalMode: e.approvalMode, waitlist: e.waitlistEnabled,
+    limitOpen: !!op, openDay: op ? dayOf(op) : '', openTime: op ? timeOf(op) : '09:00',
+    regMode: e.registrationMode, formRequired: e.formRequired, isOnline: e.isOnline, contactInfo: e.contactInfo ?? '',
     withReward: e.rewardPerCheckIn > 0, reward: e.rewardPerCheckIn || 5, slots: e.rewardSlots || 20, support: 0, supportReason: '',
   };
 }
@@ -68,10 +80,13 @@ export function createBody(f: EventForm) {
     coverUrl: f.coverUrl.trim(), location: f.location.trim(),
     startsAt: joinDT(f.startDay, f.startTime)?.toISOString(), endsAt: joinDT(f.endDay, f.endTime)?.toISOString(),
     registrationClosesAt: f.limitClose ? joinDT(f.closeDay, f.closeTime)?.toISOString() ?? null : null,
-    capacity: f.limited ? f.capacity : null, registrationUrl: f.registrationUrl.trim(),
+    capacity: f.limited ? f.capacity : null, registrationUrl: f.regMode === 'TEMBO' ? '' : f.registrationUrl.trim(),
     eligibleFaculties: f.faculties, eligibleYears: f.years,
-    rewardPerCheckIn: f.withReward ? f.reward : 0, rewardSlots: f.withReward ? f.slots : 0,
-    supportAmount: f.withReward ? f.support || 0 : 0, supportReason: f.withReward && f.support ? f.supportReason.trim() : '',
+    verifiedOnly: f.verifiedOnly, approvalMode: f.approvalMode, waitlistEnabled: f.waitlist,
+    registrationOpensAt: f.limitOpen ? joinDT(f.openDay, f.openTime)?.toISOString() ?? null : null,
+    registrationMode: f.regMode, formRequired: f.formRequired, isOnline: f.isOnline, contactInfo: f.contactInfo.trim(),
+    rewardPerCheckIn: f.withReward && f.regMode !== 'FORM' ? f.reward : 0, rewardSlots: f.withReward && f.regMode !== 'FORM' ? f.slots : 0,
+    supportAmount: f.withReward && f.regMode !== 'FORM' ? f.support || 0 : 0, supportReason: f.withReward && f.regMode !== 'FORM' && f.support ? f.supportReason.trim() : '',
   };
 }
 
@@ -94,9 +109,20 @@ export function updateBody(f: EventForm, o: EventForm): UpdateEventInput {
   if ((c?.getTime() ?? null) !== (oc?.getTime() ?? null)) out.registrationClosesAt = c;
   const cap = f.limited ? f.capacity : null; const ocap = o.limited ? o.capacity : null;
   if (cap !== ocap) out.capacity = cap;
-  if (f.registrationUrl.trim() !== o.registrationUrl) out.registrationUrl = f.registrationUrl.trim();
+  const url = f.regMode === 'TEMBO' ? '' : f.registrationUrl.trim();
+  if (url !== (o.regMode === 'TEMBO' ? '' : o.registrationUrl)) out.registrationUrl = url;
   if (!same(f.faculties, o.faculties)) out.eligibleFaculties = f.faculties as UpdateEventInput['eligibleFaculties'];
   if (!same(f.years, o.years)) out.eligibleYears = f.years;
+  if (f.verifiedOnly !== o.verifiedOnly) out.verifiedOnly = f.verifiedOnly;
+  if (f.approvalMode !== o.approvalMode) out.approvalMode = f.approvalMode;
+  if (f.waitlist !== o.waitlist) out.waitlistEnabled = f.waitlist;
+  const op = f.limitOpen ? joinDT(f.openDay, f.openTime) : null;
+  const oop = o.limitOpen ? joinDT(o.openDay, o.openTime) : null;
+  if ((op?.getTime() ?? null) !== (oop?.getTime() ?? null)) out.registrationOpensAt = op;
+  if (f.regMode !== o.regMode) out.registrationMode = f.regMode;
+  if (f.formRequired !== o.formRequired) out.formRequired = f.formRequired;
+  if (f.isOnline !== o.isOnline) out.isOnline = f.isOnline;
+  if (f.contactInfo.trim() !== o.contactInfo) out.contactInfo = f.contactInfo.trim();
   return out;
 }
 
@@ -136,8 +162,18 @@ export function eventIssues(f: EventForm, t: TFn, ctx: { mode: 'create' | 'edit'
     else if (ctx.registeredCount && f.capacity < ctx.registeredCount) out.push({ field: 'capacity', message: t(`${ctx.registeredCount} people already registered.`, `มีผู้ลงทะเบียนแล้ว ${ctx.registeredCount} คน`) });
     else if (ctx.rewardSlots && f.capacity < ctx.rewardSlots) out.push({ field: 'capacity', message: t(`At least the ${ctx.rewardSlots} reward slots.`, `ต้องไม่น้อยกว่าจำนวนคนที่ได้รางวัล (${ctx.rewardSlots})`) });
   }
-  if (f.registrationUrl.trim() && !isUrl(f.registrationUrl)) out.push({ field: 'registrationUrl', message: t('The form link must start with https://', 'ลิงก์ฟอร์มต้องขึ้นต้นด้วย https://') });
-  if (ctx.mode === 'create' && f.withReward) {
+  if (f.regMode !== 'TEMBO') {
+    if (!f.registrationUrl.trim()) out.push({ field: 'registrationUrl', message: t('Add the registration form link.', 'ใส่ลิงก์ฟอร์มลงทะเบียน'), missing: t('Form link', 'ลิงก์ฟอร์ม') });
+    else if (!isUrl(f.registrationUrl)) out.push({ field: 'registrationUrl', message: t('The form link must start with https://', 'ลิงก์ฟอร์มต้องขึ้นต้นด้วย https://') });
+  }
+  if (f.limitOpen) {
+    const o = joinDT(f.openDay, f.openTime);
+    const c = f.limitClose ? joinDT(f.closeDay, f.closeTime) : null;
+    if (!o) out.push({ field: 'open', message: t('Enter when registration opens.', 'กรุณากรอกวันเปิดรับสมัคร'), missing: t('Registration opens', 'วันเปิดรับสมัคร') });
+    else if (s && o >= s) out.push({ field: 'open', message: t('Open registration before the event starts.', 'ต้องเปิดรับสมัครก่อนกิจกรรมเริ่ม') });
+    else if (c && o >= c) out.push({ field: 'open', message: t('Open registration before it closes.', 'วันเปิดรับสมัครต้องก่อนวันปิดรับ') });
+  }
+  if (ctx.mode === 'create' && f.withReward && f.regMode !== 'FORM') {
     if (!Number.isFinite(f.reward) || f.reward < 1 || f.reward > EVENT_RULES.MAX_REWARD) out.push({ field: 'reward', message: t(`Between 1 and ${EVENT_RULES.MAX_REWARD} Coin.`, `ระหว่าง 1–${EVENT_RULES.MAX_REWARD} เหรียญ`) });
     if (!Number.isFinite(f.slots) || f.slots < 1) out.push({ field: 'slots', message: t('Enter how many people get the reward.', 'ระบุจำนวนคนที่ได้รางวัล') });
     else if (f.limited && Number.isFinite(f.capacity) && f.slots > f.capacity) out.push({ field: 'slots', message: t('Cannot be more than the spots.', 'ต้องไม่เกินจำนวนที่รับ') });
@@ -163,6 +199,8 @@ export function previewSummary(f: EventForm): EventSummary {
     capacity: f.limited ? f.capacity : null, registeredCount: 0, isFull: false, rewardPerCheckIn: f.withReward ? f.reward : 0, rewardsLeft: f.withReward ? f.slots : 0,
     status: 'PUBLISHED', isOrganizer: false, myStatus: null, myCheckedIn: false, myCancelled: false, saved: false, createdAt: new Date().toISOString(),
     registrationClosesAt: null, registrationClosed: false, eligibleFaculties: f.faculties, eligibleYears: f.years,
+    phase: 'PUBLISHED', verifiedOnly: f.verifiedOnly, approvalMode: f.approvalMode, registrationMode: f.regMode, formRequired: f.formRequired,
+    waitlistEnabled: f.waitlist, registrationOpensAt: null, isOnline: f.isOnline,
   };
 }
 
@@ -174,7 +212,8 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
   const { me } = useMe();
   const policy = usePolicy();
   const a = policy?.allowance;
-  const q = quoteEvent({ rewardPerCheckIn: f.withReward ? f.reward || 0 : 0, rewardSlots: f.withReward ? f.slots || 0 : 0, postFee: a?.nextFee ?? 0 });
+  const rewarded = f.withReward && f.regMode !== 'FORM';
+  const q = quoteEvent({ rewardPerCheckIn: rewarded ? f.reward || 0 : 0, rewardSlots: rewarded ? f.slots || 0 : 0, postFee: a?.nextFee ?? 0 });
   const supportCap = policy && a?.verified ? Math.max(0, Math.min(policy.support.maxPerPost, policy.support.maxPerParticipant * (f.slots || 0), policy.support.remaining, q.rewardPool)) : 0;
   const support = Math.min(f.support || 0, supportCap);
   return (
@@ -218,46 +257,90 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
 
       <section className="space-y-3.5 rounded-[20px] bg-card p-4 shadow-card">
         <h2 className="text-sm font-extrabold">{t('Date and place', 'วันเวลาและสถานที่')}</h2>
-        <F label={t('Location', 'สถานที่')} required error={errOf('location')}>
+        <Segmented label={t('Where', 'จัดที่ไหน')} value={f.isOnline ? 'on' : 'off'} onChange={(v) => set('isOnline', v === 'on')}
+          options={[{ value: 'off', label: t('On site', 'ออนไซต์'), icon: <MapPin /> }, { value: 'on', label: t('Online', 'ออนไลน์'), icon: <Globe /> }]} />
+        <F label={f.isOnline ? t('Platform or link', 'แพลตฟอร์มหรือลิงก์') : t('Location', 'สถานที่')} required error={errOf('location')}>
           <div className={fieldBox(!!errOf('location'))}>
-            <MapPin className="size-[17px] shrink-0 text-muted-foreground" />
+            {f.isOnline ? <Globe className="size-[17px] shrink-0 text-muted-foreground" /> : <MapPin className="size-[17px] shrink-0 text-muted-foreground" />}
             <input aria-label={t('Location', 'สถานที่')} aria-invalid={!!errOf('location') || undefined} className={bareInput} maxLength={200} value={f.location}
-              onChange={(e) => set('location', e.target.value)} placeholder={t('e.g. Ang Kaew Reservoir, Chiang Mai University', 'เช่น ลานอ่างแก้ว มหาวิทยาลัยเชียงใหม่')} />
+              onChange={(e) => set('location', e.target.value)} placeholder={f.isOnline ? t('e.g. Zoom (link sent to registered people)', 'เช่น Zoom (ส่งลิงก์ให้ผู้ลงทะเบียน)') : t('e.g. Ang Kaew Reservoir, Chiang Mai University', 'เช่น ลานอ่างแก้ว มหาวิทยาลัยเชียงใหม่')} />
+          </div>
+        </F>
+        <F label={t('Contact (optional)', 'ช่องทางติดต่อผู้จัด (ไม่บังคับ)')}>
+          <div className={fieldBox(false)}>
+            <Phone className="size-[17px] shrink-0 text-muted-foreground" />
+            <input aria-label={t('Contact', 'ช่องทางติดต่อ')} className={bareInput} maxLength={200} value={f.contactInfo}
+              onChange={(e) => set('contactInfo', e.target.value)} placeholder={t('e.g. LINE @cmuclub · 081-234-5678', 'เช่น LINE @cmuclub · 081-234-5678')} />
           </div>
         </F>
         <DateTime label={t('Starts', 'เริ่ม')} day={f.startDay} time={f.startTime} onDay={(v) => set('startDay', v)} onTime={(v) => set('startTime', v)} error={errOf('start')} required />
         <DateTime label={t('Ends', 'จบ')} day={f.endDay} time={f.endTime} onDay={(v) => set('endDay', v)} onTime={(v) => set('endTime', v)} error={errOf('end')} required />
+        <Toggle checked={f.limitOpen} onChange={(v) => { set('limitOpen', v); if (v && !f.openDay) set('openDay', dayOf(new Date())); }}
+          label={t('Set when registration opens', 'กำหนดวันเปิดรับสมัคร')} hint={t('Otherwise registration opens as soon as the event is published', 'ถ้าไม่กำหนด เปิดรับทันทีที่กิจกรรมเผยแพร่')} />
+        {f.limitOpen && <DateTime label={t('Registration opens', 'เปิดรับสมัคร')} day={f.openDay} time={f.openTime} onDay={(v) => set('openDay', v)} onTime={(v) => set('openTime', v)} error={errOf('open')} required />}
         <Toggle checked={f.limitClose} onChange={(v) => { set('limitClose', v); if (v && !f.closeDay) set('closeDay', f.startDay); }}
           label={t('Set a registration deadline', 'กำหนดวันปิดรับสมัคร')} hint={t('Otherwise people can register until the event starts', 'ถ้าไม่กำหนด ลงทะเบียนได้จนกิจกรรมเริ่ม')} />
         {f.limitClose && <DateTime label={t('Registration closes', 'ปิดรับสมัคร')} day={f.closeDay} time={f.closeTime} onDay={(v) => set('closeDay', v)} onTime={(v) => set('closeTime', v)} error={errOf('close')} required />}
       </section>
 
       <section className="space-y-3.5 rounded-[20px] bg-card p-4 shadow-card">
-        <h2 className="text-sm font-extrabold">{t('Participants', 'ผู้เข้าร่วม')}</h2>
-        <Toggle checked={f.limited} onChange={(v) => set('limited', v)} label={t('Limit participants', 'จำกัดจำนวนผู้เข้าร่วม')}
-          hint={t('When full, people join a waitlist and move up automatically', 'เต็มแล้วเข้าคิวรอได้ ถ้ามีคนยกเลิกระบบเลื่อนคิวให้อัตโนมัติ')} />
-        {f.limited && (
-          <F label={t('Spots', 'จำนวนที่รับ')} required error={errOf('capacity')}>
-            <NumberBox label={t('Spots', 'จำนวนที่รับ')} icon={<Users />} value={f.capacity} max={EVENT_RULES.MAX_CAPACITY} invalid={!!errOf('capacity')} onChange={(n) => set('capacity', n)} suffix={t('people', 'คน')} />
+        <h2 className="text-sm font-extrabold">{t('Registration', 'การลงทะเบียน')}</h2>
+        <Segmented label={t('How people register', 'ช่องทางลงทะเบียน')} value={f.regMode} onChange={(v) => set('regMode', v)}
+          options={[{ value: 'TEMBO', label: t('TEMBO only', 'TEMBO เท่านั้น') }, { value: 'FORM', label: t('Form only', 'ฟอร์มเท่านั้น') }, { value: 'BOTH', label: t('Both', 'ทั้งสองแบบ') }]} />
+        {f.regMode !== 'TEMBO' && (
+          <F label={t('Registration form link', 'ลิงก์ฟอร์มลงทะเบียน (เช่น Google Forms)')} required error={errOf('registrationUrl')}>
+            <div className={fieldBox(!!errOf('registrationUrl'))}>
+              <Link2 className="size-[17px] shrink-0 text-muted-foreground" />
+              <input type="url" inputMode="url" aria-label={t('Registration form link', 'ลิงก์ฟอร์มลงทะเบียน')} aria-invalid={!!errOf('registrationUrl') || undefined} className={bareInput} maxLength={500}
+                value={f.registrationUrl} onChange={(e) => set('registrationUrl', e.target.value)} placeholder="https://forms.gle/…" />
+            </div>
+            <p className="text-[11px] text-muted-foreground">{f.regMode === 'FORM'
+              ? t('People see a “Fill in Registration Form” button. They can’t register, check in or get Coin in TEMBO.', 'ผู้ใช้จะเห็นปุ่ม "กรอกแบบฟอร์มลงทะเบียน" · ไม่มีการลงทะเบียน เช็กอิน หรือรับเหรียญใน TEMBO')
+              : t('People register in TEMBO, then open your form.', 'ผู้ใช้ลงทะเบียนใน TEMBO แล้วกรอกฟอร์มของคุณต่อ')}</p>
           </F>
         )}
-        <F label={t('Registration form link (optional)', 'ลิงก์ฟอร์มลงทะเบียนของผู้จัด (ไม่บังคับ)')} error={errOf('registrationUrl')}>
-          <div className={fieldBox(!!errOf('registrationUrl'))}>
-            <Link2 className="size-[17px] shrink-0 text-muted-foreground" />
-            <input type="url" inputMode="url" aria-label={t('Registration form link', 'ลิงก์ฟอร์มลงทะเบียน')} aria-invalid={!!errOf('registrationUrl') || undefined} className={bareInput} maxLength={500}
-              value={f.registrationUrl} onChange={(e) => set('registrationUrl', e.target.value)} placeholder="https://forms.gle/…" />
+        {f.regMode === 'BOTH' && (
+          <Toggle checked={f.formRequired} onChange={(v) => set('formRequired', v)} label={t('The form is required', 'บังคับกรอกฟอร์ม')}
+            hint={t('TEMBO can’t check whether someone filled in an outside form, so this is a reminder only.', 'ระบบตรวจไม่ได้ว่ากรอกฟอร์มภายนอกแล้วหรือยัง จึงเป็นการแจ้งเตือนผู้สมัครเท่านั้น')} />
+        )}
+        {f.regMode !== 'FORM' && <>
+          <Segmented label={t('Approval', 'การอนุมัติผู้สมัคร')} value={f.approvalMode} onChange={(v) => set('approvalMode', v)}
+            options={[{ value: 'AUTO', label: t('Automatic', 'อัตโนมัติ') }, { value: 'MANUAL', label: t('I approve each person', 'ผู้จัดอนุมัติเอง') }]} />
+          <p className="-mt-2 text-[11px] text-muted-foreground">{f.approvalMode === 'AUTO'
+            ? t('Eligible people get in right away while there are spots.', 'ผู้มีคุณสมบัติได้รับอนุมัติทันทีเมื่อยังมีที่ว่าง')
+            : t('You see each applicant’s name, email, faculty and year, then approve or decline (with a reason).', 'คุณเห็นชื่อ อีเมล คณะ ชั้นปี ของผู้สมัคร แล้วอนุมัติหรือปฏิเสธทีละคน (ใส่เหตุผลได้)')}</p>
+          <Toggle checked={f.limited} onChange={(v) => set('limited', v)} label={t('Limit participants', 'จำกัดจำนวนผู้เข้าร่วม')} hint={f.limited ? undefined : t('Unlimited', 'ไม่จำกัดจำนวน')} />
+          {f.limited && (
+            <F label={t('Spots', 'จำนวนที่รับ')} required error={errOf('capacity')}>
+              <NumberBox label={t('Spots', 'จำนวนที่รับ')} icon={<Users />} value={f.capacity} max={EVENT_RULES.MAX_CAPACITY} invalid={!!errOf('capacity')} onChange={(n) => set('capacity', n)} suffix={t('people', 'คน')} />
+            </F>
+          )}
+          {f.limited && (
+            <Toggle checked={f.waitlist} onChange={(v) => set('waitlist', v)} label={t('Waitlist when full', 'เปิดคิวรอเมื่อเต็ม')}
+              hint={f.waitlist ? t('When someone cancels, the first person in line moves up automatically and gets notified.', 'มีคนยกเลิก → คนแรกในคิวเลื่อนขึ้นอัตโนมัติ และได้รับแจ้งเตือน') : t('Registration stops when full.', 'เต็มแล้วปิดรับสมัคร')} />
+          )}
+        </>}
+        <div className="space-y-1.5 border-t border-border pt-3">
+          <span className="text-xs font-bold text-indigo">{t('Who can join', 'คุณสมบัติผู้สมัคร')} <span className="font-normal text-muted-foreground">{t('(nothing selected = all participants)', '(ไม่เลือก = ทุกคน · เลือกหลายเงื่อนไขร่วมกันได้)')}</span></span>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" aria-pressed={!f.faculties.length && !f.years.length && !f.verifiedOnly} onClick={() => { set('faculties', []); set('years', []); set('verifiedOnly', false); }}
+              className={cx('rounded-full px-3 py-1 text-[11px] font-bold', !f.faculties.length && !f.years.length && !f.verifiedOnly ? 'bg-indigo text-white' : 'bg-lavender-soft text-primary')}>{t('All participants', 'ทุกคน')}</button>
+            <button type="button" aria-pressed={f.verifiedOnly} onClick={() => set('verifiedOnly', !f.verifiedOnly)}
+              className={cx('flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold', f.verifiedOnly ? 'bg-primary text-white' : 'bg-lavender-soft text-primary')}><BadgeCheck className="size-3.5" />{t('Verified CMU email only', 'เฉพาะยืนยันอีเมล มช.')}</button>
+            {me.faculty && (
+              <button type="button" aria-pressed={f.faculties.length === 1 && f.faculties[0] === me.faculty} onClick={() => set('faculties', [me.faculty!])}
+                className={cx('rounded-full px-3 py-1 text-[11px] font-bold', f.faculties.length === 1 && f.faculties[0] === me.faculty ? 'bg-primary text-white' : 'bg-lavender-soft text-primary')}>{t('My faculty only', 'เฉพาะคณะของฉัน')}</button>
+            )}
           </div>
-          <p className="text-[11px] text-muted-foreground">{t('e.g. a Google Form. People register in TEMBO, then fill in this form.', 'เช่น Google Form ผู้ใช้ลงทะเบียนใน TEMBO แล้วกรอกฟอร์มนี้ต่อ')}</p>
-        </F>
-        <div className="space-y-1.5">
-          <span className="text-xs font-bold text-indigo">{t('Who can join', 'ใครเข้าร่วมได้')} <span className="font-normal text-muted-foreground">{t('(none selected = everyone)', '(ไม่เลือก = ทุกคน)')}</span></span>
+          <p className="pt-1 text-[11px] font-bold text-muted-foreground">{t('Faculties', 'คณะ')}</p>
           <div className="flex flex-wrap gap-1.5">
             {FACULTIES.map((x) => (
               <button key={x} type="button" aria-pressed={f.faculties.includes(x)} onClick={() => set('faculties', f.faculties.includes(x) ? f.faculties.filter((y) => y !== x) : [...f.faculties, x])}
                 className={cx('rounded-full px-2.5 py-1 text-[11px] font-bold', f.faculties.includes(x) ? 'bg-primary text-white' : 'bg-lavender-soft text-primary')}>{p(facultyLabel(x))}</button>
             ))}
           </div>
-          <div className="flex flex-wrap gap-1.5 pt-1">
+          <p className="pt-1 text-[11px] font-bold text-muted-foreground">{t('Years', 'ชั้นปี')}</p>
+          <div className="flex flex-wrap gap-1.5">
             {STUDY_YEARS.map((y) => (
               <button key={y} type="button" aria-pressed={f.years.includes(y)} onClick={() => set('years', f.years.includes(y) ? f.years.filter((x) => x !== y) : [...f.years, y])}
                 className={cx('min-w-12 rounded-full px-3 py-1 text-xs font-bold', f.years.includes(y) ? 'bg-primary text-white' : 'bg-lavender-soft text-primary')}>{t(`Year ${y}`, `ปี ${y}`)}{y === 6 ? '+' : ''}</button>
@@ -269,9 +352,11 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
       {mode === 'create' ? (
         <section className="space-y-3.5 rounded-[20px] bg-card p-4 shadow-card">
           <h2 className="text-sm font-extrabold">{t('Check-in reward', 'รางวัลเมื่อเช็กอิน')}</h2>
-          <Toggle checked={f.withReward} onChange={(v) => set('withReward', v)} label={t('Give Coin to people who check in', 'ให้เหรียญกับคนที่เช็กอินที่งาน')}
-            hint={t('Unpaid rewards come back to you after the event', 'รางวัลที่ไม่ได้จ่ายจะคืนให้เมื่อจบงาน')} />
-          {f.withReward && (
+          {f.regMode === 'FORM' && <p className="rounded-xl bg-coin-soft p-2.5 text-[11px] text-warning-foreground">{t('Form-only events have no TEMBO check-in, so Coin rewards can’t be paid.', 'กิจกรรมที่ลงทะเบียนผ่านฟอร์มอย่างเดียวไม่มีเช็กอินใน TEMBO จึงให้เหรียญรางวัลไม่ได้')}</p>}
+          <Segmented label={t('Reward', 'รางวัล')} value={f.withReward && f.regMode !== 'FORM' ? 'coin' : 'none'} onChange={(v) => set('withReward', v === 'coin')} disabled={f.regMode === 'FORM'}
+            options={[{ value: 'none', label: t('No reward', 'ไม่มีรางวัล') }, { value: 'coin', label: t('Coin', 'ให้เหรียญ'), icon: <Coins /> }]} />
+          {f.withReward && f.regMode !== 'FORM' && <p className="-mt-1 text-[11px] text-muted-foreground">{t('Paid once per person, only after a successful check-in. Unpaid rewards come back to you after the event.', 'จ่ายครั้งเดียวต่อคน เฉพาะเมื่อเช็กอินสำเร็จ · รางวัลที่ไม่ได้จ่ายคืนให้เมื่อจบงาน')}</p>}
+          {f.withReward && f.regMode !== 'FORM' && (
             <div className="flex gap-2">
               <F label={t('Coin per person', 'เหรียญต่อคน')} required error={errOf('reward')}>
                 <NumberBox label={t('Coin per person', 'เหรียญต่อคน')} icon={<Coins />} value={f.reward} max={EVENT_RULES.MAX_REWARD} invalid={!!errOf('reward')} onChange={(n) => set('reward', n)} />
@@ -281,7 +366,7 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
               </F>
             </div>
           )}
-          {f.withReward && q.rewardPool > 0 && (
+          {f.withReward && f.regMode !== 'FORM' && q.rewardPool > 0 && (
             <div className={cx('space-y-2 rounded-xl border p-3', supportCap > 0 ? 'border-primary/30 bg-lavender-soft/50' : 'border-border opacity-60')}>
               <label className="flex gap-3">
                 <input type="checkbox" className="mt-0.5 accent-primary" disabled={supportCap <= 0} checked={support > 0}
@@ -358,6 +443,23 @@ function DateTime({ label, day, time, onDay, onTime, error, required }: { label:
         </div>
       </div>
     </F>
+  );
+}
+
+/** ตัวเลือกแบบปุ่มติดกัน */
+function Segmented<V extends string>({ label, value, onChange, options, disabled }: { label: string; value: V; onChange: (v: V) => void; options: { value: V; label: string; icon?: ReactNode }[]; disabled?: boolean }) {
+  return (
+    <div className="space-y-1.5">
+      <span className="text-xs font-bold text-indigo">{label}</span>
+      <div role="radiogroup" aria-label={label} className={cx('grid gap-1 rounded-[14px] bg-lavender-soft p-1', disabled && 'opacity-50')} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+        {options.map((o) => (
+          <button key={o.value} type="button" role="radio" aria-checked={value === o.value} disabled={disabled} onClick={() => onChange(o.value)}
+            className={cx('flex h-9 items-center justify-center gap-1.5 rounded-[11px] px-2 text-xs font-bold [&_svg]:size-3.5', value === o.value ? 'bg-card text-primary shadow-card' : 'text-indigo/60 hover:text-indigo')}>
+            {o.icon}{o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

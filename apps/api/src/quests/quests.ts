@@ -54,7 +54,7 @@ export class QuestsService {
       case 'SURVEY_ANSWERED':
         return db.surveyResponse.count({ where: { userId, createdAt: inW } });
       case 'EVENT_REGISTERED':
-        return db.eventRegistration.count({ where: { userId, createdAt: inW, OR: [{ status: { not: 'CANCELLED' } }, { checkedInAt: { not: null } }] } });
+        return db.eventRegistration.count({ where: { userId, createdAt: inW, OR: [{ status: { notIn: ['CANCELLED', 'REJECTED'] } }, { checkedInAt: { not: null } }] } });
       case 'EVENT_ATTENDED':
         return db.eventRegistration.count({ where: { userId, checkedInAt: inW } });
       case 'PROFILE_DONE': {
