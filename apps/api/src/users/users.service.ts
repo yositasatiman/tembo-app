@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { MeResponse, preferencesSchema, topicOf, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
+import { MeResponse, preferencesSchema, TERMS_VERSION, topicOf, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
 import type { z } from 'zod';
 import { Prisma } from '@tembo/db';
 import { OtpService } from '../auth/otp.service';
@@ -40,9 +40,17 @@ export class UsersService {
       canPostFaculty: u.canPostFaculty || u.role === 'ADMIN',
       referralCode: u.referralCode,
       onboarded: !!(u.displayName && u.faculty && u.studyYear && u.interests.length),
+      termsAccepted: u.termsVersion === TERMS_VERSION,
+      memberType: u.memberType,
       balance: u.wallet?.balance ?? 0,
       stats: { responses, surveysPosted, coinEarned: earned._sum.reward ?? 0, eventsJoined, eventsCheckedIn },
     };
+  }
+
+  /** ยอมรับข้อกำหนดการใช้งาน + นโยบายความเป็นส่วนตัวฉบับปัจจุบัน (บันทึกฉบับและเวลา) */
+  async acceptTerms(userId: string) {
+    await this.prisma.user.update({ where: { id: userId }, data: { termsVersion: TERMS_VERSION, termsAcceptedAt: new Date() } });
+    return this.me(userId);
   }
 
   /** หน้า "ปรับแต่งความชอบ": หัวข้อละเอียด → ได้หมวดหลักอัตโนมัติ + ข้อความเล่าความชอบ */

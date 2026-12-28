@@ -16,6 +16,7 @@ const ICON: Record<NotificationType, [React.ReactNode, string]> = {
   REGISTRATION_APPROVED: [<CalendarCheck key="i" />, 'bg-success-soft text-success'],
   REGISTRATION_REJECTED: [<CalendarX key="i" />, 'bg-destructive-soft text-destructive'],
   REGISTRATION_WAITLISTED: [<Hourglass key="i" />, 'bg-coin-soft text-warning-foreground'],
+  REGISTRATION_PENDING: [<UserPlus key="i" />, 'bg-coin-soft text-warning-foreground'],
   SUBSIDY_APPROVED: [<ShieldCheck key="i" />, 'bg-coin-soft text-warning'],
   SUBSIDY_REJECTED: [<ShieldX key="i" />, 'bg-lavender-soft text-primary'],
   SURVEY_SPONSORED: [<HandCoins key="i" />, 'bg-coin-soft text-warning'],

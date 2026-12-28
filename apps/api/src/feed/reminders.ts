@@ -35,7 +35,7 @@ export class RemindersService {
       }),
       this.prisma.event.findMany({
         where: { organizerId: userId, ...upcoming }, take: 10,
-        select: { id: true, title: true, location: true, startsAt: true, endsAt: true, _count: { select: { registrations: { where: { status: 'REGISTERED' } } } } },
+        select: { id: true, title: true, location: true, startsAt: true, endsAt: true, registrations: { where: { status: { in: ['REGISTERED', 'PENDING'] } }, select: { status: true } } },
       }),
       this.prisma.tutorBooking.findMany({
         where: { OR: [{ learnerId: userId }, { tutorId: userId }], status: 'CONFIRMED', endsAt: { gt: now }, startsAt: { lt: until } },
@@ -58,11 +58,14 @@ export class RemindersService {
         when: when(e.startsAt, e.endsAt, now), urgent: !w && soon(e.startsAt), link: `/events/${e.id}`,
       });
     }
+    const pending = (e: { registrations: { status: string }[] }) => e.registrations.filter((r) => r.status === 'PENDING').length;
+    const approved = (e: { registrations: { status: string }[] }) => e.registrations.filter((r) => r.status === 'REGISTERED').length;
     for (const e of hosting) {
       items.push({
         id: `h-${e.id}`, kind: 'HOSTING', title: e.title, at: e.startsAt.toISOString(),
-        detail: bi(`You’re hosting · ${e._count.registrations} registered`, `คุณเป็นผู้จัด · ลงทะเบียน ${e._count.registrations} คน`),
-        when: when(e.startsAt, e.endsAt, now), urgent: soon(e.startsAt), link: `/events/${e.id}/manage`,
+        detail: pending(e) ? bi(`You’re hosting · ${approved(e)} registered · ${pending(e)} waiting for approval`, `คุณเป็นผู้จัด · ลงทะเบียน ${approved(e)} คน · รออนุมัติ ${pending(e)} คน`)
+          : bi(`You’re hosting · ${approved(e)} registered`, `คุณเป็นผู้จัด · ลงทะเบียน ${approved(e)} คน`),
+        when: when(e.startsAt, e.endsAt, now), urgent: soon(e.startsAt) || pending(e) > 0, link: pending(e) ? `/events/${e.id}/manage#registrations` : `/events/${e.id}/manage`,
       });
     }
     for (const b of lessons) {

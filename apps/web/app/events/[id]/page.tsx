@@ -133,15 +133,17 @@ function Detail({ id }: { id: string }) {
         {e.registrationClosesAt && (
           <InfoRow icon={<CalendarClock />} label={t('Registration closes', 'ปิดรับสมัคร')} value={fmtDMYTime(e.registrationClosesAt)} />
         )}
-        {(e.eligibleFaculties.length > 0 || e.eligibleYears.length > 0 || e.verifiedOnly) && (
+        {(e.eligibleFaculties.length > 0 || e.eligibleYears.length > 0 || e.verifiedOnly || e.eligibleMemberTypes.length > 0 || e.restrictedToList) && (
           <InfoRow icon={<UserCheck />} label={t('Who can join', 'ใครเข้าร่วมได้')} value={[
             e.verifiedOnly ? t('Verified @cmu.ac.th email', 'ยืนยันอีเมล @cmu.ac.th แล้ว') : null,
+            e.eligibleMemberTypes.length === 1 ? (e.eligibleMemberTypes[0] === 'STAFF' ? t('Staff and faculty members', 'บุคลากร/อาจารย์') : t('Students', 'นักศึกษา')) : null,
+            e.restrictedToList ? t('People on the organizer’s list', 'รายชื่อที่ผู้จัดกำหนด') : null,
             e.eligibleFaculties.length ? e.eligibleFaculties.map((f) => p(facultyLabel(f))).join(', ') : null,
             e.eligibleYears.length ? t(`Year ${e.eligibleYears.join(', ')}`, `ปี ${e.eligibleYears.join(', ')}`) : null,
           ].filter(Boolean).join(' · ')} />
         )}
         {e.rewardPerCheckIn > 0 && (
-          <InfoRow icon={<Coins />} label={t('Reward for checking in', 'รางวัลเมื่อเช็กอินที่งาน')} value={t(`+${e.rewardPerCheckIn} Coin · ${e.rewardsLeft.toLocaleString()} left`, `+${e.rewardPerCheckIn} เหรียญ · เหลือ ${e.rewardsLeft.toLocaleString()} สิทธิ์`)} coin />
+          <InfoRow icon={<Coins />} label={t('Reward for checking in', 'รางวัลเมื่อเช็กอินที่งาน')} value={t(`+${e.rewardPerCheckIn} Coin${e.completionReward ? ` · +${e.completionReward} more if you stay to the end` : ''} · ${e.rewardsLeft.toLocaleString()} left`, `+${e.rewardPerCheckIn} เหรียญ${e.completionReward ? ` · อยู่จนจบงานรับเพิ่ม ${e.completionReward}` : ''} · เหลือ ${e.rewardsLeft.toLocaleString()} สิทธิ์`)} coin />
         )}
         {e.approvalMode === 'MANUAL' && e.registrationMode !== 'FORM' && (
           <InfoRow icon={<ShieldCheck />} label={t('Approval', 'การอนุมัติ')} value={t('The organizer reviews each registration', 'ผู้จัดพิจารณาผู้สมัครทีละคน')} />
@@ -316,6 +318,9 @@ function Actions({ e, state, busy, onRegister, onUnregister, onNotInterested, on
         {(e.status === 'PUBLISHED' || e.status === 'ENDED') && <Link href={`/events/${e.id}/manage`} className={primary}><Settings2 />{t('Manage event', 'จัดการกิจกรรม')}{!!e.pendingCount && <span className="rounded-full bg-white/25 px-1.5 text-[11px]">{e.pendingCount}</span>}</Link>}
       </div>
     );
+  }
+  if (e.myCheckedIn && e.completionReward > 0 && e.myReward > 0 && !e.myCompleted && e.checkInOpen && Date.now() >= Date.parse(e.completionOpensAt)) {
+    return <Link href={`/events/${e.id}/checkin`} className={cx(primary, 'w-full')}><QrCode />{t(`Scan again: +${e.completionReward} Coin for staying`, `สแกนอีกครั้ง รับเพิ่ม ${e.completionReward} เหรียญ`)}</Link>;
   }
   if (e.myCheckedIn) return <div className="flex gap-2"><Link href="/events" className={outline}>{t('Find other events', 'หากิจกรรมอื่น')}</Link><button type="button" onClick={onCalendar} className={primary}><CalendarPlus />{t('Add to calendar', 'เพิ่มลงปฏิทิน')}</button></div>;
   switch (state) {

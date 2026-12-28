@@ -22,15 +22,20 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const eventInclude = (viewerId: string) => ({
   escrowWallet: { select: { balance: true } },
-  registrations: { where: { userId: viewerId }, select: { status: true, checkedInAt: true, reward: true, createdAt: true, rejectReason: true } },
+  registrations: { where: { userId: viewerId }, select: { status: true, checkedInAt: true, reward: true, createdAt: true, rejectReason: true, completedAt: true, completionPaid: true } },
   saves: { where: { userId: viewerId }, select: { userId: true } },
 }) satisfies Prisma.EventInclude;
-type Viewer = { faculty: string | null; studyYear: number | null; cmuVerifiedAt: Date | null };
+type Viewer = { faculty: string | null; studyYear: number | null; cmuVerifiedAt: Date | null; memberType: string; email: string; cmuEmail: string | null };
+type EligibilityRule = { eligibleFaculties: string[]; eligibleYears: number[]; verifiedOnly: boolean; eligibleMemberTypes: string[]; allowedEmails: string[] };
+const inList = (e: { allowedEmails: string[] }, u: Viewer) => !e.allowedEmails.length || e.allowedEmails.includes(u.email.toLowerCase()) || (!!u.cmuEmail && e.allowedEmails.includes(u.cmuEmail.toLowerCase()));
 /** ผู้ใช้อยู่ในกลุ่มที่กิจกรรมเปิดรับหรือไม่ (ว่าง = ทุกคน) — ใช้หลายเงื่อนไขร่วมกันได้ */
-const eligible = (e: { eligibleFaculties: string[]; eligibleYears: number[]; verifiedOnly: boolean }, u: Viewer) =>
+const eligible = (e: EligibilityRule, u: Viewer) =>
   (!e.eligibleFaculties.length || (!!u.faculty && e.eligibleFaculties.includes(u.faculty)))
   && (!e.eligibleYears.length || (!!u.studyYear && e.eligibleYears.includes(u.studyYear)))
-  && (!e.verifiedOnly || !!u.cmuVerifiedAt);
+  && (!e.verifiedOnly || !!u.cmuVerifiedAt)
+  && (!e.eligibleMemberTypes.length || e.eligibleMemberTypes.includes(u.memberType))
+  && inList(e, u);
+const emailList = (list: string[]) => [...new Set(list.map((x) => x.trim().toLowerCase()).filter(Boolean))];
 /** สถานะที่ยังถือว่า "สมัครอยู่" (ไม่รวมยกเลิก/ถูกปฏิเสธ) */
 const ACTIVE = ['REGISTERED', 'WAITLISTED', 'PENDING'] as const;
 /** หมดเวลารับสมัคร: เลยวันปิดรับ หรือกิจกรรมเริ่มแล้ว */
@@ -126,6 +131,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           eligibleFaculties: [...new Set(input.eligibleFaculties)],
           eligibleYears: [...new Set(input.eligibleYears)].sort(),
           verifiedOnly: input.verifiedOnly,
+          eligibleMemberTypes: [...new Set(input.eligibleMemberTypes ?? [])],
+          allowedEmails: emailList(input.allowedEmails ?? []),
+          completionReward: input.rewardPerCheckIn > 0 ? input.completionReward ?? 0 : 0,
           approvalMode: input.approvalMode,
           waitlistEnabled: input.waitlistEnabled,
           registrationOpensAt: input.registrationOpensAt,
@@ -168,11 +176,11 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   private async refundEscrow(tx: Tx, e: { id: string; title: string; organizerId: string; escrowWalletId: string }, reason: string) {
     const escrow = await tx.wallet.findUniqueOrThrow({ where: { id: e.escrowWalletId } });
     if (escrow.balance <= 0) return 0;
-    const ev = await tx.event.findUniqueOrThrow({ where: { id: e.id }, select: { subsidyStatus: true, subsidyAmount: true, rewardPerCheckIn: true, rewardSlots: true, postFee: true, status: true } });
+    const ev = await tx.event.findUniqueOrThrow({ where: { id: e.id }, select: { subsidyStatus: true, subsidyAmount: true, rewardPerCheckIn: true, completionReward: true, rewardSlots: true, postFee: true, status: true } });
     // เงินสนับสนุนจากแอดมินที่ยังไม่ได้แจก → คืนระบบตามสัดส่วนของยอดรางวัล (ส่วนที่เหลือคืนผู้จัด)
     let toSystem = 0;
     if (ev.subsidyStatus === 'APPROVED' && ev.subsidyAmount > 0) {
-      const pool = ev.rewardPerCheckIn * ev.rewardSlots;
+      const pool = (ev.rewardPerCheckIn + ev.completionReward) * ev.rewardSlots;
       const rewardLeft = escrow.balance - (ev.status === 'PENDING_REVIEW' ? ev.postFee : 0);
       toSystem = pool > 0 ? Math.min(rewardLeft, Math.floor((rewardLeft * ev.subsidyAmount) / pool)) : 0;
     }
@@ -205,7 +213,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       }
       // ยอดที่ขาด (ไม่อนุมัติ/อนุมัติบางส่วน) → ลดจำนวนคนที่ได้รางวัล
       const short = e.subsidyAmount - give;
-      const slots = short > 0 && e.rewardPerCheckIn > 0 ? Math.max(0, e.rewardSlots - Math.ceil(short / e.rewardPerCheckIn)) : e.rewardSlots;
+      const perPerson = e.rewardPerCheckIn + e.completionReward;
+      const slots = short > 0 && perPerson > 0 ? Math.max(0, e.rewardSlots - Math.ceil(short / perPerson)) : e.rewardSlots;
       await tx.event.update({ where: { id }, data: { subsidyStatus: approve ? 'APPROVED' : 'REJECTED', subsidyAmount: give, subsidyNote: note || null, rewardSlots: slots } });
       await this.notifications.notify(tx, [e.organizerId], approve
         ? { type: 'SUBSIDY_APPROVED', title: bi('Support approved', 'ได้รับเงินสนับสนุน'), body: bi(`TEMBO added ${give} Coin to the rewards of "${e.title}"`, `TEMBO สนับสนุน ${give} เหรียญเป็นรางวัลของ "${e.title}"`), link: `/events/${id}` }
@@ -323,7 +332,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   // ───────────── ลงทะเบียน ─────────────
 
   private registerBlockedReason(
-    e: { status: string; startsAt: Date; endsAt: Date; organizerId: string; registrationClosesAt: Date | null; registrationOpensAt: Date | null; eligibleFaculties: string[]; eligibleYears: number[]; verifiedOnly: boolean; registrationMode: string },
+    e: EligibilityRule & { status: string; startsAt: Date; endsAt: Date; organizerId: string; registrationClosesAt: Date | null; registrationOpensAt: Date | null; registrationMode: string },
     userId: string, user: Viewer,
   ) {
     if (e.organizerId === userId) return bi('You are the organizer of this event', 'คุณเป็นผู้จัดกิจกรรมนี้');
@@ -334,6 +343,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     if (registrationClosed(e)) return bi('Registration has closed', 'ปิดรับสมัครแล้ว');
     if (e.registrationOpensAt && e.registrationOpensAt > new Date()) return bi(`Registration opens ${fmtDMYTime(e.registrationOpensAt)}`, `เปิดรับสมัคร ${fmtDMYTime(e.registrationOpensAt)}`);
     if (e.verifiedOnly && !user.cmuVerifiedAt) return bi('Open only to students with a verified @cmu.ac.th email', 'เปิดให้เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว');
+    if (e.eligibleMemberTypes.length && !e.eligibleMemberTypes.includes(user.memberType)) {
+      return e.eligibleMemberTypes.includes('STAFF') ? bi('Open only to staff and faculty members', 'เปิดให้เฉพาะบุคลากร/อาจารย์') : bi('Open only to students', 'เปิดให้เฉพาะนักศึกษา');
+    }
+    if (!inList(e, user)) return bi('Open only to people on the organizer’s list', 'เปิดให้เฉพาะรายชื่อที่ผู้จัดกำหนด');
     if (e.eligibleFaculties.length && !(user.faculty && e.eligibleFaculties.includes(user.faculty))) {
       return bi(`Open only to the Faculty of ${e.eligibleFaculties.map((f) => FACULTY_EN[f as keyof typeof FACULTY_EN] ?? f).join(', ')}`, `เปิดให้เฉพาะคณะ${e.eligibleFaculties.join(', ')}`);
     }
@@ -344,7 +357,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private viewer(db: Tx | PrismaService, userId: string): Promise<Viewer> {
-    return db.user.findUniqueOrThrow({ where: { id: userId }, select: { faculty: true, studyYear: true, cmuVerifiedAt: true } });
+    return db.user.findUniqueOrThrow({ where: { id: userId }, select: { faculty: true, studyYear: true, cmuVerifiedAt: true, memberType: true, email: true, cmuEmail: true } });
   }
 
   async register(userId: string, id: string) {
@@ -371,6 +384,13 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (status === 'REGISTERED') await tx.event.update({ where: { id }, data: { registeredCount: { increment: 1 } } });
       // ถ้าเคยซ่อนไว้ ให้กลับมาแสดง
       await tx.eventHide.deleteMany({ where: { eventId: id, userId } });
+      if (status === 'PENDING') {
+        const link = `/events/${id}/manage#registrations`;
+        const open = await tx.notification.findFirst({ where: { userId: e.organizerId, type: 'REGISTRATION_PENDING', link, readAt: null } });
+        if (!open) {
+          await this.notifications.notify(tx, [e.organizerId], { type: 'REGISTRATION_PENDING', title: bi('New registrations to review', 'มีผู้สมัครรออนุมัติ'), body: bi(`"${e.title}" · open Manage event to approve or decline`, `"${e.title}" · เปิดหน้าจัดการกิจกรรมเพื่ออนุมัติหรือปฏิเสธ`), link });
+        }
+      }
       const when = fmtDMYTime(e.startsAt);
       const form = e.registrationUrl && e.formRequired;
       await this.notifications.notify(tx, [userId], status === 'PENDING'
@@ -451,6 +471,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           eligibleFaculties: input.eligibleFaculties ? [...new Set(input.eligibleFaculties)] : undefined,
           eligibleYears: input.eligibleYears ? [...new Set(input.eligibleYears)].sort() : undefined,
           verifiedOnly: input.verifiedOnly, approvalMode: input.approvalMode, waitlistEnabled: input.waitlistEnabled,
+          eligibleMemberTypes: input.eligibleMemberTypes ? [...new Set(input.eligibleMemberTypes)] : undefined,
+          allowedEmails: input.allowedEmails ? emailList(input.allowedEmails) : undefined,
           registrationOpensAt: input.registrationOpensAt, registrationMode: input.registrationMode, formRequired: input.formRequired,
           isOnline: input.isOnline, contactInfo: input.contactInfo === undefined ? undefined : input.contactInfo || null,
           // เวลาเปลี่ยน → ส่งแจ้งเตือนใกล้เริ่มใหม่
@@ -616,42 +638,104 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
    * เช็กอิน: ต้องล็อกอิน · ลงทะเบียนและได้รับอนุมัติ · QR ของกิจกรรมนี้ · อยู่ในช่วงเวลา · ยังไม่เคยเช็กอิน
    * รางวัลจ่ายจาก Escrow ครั้งเดียวต่อคน (idempotencyKey กันจ่ายซ้ำ) — ผู้ใช้เพิ่มเหรียญเองไม่ได้
    */
+  /** ช่วงสแกนรอบสอง (อยู่จนจบงาน): ตั้งแต่ 30 นาทีก่อนจบ จนปิดช่วงเช็กอิน */
+  private completionOpensAt(e: { endsAt: Date }) {
+    return new Date(e.endsAt.getTime() - EVENT_RULES.COMPLETION_OPENS_BEFORE_END_MIN * MIN);
+  }
+
+  /**
+   * เช็กอิน: ต้องล็อกอิน · ลงทะเบียนและได้รับอนุมัติ · QR ของกิจกรรมนี้ · อยู่ในช่วงเวลา · ยังไม่เคยเช็กอิน
+   * รางวัลจ่ายจาก Escrow ครั้งเดียวต่อคน (idempotencyKey กันจ่ายซ้ำ) — ผู้ใช้เพิ่มเหรียญเองไม่ได้
+   * กิจกรรมที่มีรางวัลอยู่จนจบงาน: สแกนอีกครั้งช่วงท้ายงาน → รับรางวัลส่วนที่สอง
+   */
   async checkIn(userId: string, id: string, code: string): Promise<CheckInResponse> {
     return this.prisma.$transaction(async (tx) => {
       const e = await this.lock(tx, id);
       if (e.status !== 'PUBLISHED') throw new BadRequestException(bi('This event is not open', 'กิจกรรมนี้ไม่ได้เปิดอยู่'));
       if (!e.checkInEnabled) throw new BadRequestException(bi('The organizer has turned check-in off', 'ผู้จัดปิดการเช็กอินอยู่'));
-      const w = checkInWindow(e);
-      const now = new Date();
-      if (now < w.opensAt) throw new BadRequestException(bi(`Check-in opens ${fmtDMYTime(w.opensAt)}`, `ยังไม่ถึงเวลาเช็กอิน (เปิด ${fmtDMYTime(w.opensAt)})`));
-      if (now > w.closesAt) throw new BadRequestException(bi('Check-in has closed', 'หมดช่วงเช็กอินแล้ว'));
+      this.assertWindow(e);
       if (!this.codeMatches(e, code)) throw new BadRequestException(e.checkInQrMode === 'STATIC'
         ? bi('This QR code is not for this event', 'QR นี้ไม่ใช่ของกิจกรรมนี้')
         : bi('The check-in code is invalid or expired. Please scan the QR again.', 'รหัสเช็กอินไม่ถูกต้องหรือหมดอายุ ให้สแกน QR ใหม่อีกครั้ง'));
-      const reg = await tx.eventRegistration.findUnique({ where: { eventId_userId: { eventId: id, userId } } });
-      if (!reg || reg.status === 'CANCELLED') throw new BadRequestException(bi('You are not registered for this event', 'คุณยังไม่ได้ลงทะเบียนกิจกรรมนี้'));
-      if (reg.status === 'PENDING') throw new BadRequestException(bi('Your registration is still waiting for the organizer’s approval', 'การสมัครของคุณยังรอผู้จัดอนุมัติ'));
-      if (reg.status === 'REJECTED') throw new BadRequestException(bi('Your registration was not approved', 'การสมัครของคุณไม่ได้รับการอนุมัติ'));
-      if (reg.status === 'WAITLISTED') throw new BadRequestException(bi('You are still on the waitlist and cannot check in yet', 'คุณยังอยู่ในคิวรอ ยังเช็กอินไม่ได้'));
-      if (reg.checkedInAt) throw new ConflictException(bi('You have already checked in', 'คุณเช็กอินไปแล้ว'));
-      const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
-      let reward = 0;
-      let note: string | null = null;
-      if (e.rewardPerCheckIn > 0) {
-        if (e.rewardedCount >= e.rewardSlots || e.escrowWallet.balance < e.rewardPerCheckIn) note = bi('Checked in, but this event has run out of reward Coin', 'เช็กอินแล้ว แต่เหรียญรางวัลของงานนี้หมดแล้ว');
-        else {
-          await this.ledger.post(tx, {
-            type: 'EVENT_REWARD', idempotencyKey: `event:${id}:checkin:${userId}`, memo: bi(`Check-in reward for event "${e.title}"`, `รางวัลเช็กอินกิจกรรม "${e.title}"`),
-            entries: [{ walletId: e.escrowWalletId, delta: -e.rewardPerCheckIn }, { walletId: wallet.id, delta: e.rewardPerCheckIn }],
-          });
-          reward = e.rewardPerCheckIn;
-        }
-      }
-      const updated = await tx.eventRegistration.update({ where: { id: reg.id }, data: { checkedInAt: now, reward } });
-      await tx.event.update({ where: { id }, data: { checkedInCount: { increment: 1 }, ...(reward ? { rewardedCount: { increment: 1 } } : {}) } });
-      const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
-      return { checkedInAt: updated.checkedInAt!.toISOString(), reward, balance: after.balance, note };
+      const reg = await this.approvedReg(tx, id, userId, false);
+      if (reg.checkedInAt) return this.complete(tx, e, reg);
+      return this.markCheckedIn(tx, e, reg, null);
     });
+  }
+
+  /** ผู้จัดเช็กอินให้แทน (เช่น ผู้เข้าร่วมโทรศัพท์แบตหมด) — ได้รางวัลเหมือนสแกนเอง */
+  async checkInByOrganizer(organizerId: string, id: string, regId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const e = await this.lock(tx, id);
+      if (e.organizerId !== organizerId) throw new ForbiddenException(bi('Only the organizer can check people in', 'เฉพาะผู้จัดที่เช็กอินให้ได้'));
+      if (e.status !== 'PUBLISHED') throw new BadRequestException(bi('This event is not open', 'กิจกรรมนี้ไม่ได้เปิดอยู่'));
+      this.assertWindow(e);
+      const found = await tx.eventRegistration.findFirst({ where: { id: regId, eventId: id } });
+      if (!found) throw new NotFoundException(bi('Registration not found', 'ไม่พบผู้สมัคร'));
+      const reg = await this.approvedReg(tx, id, found.userId, true);
+      if (reg.checkedInAt) throw new ConflictException(bi('This person has already checked in', 'ผู้เข้าร่วมคนนี้เช็กอินแล้ว'));
+      await this.markCheckedIn(tx, e, reg, organizerId);
+      await this.notifications.notify(tx, [reg.userId], {
+        type: 'EVENT_REGISTERED', title: bi('Checked in by the organizer', 'ผู้จัดเช็กอินให้แล้ว'),
+        body: bi(`"${e.title}"${e.rewardPerCheckIn > 0 ? ' · check your Coin' : ''}`, `"${e.title}"${e.rewardPerCheckIn > 0 ? ' · ดูเหรียญที่ได้รับในกระเป๋า' : ''}`), link: `/events/${id}`,
+      });
+    });
+    return this.attendees(id, { id: organizerId, role: 'MEMBER' });
+  }
+
+  private assertWindow(e: { startsAt: Date; endsAt: Date; checkInOpensAt: Date | null; checkInClosesAt: Date | null }) {
+    const w = checkInWindow(e);
+    const now = new Date();
+    if (now < w.opensAt) throw new BadRequestException(bi(`Check-in opens ${fmtDMYTime(w.opensAt)}`, `ยังไม่ถึงเวลาเช็กอิน (เปิด ${fmtDMYTime(w.opensAt)})`));
+    if (now > w.closesAt) throw new BadRequestException(bi('Check-in has closed', 'หมดช่วงเช็กอินแล้ว'));
+  }
+
+  private async approvedReg(tx: Tx, eventId: string, userId: string, byOrganizer: boolean) {
+    const reg = await tx.eventRegistration.findUnique({ where: { eventId_userId: { eventId, userId } } });
+    const you = (en: string, th: string, enO: string, thO: string) => byOrganizer ? bi(enO, thO) : bi(en, th);
+    if (!reg || reg.status === 'CANCELLED') throw new BadRequestException(you('You are not registered for this event', 'คุณยังไม่ได้ลงทะเบียนกิจกรรมนี้', 'This person is not registered', 'ผู้สมัครคนนี้ไม่ได้ลงทะเบียนแล้ว'));
+    if (reg.status === 'PENDING') throw new BadRequestException(you('Your registration is still waiting for the organizer’s approval', 'การสมัครของคุณยังรอผู้จัดอนุมัติ', 'Approve this person first', 'อนุมัติผู้สมัครคนนี้ก่อน'));
+    if (reg.status === 'REJECTED') throw new BadRequestException(you('Your registration was not approved', 'การสมัครของคุณไม่ได้รับการอนุมัติ', 'This person was declined', 'ผู้สมัครคนนี้ถูกปฏิเสธแล้ว'));
+    if (reg.status === 'WAITLISTED') throw new BadRequestException(you('You are still on the waitlist and cannot check in yet', 'คุณยังอยู่ในคิวรอ ยังเช็กอินไม่ได้', 'This person is on the waitlist', 'ผู้สมัครคนนี้ยังอยู่ในคิวรอ'));
+    return reg;
+  }
+
+  private async markCheckedIn(tx: Tx, e: Awaited<ReturnType<EventsService['lock']>>, reg: { id: string; userId: string }, byId: string | null): Promise<CheckInResponse> {
+    const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: reg.userId } });
+    let reward = 0;
+    let note: string | null = null;
+    if (e.rewardPerCheckIn > 0) {
+      if (e.rewardedCount >= e.rewardSlots || e.escrowWallet.balance < e.rewardPerCheckIn) note = bi('Checked in, but this event has run out of reward Coin', 'เช็กอินแล้ว แต่เหรียญรางวัลของงานนี้หมดแล้ว');
+      else {
+        await this.ledger.post(tx, {
+          type: 'EVENT_REWARD', idempotencyKey: `event:${e.id}:checkin:${reg.userId}`, memo: bi(`Check-in reward for event "${e.title}"`, `รางวัลเช็กอินกิจกรรม "${e.title}"`),
+          entries: [{ walletId: e.escrowWalletId, delta: -e.rewardPerCheckIn }, { walletId: wallet.id, delta: e.rewardPerCheckIn }],
+        });
+        reward = e.rewardPerCheckIn;
+        if (e.completionReward > 0) note = bi(`Scan the QR again from ${fmtDMYTime(this.completionOpensAt(e))} to get +${e.completionReward} Coin for staying to the end`, `สแกน QR อีกครั้งตั้งแต่ ${fmtDMYTime(this.completionOpensAt(e))} รับเพิ่ม ${e.completionReward} เหรียญ เมื่ออยู่จนจบงาน`);
+      }
+    }
+    const updated = await tx.eventRegistration.update({ where: { id: reg.id }, data: { checkedInAt: new Date(), reward, checkedInById: byId } });
+    await tx.event.update({ where: { id: e.id }, data: { checkedInCount: { increment: 1 }, ...(reward ? { rewardedCount: { increment: 1 } } : {}) } });
+    const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
+    return { checkedInAt: updated.checkedInAt!.toISOString(), reward, balance: after.balance, note };
+  }
+
+  /** สแกนรอบสอง: รางวัลอยู่จนจบงาน (เฉพาะคนที่ได้รางวัลเช็กอิน — สำรองเหรียญไว้ให้แล้ว) */
+  private async complete(tx: Tx, e: Awaited<ReturnType<EventsService['lock']>>, reg: { id: string; userId: string; checkedInAt: Date | null; reward: number; completedAt: Date | null }): Promise<CheckInResponse> {
+    if (e.completionReward <= 0 || reg.reward <= 0) throw new ConflictException(bi('You have already checked in', 'คุณเช็กอินไปแล้ว'));
+    if (reg.completedAt) throw new ConflictException(bi('You already got the reward for staying to the end', 'คุณรับรางวัลอยู่จนจบงานไปแล้ว'));
+    const opens = this.completionOpensAt(e);
+    if (new Date() < opens) throw new ConflictException(bi(`You have already checked in. Scan again from ${fmtDMYTime(opens)} to get the stay-to-the-end reward.`, `คุณเช็กอินแล้ว · สแกนอีกครั้งตั้งแต่ ${fmtDMYTime(opens)} เพื่อรับรางวัลอยู่จนจบงาน`));
+    const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: reg.userId } });
+    const pay = Math.min(e.completionReward, e.escrowWallet.balance);
+    if (pay > 0) await this.ledger.post(tx, {
+      type: 'EVENT_REWARD', idempotencyKey: `event:${e.id}:complete:${reg.userId}`, memo: bi(`Stayed to the end of "${e.title}"`, `อยู่ร่วมจนจบกิจกรรม "${e.title}"`),
+      entries: [{ walletId: e.escrowWalletId, delta: -pay }, { walletId: wallet.id, delta: pay }],
+    });
+    await tx.eventRegistration.update({ where: { id: reg.id }, data: { completedAt: new Date(), completionPaid: pay } });
+    const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
+    return { checkedInAt: reg.checkedInAt!.toISOString(), reward: pay, balance: after.balance, note: pay ? null : bi('This event has run out of reward Coin', 'เหรียญรางวัลของงานนี้หมดแล้ว'), completion: true };
   }
 
   // ───────────── อ่าน ─────────────
@@ -665,7 +749,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       capacity: e.capacity, registeredCount: e.registeredCount,
       isFull: e.capacity !== null && e.registeredCount >= e.capacity,
       rewardPerCheckIn: e.rewardPerCheckIn,
-      rewardsLeft: e.rewardPerCheckIn > 0 ? Math.max(0, Math.min(e.rewardSlots - e.rewardedCount, Math.floor(e.escrowWallet.balance / e.rewardPerCheckIn))) : 0,
+      rewardsLeft: e.rewardPerCheckIn > 0 ? Math.max(0, Math.min(e.rewardSlots - e.rewardedCount, Math.floor(e.escrowWallet.balance / (e.rewardPerCheckIn + e.completionReward)))) : 0,
       status: e.status,
       isOrganizer: e.organizerId === viewerId,
       myStatus: myStatus === 'CANCELLED' ? null : myStatus,
@@ -679,6 +763,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       eligibleYears: e.eligibleYears,
       phase: phaseOf(e),
       verifiedOnly: e.verifiedOnly,
+      eligibleMemberTypes: e.eligibleMemberTypes,
+      restrictedToList: e.allowedEmails.length > 0,
+      completionReward: e.completionReward,
       approvalMode: e.approvalMode,
       registrationMode: e.registrationMode,
       formRequired: e.formRequired,
@@ -753,7 +840,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       waitlistCount,
       participantInitials: recent.map((r) => initials(r.user.displayName)),
       myWaitlistPosition,
-      myReward: mine?.reward ?? 0,
+      myReward: (mine?.reward ?? 0) + (mine?.completionPaid ?? 0),
       hidden: !!hidden,
       checkInOpen: e.status === 'PUBLISHED' && e.checkInEnabled && now >= w.opensAt && now <= w.closesAt,
       checkInOpensAt: w.opensAt.toISOString(),
@@ -772,6 +859,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       checkInCustomWindow: !!(e.checkInOpensAt || e.checkInClosesAt),
       pendingCount: countOf('PENDING'),
       rejectedCount: countOf('REJECTED'),
+      allowedEmails: isOrganizer || viewer.role === 'ADMIN' ? e.allowedEmails : [],
+      completionOpensAt: this.completionOpensAt(e).toISOString(),
+      myCompleted: !!mine?.completedAt,
     };
   }
 
@@ -789,7 +879,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       id: r.id, name: r.user.displayName, email: r.user.cmuEmail ?? r.user.email, faculty: r.user.faculty, studyYear: r.user.studyYear,
       verified: !!r.user.cmuVerifiedAt, status: r.status,
       checkedInAt: r.checkedInAt?.toISOString() ?? null, registeredAt: r.createdAt.toISOString(),
-      reward: r.reward, rejectReason: r.rejectReason, decidedAt: r.decidedAt?.toISOString() ?? null,
+      reward: r.reward + r.completionPaid, rejectReason: r.rejectReason, decidedAt: r.decidedAt?.toISOString() ?? null,
+      checkedInByOrganizer: !!r.checkedInById, completedAt: r.completedAt?.toISOString() ?? null, completionPaid: r.completionPaid,
     }));
   }
 }

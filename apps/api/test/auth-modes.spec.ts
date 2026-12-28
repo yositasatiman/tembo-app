@@ -64,4 +64,18 @@ describe('แยก เข้าสู่ระบบ / สมัครสมา
     const r = await b.post('/auth/otp/verify').send({ email, code: mail.lastCode(email), mode: 'signin', reset: true }).expect(200);
     expect(r.body.me.hasPassword).toBe(false);
   });
+
+  it('ข้อกำหนดการใช้งาน: บัญชีใหม่และบัญชีเดิมต้องยอมรับฉบับปัจจุบัน', async () => {
+    const { agent: a, res } = await login(app, prisma, mail, 'terms@example.com');
+    expect(res.body.me.termsAccepted).toBe(false);
+    await a.post('/me/terms').send({ version: '2020-01-01' }).expect(400);
+    const { TERMS_VERSION } = await import('@tembo/shared');
+    expect((await a.post('/me/terms').send({ version: TERMS_VERSION }).expect(200)).body.termsAccepted).toBe(true);
+    const u = await prisma.user.findUniqueOrThrow({ where: { email: 'terms@example.com' } });
+    expect(u.termsVersion).toBe(TERMS_VERSION);
+    expect(u.termsAcceptedAt).toBeTruthy();
+    // ฉบับเปลี่ยน → ต้องยอมรับใหม่
+    await prisma.user.update({ where: { id: u.id }, data: { termsVersion: 'old' } });
+    expect((await a.get('/me').expect(200)).body.termsAccepted).toBe(false);
+  });
 });

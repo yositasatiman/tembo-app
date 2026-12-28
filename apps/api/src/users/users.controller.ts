@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import { Body, Controller, Query, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
 import {
-  RequestCmuEmailInput, requestCmuEmailSchema, UpdateProfileInput, updateProfileSchema, preferencesSchema,
+  acceptTermsSchema, RequestCmuEmailInput, requestCmuEmailSchema, UpdateProfileInput, updateProfileSchema, preferencesSchema,
   VerifyCmuEmailInput, verifyCmuEmailSchema,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
@@ -19,6 +19,13 @@ export class UsersController {
     // นับวันที่เข้าแอป (streak / ภารกิจรายวัน) + สถานะออนไลน์ในแชท — ล้มเหลวก็ไม่กระทบหน้าเว็บ
     await this.quests.touch(u.id).catch(() => undefined);
     return this.users.me(u.id);
+  }
+
+  /** ยอมรับข้อกำหนด/นโยบาย — ต้องส่งเลขฉบับที่อ่าน (กันยอมรับฉบับเก่าจากหน้าที่เปิดค้างไว้) */
+  @Post('terms')
+  @HttpCode(200)
+  acceptTerms(@CurrentUser() u: AuthUser, @Body(new ZodPipe(acceptTermsSchema)) _body: unknown) {
+    return this.users.acceptTerms(u.id);
   }
 
   @Patch('profile')

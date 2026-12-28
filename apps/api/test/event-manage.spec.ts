@@ -138,4 +138,78 @@ describe('จัดการกิจกรรม: คุณสมบัติ /
     expect((await u.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(400)).body.message).toBe('การสมัครของคุณยังรอผู้จัดอนุมัติ');
     expect((await org.agent.get(`/events/${ev.id}`).expect(200)).body.phase).toBe('ONGOING');
   });
+
+  it('ผู้จัดได้แจ้งเตือนเมื่อมีผู้สมัครใหม่ (ไม่ซ้ำจนกว่าจะอ่าน) และเห็นในกำหนดการ', async () => {
+    const { org, ev } = await publish({ approvalMode: 'MANUAL' });
+    const [a, b] = await Promise.all([1, 2].map(() => makeUser(app)));
+    await a.agent.post(`/events/${ev.id}/register`).expect(200);
+    await b.agent.post(`/events/${ev.id}/register`).expect(200);
+    const n = (await org.agent.get('/notifications').expect(200)).body.items.filter((x: { type: string }) => x.type === 'REGISTRATION_PENDING');
+    expect(n).toHaveLength(1);
+    expect(n[0]).toMatchObject({ title: 'มีผู้สมัครรออนุมัติ', link: `/events/${ev.id}/manage#registrations` });
+    const r = (await org.agent.get('/reminders').expect(200)).body.items.find((x: { kind: string }) => x.kind === 'HOSTING');
+    expect(r.detail).toContain('รออนุมัติ 2 คน');
+    expect(r.urgent).toBe(true);
+  });
+
+  it('ผู้จัดเช็กอินให้แทน: ได้รางวัล, ผู้สมัครที่ยังไม่อนุมัติเช็กอินไม่ได้, คนอื่นทำแทนไม่ได้', async () => {
+    const { org, ev } = await publish({ approvalMode: 'MANUAL', rewardPerCheckIn: 10, rewardSlots: 3 });
+    const [a, b] = await Promise.all([1, 2].map(() => makeUser(app, { balance: 0 })));
+    await a.agent.post(`/events/${ev.id}/register`).expect(200);
+    await b.agent.post(`/events/${ev.id}/register`).expect(200);
+    const list = await att(org, ev.id);
+    const ida = list.find((x) => x.email === (a.user.cmuEmail ?? a.user.email))!.id;
+    const idb = list.find((x) => x.email === (b.user.cmuEmail ?? b.user.email))!.id;
+    await org.agent.post(`/events/${ev.id}/registrations/${ida}/decision`).send({ action: 'approve' }).expect(200);
+    await org.agent.post(`/events/${ev.id}/registrations/${ida}/checkin`).expect(400); // ยังไม่ถึงเวลา
+    await startNow(ev.id);
+    await a.agent.post(`/events/${ev.id}/registrations/${ida}/checkin`).expect(403);
+    expect((await org.agent.post(`/events/${ev.id}/registrations/${idb}/checkin`).expect(400)).body.message).toBe('อนุมัติผู้สมัครคนนี้ก่อน');
+    const after = (await org.agent.post(`/events/${ev.id}/registrations/${ida}/checkin`).expect(200)).body;
+    expect(after.find((x: { id: string }) => x.id === ida)).toMatchObject({ checkedInByOrganizer: true, reward: 10 });
+    await org.agent.post(`/events/${ev.id}/registrations/${ida}/checkin`).expect(409);
+    expect(await balanceOf(prisma, a.wallet.id)).toBe(10);
+  });
+
+  it('รางวัลอยู่จนจบงาน: ล็อกเหรียญรวม, สแกนรอบสองช่วงท้ายงานได้เพิ่มครั้งเดียว', async () => {
+    const org = await makeUser(app, { balance: 200 });
+    const admin = await makeUser(app, { role: 'ADMIN', balance: 0 });
+    await org.agent.post('/events').send({ ...base, completionReward: 5 }).expect(400); // ต้องมีรางวัลเช็กอินก่อน
+    const ev = (await org.agent.post('/events').send({ ...base, rewardPerCheckIn: 10, rewardSlots: 2, completionReward: 5 }).expect(201)).body;
+    expect(ev.escrowBalance).toBe(30 + ev.postFee);
+    await admin.agent.post(`/admin/events/${ev.id}/review`).send({ approve: true }).expect(200);
+    const u = await makeUser(app, { balance: 0 });
+    await u.agent.post(`/events/${ev.id}/register`).expect(200);
+    await startNow(ev.id);
+    const { code } = (await org.agent.get(`/events/${ev.id}/checkin-code`).expect(200)).body;
+    const first = (await u.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(200)).body;
+    expect(first).toMatchObject({ reward: 10 });
+    expect(first.note).toContain('รับเพิ่ม 5 เหรียญ');
+    // ยังไม่ถึงช่วงท้ายงาน
+    expect((await u.agent.post(`/events/${ev.id}/checkin`).send({ code }).expect(409)).body.message).toMatch(/สแกนอีกครั้งตั้งแต่/);
+    await prisma.event.update({ where: { id: ev.id }, data: { endsAt: new Date(Date.now() + 10 * 60_000) } });
+    const code2 = (await org.agent.get(`/events/${ev.id}/checkin-code`).expect(200)).body.code;
+    expect((await u.agent.post(`/events/${ev.id}/checkin`).send({ code: code2 }).expect(200)).body).toMatchObject({ reward: 5, balance: 15, completion: true });
+    expect((await u.agent.post(`/events/${ev.id}/checkin`).send({ code: code2 }).expect(409)).body.message).toBe('คุณรับรางวัลอยู่จนจบงานไปแล้ว');
+    expect((await u.agent.get(`/events/${ev.id}`).expect(200)).body).toMatchObject({ myReward: 15, myCompleted: true });
+  });
+
+  it('คุณสมบัติ: เฉพาะบุคลากร / เฉพาะรายชื่ออีเมล (กลุ่มกำหนดเอง)', async () => {
+    const staffOnly = await publish({ eligibleMemberTypes: ['STAFF'] });
+    const student = await makeUser(app);
+    expect((await student.agent.post(`/events/${staffOnly.ev.id}/register`).expect(400)).body.message).toBe('เปิดให้เฉพาะบุคลากร/อาจารย์');
+    await student.agent.patch('/me/profile').send({ displayName: 'Ajarn', faculty: 'วิศวกรรมศาสตร์', studyYear: 1, memberType: 'STAFF' }).expect(200);
+    await student.agent.post(`/events/${staffOnly.ev.id}/register`).expect(200);
+
+    const listed = await makeUser(app);
+    const other = await makeUser(app);
+    const { org, ev } = await publish({ title: 'Club members only', allowedEmails: [`  ${listed.user.email.toUpperCase()} `] });
+    expect(ev).toMatchObject({ restrictedToList: true, allowedEmails: [listed.user.email] });
+    expect((await other.agent.get(`/events/${ev.id}`).expect(200)).body.allowedEmails).toEqual([]);
+    expect((await other.agent.post(`/events/${ev.id}/register`).expect(400)).body.message).toBe('เปิดให้เฉพาะรายชื่อที่ผู้จัดกำหนด');
+    await listed.agent.post(`/events/${ev.id}/register`).expect(200);
+    // ผู้จัดแก้รายชื่อได้
+    await org.agent.patch(`/events/${ev.id}`).send({ allowedEmails: [] }).expect(200);
+    await other.agent.post(`/events/${ev.id}/register`).expect(200);
+  });
 });

@@ -118,6 +118,8 @@ function Overview({ event: e, people, go }: { event: EventDetail; people: EventA
   if (e.rewardPerCheckIn > 0) tiles.push({ label: t('Rewards paid', 'จ่ายรางวัลแล้ว'), value: `${e.rewardedCount} / ${e.rewardSlots}`, tone: 'text-warning-foreground', tab: 'rewards' });
   const elig = [
     e.verifiedOnly ? t('Verified CMU email', 'ยืนยันอีเมล มช.') : null,
+    e.eligibleMemberTypes.length === 1 ? (e.eligibleMemberTypes[0] === 'STAFF' ? t('Staff only', 'เฉพาะบุคลากร') : t('Students only', 'เฉพาะนักศึกษา')) : null,
+    e.restrictedToList ? t(`${e.allowedEmails.length} listed emails`, `เฉพาะรายชื่อ ${e.allowedEmails.length} อีเมล`) : null,
     e.eligibleFaculties.length ? e.eligibleFaculties.map((f) => p(facultyLabel(f))).join(', ') : null,
     e.eligibleYears.length ? t(`Year ${e.eligibleYears.join(', ')}`, `ปี ${e.eligibleYears.join(', ')}`) : null,
   ].filter(Boolean);
@@ -138,7 +140,7 @@ function Overview({ event: e, people, go }: { event: EventDetail; people: EventA
         <Setting label={t('Capacity', 'จำนวนที่รับ')} value={e.capacity ? t(`${e.capacity} people · waitlist ${e.waitlistEnabled ? 'on' : 'off'}`, `${e.capacity} คน · คิวรอ${e.waitlistEnabled ? 'เปิด' : 'ปิด'}`) : t('Unlimited', 'ไม่จำกัด')} />
         <Setting label={t('Who can join', 'คุณสมบัติ')} value={elig.length ? elig.join(' · ') : t('All participants', 'ทุกคน')} />
         <Setting label={t('Check-in', 'เช็กอิน')} value={`${e.checkInEnabled ? t('On', 'เปิด') : t('Off', 'ปิด')} · ${timeOnly(e.checkInOpensAt)}–${timeOnly(e.checkInClosesAt)} · ${e.checkInQrMode === 'STATIC' ? t('fixed QR', 'QR คงที่') : t('QR changes every minute', 'QR เปลี่ยนทุกนาที')}`} />
-        <Setting label={t('Reward', 'รางวัล')} value={e.rewardPerCheckIn > 0 ? t(`${e.rewardPerCheckIn} Coin × ${e.rewardSlots} people`, `${e.rewardPerCheckIn} เหรียญ × ${e.rewardSlots} คน`) : t('No reward', 'ไม่มีรางวัล')} />
+        <Setting label={t('Reward', 'รางวัล')} value={e.rewardPerCheckIn > 0 ? t(`${e.rewardPerCheckIn} Coin${e.completionReward ? ` + ${e.completionReward} at the end` : ''} × ${e.rewardSlots} people`, `${e.rewardPerCheckIn} เหรียญ${e.completionReward ? ` + อยู่จนจบ ${e.completionReward}` : ''} × ${e.rewardSlots} คน`) : t('No reward', 'ไม่มีรางวัล')} />
       </section>
     </div>
   );
@@ -272,18 +274,44 @@ function Attendance({ event, people, onChange }: { event: EventDetail; people: E
   const { t } = useT();
   const approved = people.filter((x) => x.status === 'REGISTERED' || x.checkedInAt);
   const f = usePeopleFilter(approved, 'all');
+  const [busy, setBusy] = useState('');
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const now = Date.now();
+  const canManual = event.status === 'PUBLISHED' && now >= Date.parse(event.checkInOpensAt) && now <= Date.parse(event.checkInClosesAt);
+  async function checkInFor(x: EventAttendee) {
+    setBusy(x.id); setError('');
+    try { await post(`/events/${event.id}/registrations/${x.id}/checkin`); setConfirmId(null); onChange(); } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  }
   return (
     <div className="space-y-3">
       {event.status === 'PUBLISHED' ? <CheckInPanel event={event} onChange={onChange} /> : <section className={cx(card, 'text-center text-sm text-muted-foreground')}>{t('Check-in opens after the event is approved.', 'เปิดเช็กอินได้หลังกิจกรรมผ่านการอนุมัติ')}</section>}
       <section className={cx(card, 'space-y-3')}>
         <h2 className="flex items-center gap-1.5 font-extrabold"><ListChecks className="size-5" />{t('Attendance', 'รายชื่อเช็กอิน')} <span className="text-sm font-bold text-muted-foreground">{approved.filter((x) => x.checkedInAt).length}/{approved.length}</span></h2>
         <FilterBar items={['all', 'checked', 'unchecked']} {...f} people={approved} />
+        <p className="text-[11px] text-muted-foreground">{canManual
+          ? t('Someone can’t scan (e.g. phone battery died)? Tap “Check in for them”. They get the reward as usual.', 'ผู้เข้าร่วมสแกนไม่ได้ (เช่น แบตหมด)? กด "เช็กอินให้" ได้ ผู้เข้าร่วมได้รับรางวัลตามปกติ')
+          : t('You can check people in yourself during check-in time.', 'กดเช็กอินให้ผู้เข้าร่วมแทนได้ในช่วงเวลาเช็กอิน')}</p>
+        <ErrorText>{error}</ErrorText>
         {!f.shown.length ? <p className="py-6 text-center text-sm text-muted-foreground">{t('No one here', 'ไม่มีรายชื่อ')}</p> : (
           <ul className="divide-y divide-border">
             {f.shown.map((x) => (
               <li key={x.id} className="flex items-center gap-3 py-2.5">
                 <PersonLine x={x} />
-                {x.checkedInAt ? <Badge tone="success"><CheckCircle2 />{t('In', 'เช็กอิน')} {timeOnly(x.checkedInAt)}</Badge> : <Badge tone="muted">{t('Not here yet', 'ยังไม่มา')}</Badge>}
+                {x.checkedInAt ? (
+                  <span className="flex flex-col items-end gap-1">
+                    <Badge tone="success"><CheckCircle2 />{t('In', 'เช็กอิน')} {timeOnly(x.checkedInAt)}</Badge>
+                    {x.checkedInByOrganizer && <span className="text-[10px] text-muted-foreground">{t('by you', 'ผู้จัดเช็กอินให้')}</span>}
+                    {x.completedAt && <span className="text-[10px] font-bold text-success">{t('Stayed to the end', 'อยู่จนจบงาน')} {timeOnly(x.completedAt)}</span>}
+                  </span>
+                ) : canManual ? (
+                  confirmId === x.id ? (
+                    <span className="flex items-center gap-1">
+                      <button type="button" disabled={!!busy} onClick={() => checkInFor(x)} className="h-8 rounded-full bg-success px-3 text-xs font-bold text-white disabled:opacity-60">{t('Confirm', 'ยืนยัน')}</button>
+                      <button type="button" onClick={() => setConfirmId(null)} aria-label={t('Cancel', 'ยกเลิก')} className="rounded-full p-1.5 text-muted-foreground hover:bg-lavender-soft"><X className="size-4" /></button>
+                    </span>
+                  ) : <button type="button" onClick={() => setConfirmId(x.id)} className="flex h-8 items-center gap-1 rounded-full bg-lavender-soft px-3 text-xs font-bold text-primary hover:bg-lavender"><UserCheck className="size-3.5" />{t('Check in for them', 'เช็กอินให้')}</button>
+                ) : <Badge tone="muted">{t('Not here yet', 'ยังไม่มา')}</Badge>}
               </li>
             ))}
           </ul>
@@ -391,9 +419,9 @@ function Rewards({ event: e, people }: { event: EventDetail; people: EventAttend
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Tile label={t('Per person', 'ต่อคน')} value={<>{e.rewardPerCheckIn} <CoinWord /></>} />
+        <Tile label={t('Per person', 'ต่อคน')} value={<>{e.rewardPerCheckIn}{e.completionReward ? ` + ${e.completionReward}` : ''} <CoinWord /></>} />
         <Tile label={t('Paid', 'จ่ายแล้ว')} value={`${e.rewardedCount} / ${e.rewardSlots} ${t('people', 'คน')}`} />
-        <Tile label={t('Coin paid', 'เหรียญที่จ่าย')} value={<>{e.rewardedCount * e.rewardPerCheckIn} <CoinWord /></>} />
+        <Tile label={t('Coin paid', 'เหรียญที่จ่าย')} value={<>{paid.reduce((a, x) => a + x.reward, 0)} <CoinWord /></>} />
         <Tile label={t('Left in escrow', 'คงเหลือ (พักไว้)')} value={<>{e.escrowBalance ?? 0} <CoinWord /></>} />
       </div>
       <p className="px-1 text-xs text-muted-foreground">{t('Coin is paid automatically, once per person, only after a successful check-in. What’s left comes back to you after the event.', 'ระบบจ่ายเหรียญให้อัตโนมัติ ครั้งเดียวต่อคน เฉพาะเมื่อเช็กอินสำเร็จ · เหรียญที่เหลือคืนให้คุณเมื่อจบงาน')}</p>
@@ -404,7 +432,7 @@ function Rewards({ event: e, people }: { event: EventDetail; people: EventAttend
             {paid.map((x) => (
               <li key={x.id} className="flex items-center gap-3 py-2.5">
                 <PersonLine x={x} />
-                <span className="text-right text-xs leading-tight"><b className="block text-sm text-warning-foreground">+{x.reward} <CoinWord /></b>{x.checkedInAt && <span className="text-muted-foreground">{fmtDate(x.checkedInAt)} {timeOnly(x.checkedInAt)}</span>}</span>
+                <span className="text-right text-xs leading-tight"><b className="block text-sm text-warning-foreground">+{x.reward} <CoinWord /></b>{x.completionPaid > 0 && <span className="block text-[10px] text-success">{t(`incl. ${x.completionPaid} for staying`, `รวมอยู่จนจบ ${x.completionPaid}`)}</span>}{x.checkedInAt && <span className="text-muted-foreground">{fmtDate(x.checkedInAt)} {timeOnly(x.checkedInAt)}</span>}</span>
               </li>
             ))}
           </ul>

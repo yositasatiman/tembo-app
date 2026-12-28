@@ -117,6 +117,12 @@ enum RegistrationStatus {
   REJECTED
 }
 
+/// ประเภทสมาชิก (ผู้ใช้เลือกเองที่โปรไฟล์) — ใช้กำหนดคุณสมบัติผู้สมัครกิจกรรม
+enum MemberType {
+  STUDENT
+  STAFF
+}
+
 /// การอนุมัติผู้สมัคร: อัตโนมัติ (ตามคุณสมบัติ+ที่ว่าง) / ผู้จัดอนุมัติเองทีละคน
 enum EventApproval {
   AUTO
@@ -147,6 +153,8 @@ enum NotificationType {
   REGISTRATION_APPROVED
   REGISTRATION_REJECTED
   REGISTRATION_WAITLISTED
+  /// ผู้จัด: มีผู้สมัครใหม่รออนุมัติ
+  REGISTRATION_PENDING
   SUBSIDY_APPROVED
   SUBSIDY_REJECTED
   SURVEY_SPONSORED
@@ -194,6 +202,10 @@ model User {
   /// อีเมล @cmu.ac.th ที่ยืนยันแล้ว — 1 อีเมลต่อ 1 บัญชี
   cmuEmail      String?    @unique
   cmuVerifiedAt DateTime?
+  memberType    MemberType @default(STUDENT)
+  /// ยอมรับข้อกำหนดการใช้งานและนโยบายความเป็นส่วนตัวฉบับไหน เมื่อไร (เปลี่ยนฉบับ = ต้องยอมรับใหม่)
+  termsVersion    String?
+  termsAcceptedAt DateTime?
   displayName   String?
   faculty       String?
   studyYear     Int?
@@ -496,6 +508,12 @@ model Event {
   eligibleYears        Int[]         @default([])
   /// เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว
   verifiedOnly         Boolean       @default(false)
+  /// ว่าง = ทุกประเภท (นักศึกษา/บุคลากร)
+  eligibleMemberTypes  MemberType[]  @default([])
+  /// กลุ่มกำหนดเอง: รายชื่ออีเมลที่สมัครได้ (ว่าง = ไม่จำกัด)
+  allowedEmails        String[]      @default([])
+  /// รางวัลอยู่ร่วมจนจบงาน (สแกน QR อีกครั้งช่วงท้ายงาน) ต่อคน — 0 = ไม่มี
+  completionReward     Int           @default(0)
   approvalMode         EventApproval @default(AUTO)
   /// เต็มแล้วรับเข้าคิวรอ (false = ปิดรับเมื่อเต็ม)
   waitlistEnabled      Boolean       @default(true)
@@ -560,6 +578,11 @@ model EventRegistration {
   /// เหตุผลที่ผู้จัดปฏิเสธ / เวลาที่ผู้จัดตัดสิน
   rejectReason String?
   decidedAt   DateTime?
+  /// ผู้จัดเช็กอินให้แทน (null = ผู้เข้าร่วมสแกนเอง)
+  checkedInById String?
+  /// สแกนยืนยันอยู่จนจบงาน + รางวัลที่ได้
+  completedAt     DateTime?
+  completionPaid  Int      @default(0)
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 

@@ -2,24 +2,12 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, makeUser, resetDb } from './helpers';
 
-const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
-
-describe('To-do และสนใจลงโฆษณา', () => {
+describe('สนใจลงโฆษณา', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   beforeAll(async () => { ({ app, prisma } = await createTestApp()); });
   beforeEach(async () => resetDb(prisma));
   afterAll(async () => app.close());
-
-  it('To-do: แบบสอบถามที่เริ่มแล้วยังไม่ส่ง + ยืนยันอีเมล มช.', async () => {
-    const owner = await makeUser(app);
-    const u = await makeUser(app, { cmu: false });
-    const s = (await owner.agent.post('/surveys').send({ title: 'การใช้ AI ในการเรียน', mode: 'EXTERNAL', externalUrl: 'https://docs.google.com/forms/d/e/abc/viewform', externalQuestionCount: 5, questions: [], rewardPerResponse: 0, quota: 10, closesAt: inDays(5), ownerContribution: 0 }).expect(201)).body;
-    await prisma.surveyStart.create({ data: { surveyId: s.id, userId: u.user.id } });
-    const t = (await u.agent.get('/todo').expect(200)).body;
-    expect(t.items.map((i: { title: string }) => i.title)).toEqual(expect.arrayContaining(['ทำแบบสอบถาม "การใช้ AI ในการเรียน" ให้เสร็จ', 'ยืนยันอีเมล @cmu.ac.th']));
-    expect(t.pending).toBeGreaterThanOrEqual(2);
-  });
 
   it('กด "สนใจลงโฆษณา" → เปิดห้องแชทกับแอดมินและส่งข้อความให้ทันที (ไม่ต้องรอรับคำขอ)', async () => {
     const u = await makeUser(app, { cmu: false });

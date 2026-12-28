@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { asLang, LANG_COOKIE } from '@tembo/shared';
 import { LangProvider } from '@/lib/i18n';
+import { WakingBanner } from '@/components/waking';
 import './globals.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -19,7 +20,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
       </head>
-      <body><LangProvider initial={lang}>{children}</LangProvider></body>
+      <body><LangProvider initial={lang}><WakingBanner />{children}</LangProvider></body>
     </html>
   );
 }

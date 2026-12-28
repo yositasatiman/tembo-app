@@ -278,7 +278,15 @@ export const updateProfileSchema = z.object({
   major: z.string().trim().max(80).optional(),
   skills: z.array(z.string().trim().min(1).max(24)).max(8).optional(),
   discoverable: z.boolean().optional(),
+  memberType: z.enum(['STUDENT', 'STAFF']).optional(),
 });
+export const MEMBER_TYPES = ['STUDENT', 'STAFF'] as const;
+export type MemberType = (typeof MEMBER_TYPES)[number];
+export const MEMBER_TYPE_LABEL: Record<MemberType, string> = { STUDENT: bi('Student', 'นักศึกษา'), STAFF: bi('Staff / faculty member', 'บุคลากร / อาจารย์') };
+
+/** ฉบับของข้อกำหนดการใช้งาน + นโยบายความเป็นส่วนตัว — เปลี่ยนเนื้อหาเมื่อไร เปลี่ยนเลขนี้ ทุกคนต้องยอมรับใหม่ */
+export const TERMS_VERSION = '2026-12-28';
+export const acceptTermsSchema = z.object({ version: z.literal(TERMS_VERSION, { errorMap: () => ({ message: bi('Please reload the page and read the latest terms', 'กรุณาโหลดหน้าใหม่แล้วอ่านข้อกำหนดฉบับล่าสุด') }) }) });
 export const requestCmuEmailSchema = z.object({
   cmuEmail: email.refine((e) => e.endsWith(`@${CMU_EMAIL_DOMAIN}`), bi('Must be a @cmu.ac.th email', 'ต้องเป็นอีเมล @cmu.ac.th')),
 });
@@ -317,6 +325,9 @@ export interface MeResponse {
   canPostFaculty: boolean;
   referralCode: string;
   onboarded: boolean;
+  /** ยอมรับข้อกำหนด/นโยบายฉบับปัจจุบันแล้ว */
+  termsAccepted: boolean;
+  memberType: MemberType;
   balance: number;
   stats: { responses: number; surveysPosted: number; coinEarned: number; eventsJoined: number; eventsCheckedIn: number };
 }
@@ -783,11 +794,14 @@ export const EVENT_RULES = {
   CHECKIN_CODE_SECONDS: 60,
   /** แจ้งเตือนผู้ลงทะเบียนก่อนเริ่ม … ชั่วโมง */
   REMIND_BEFORE_HOURS: 24,
+  /** สแกนรับรางวัลอยู่จนจบงานได้ตั้งแต่ … นาทีก่อนจบ จนปิดช่วงเช็กอิน */
+  COMPLETION_OPENS_BEFORE_END_MIN: 30,
 } as const;
 
 /** Coin ที่ต้องล็อกตอนสร้าง Event = ค่าโพสต์ + รางวัล × จำนวนคนที่ได้รางวัล */
-export function quoteEvent(i: { rewardPerCheckIn: number; rewardSlots: number; postFee?: number }) {
-  const rewardPool = i.rewardPerCheckIn > 0 ? i.rewardPerCheckIn * i.rewardSlots : 0;
+export function quoteEvent(i: { rewardPerCheckIn: number; rewardSlots: number; postFee?: number; completionReward?: number }) {
+  // รางวัลอยู่จนจบงาน มีได้เฉพาะเมื่อมีรางวัลเช็กอิน (ใช้จำนวนคนเดียวกัน)
+  const rewardPool = i.rewardPerCheckIn > 0 ? (i.rewardPerCheckIn + (i.completionReward ?? 0)) * i.rewardSlots : 0;
   const postFee = i.postFee ?? 0;
   return { postFee, rewardPool, total: postFee + rewardPool };
 }
@@ -805,6 +819,9 @@ export type CheckInQrMode = (typeof CHECKIN_QR_MODES)[number];
 const registrationFields = {
   /** เฉพาะผู้ยืนยันอีเมล @cmu.ac.th */
   verifiedOnly: z.boolean(),
+  eligibleMemberTypes: z.array(z.enum(['STUDENT', 'STAFF'])).max(2),
+  /** กลุ่มกำหนดเอง: อีเมลที่สมัครได้ (ว่าง = ไม่จำกัด) */
+  allowedEmails: z.array(email).max(500, bi('Up to 500 emails', 'ไม่เกิน 500 อีเมล')),
   approvalMode: z.enum(EVENT_APPROVALS),
   waitlistEnabled: z.boolean(),
   registrationOpensAt: z.coerce.date().nullable(),
@@ -837,6 +854,10 @@ export const createEventSchema = z.object({
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).default([]),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).default([]),
   verifiedOnly: registrationFields.verifiedOnly.default(false),
+  eligibleMemberTypes: registrationFields.eligibleMemberTypes.default([]),
+  allowedEmails: registrationFields.allowedEmails.default([]),
+  /** รางวัลเพิ่มเมื่ออยู่ร่วมจนจบงาน (ต่อคน) */
+  completionReward: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD).default(0),
   approvalMode: registrationFields.approvalMode.default('AUTO'),
   waitlistEnabled: registrationFields.waitlistEnabled.default(true),
   registrationOpensAt: registrationFields.registrationOpensAt.default(null),
@@ -860,6 +881,7 @@ export const createEventSchema = z.object({
   if (v.startsAt.getTime() > now + EVENT_RULES.MAX_DAYS_AHEAD * 86_400_000) ctx.addIssue({ code: 'custom', path: ['startsAt'], message: bi(`Events can be posted up to ${EVENT_RULES.MAX_DAYS_AHEAD} days ahead`, `โพสต์ล่วงหน้าได้ไม่เกิน ${EVENT_RULES.MAX_DAYS_AHEAD} วัน`) });
   if (v.endsAt <= v.startsAt) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: bi('The end time must be after the start time', 'เวลาจบต้องหลังเวลาเริ่ม') });
   else if (v.endsAt.getTime() - v.startsAt.getTime() > EVENT_RULES.MAX_DURATION_HOURS * 3_600_000) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: bi(`Events can last up to ${EVENT_RULES.MAX_DURATION_HOURS} hours`, `งานยาวได้ไม่เกิน ${EVENT_RULES.MAX_DURATION_HOURS} ชั่วโมง`) });
+  if (v.completionReward > 0 && v.rewardPerCheckIn <= 0) ctx.addIssue({ code: 'custom', path: ['completionReward'], message: bi('Add a check-in reward first', 'ต้องมีรางวัลเช็กอินก่อน จึงจะมีรางวัลอยู่จนจบงานได้') });
   if (v.rewardPerCheckIn > 0) {
     if (v.rewardSlots < 1) ctx.addIssue({ code: 'custom', path: ['rewardSlots'], message: bi('Enter how many people get the reward', 'ระบุจำนวนคนที่ได้รางวัล') });
     if (v.capacity !== null && v.rewardSlots > v.capacity) ctx.addIssue({ code: 'custom', path: ['rewardSlots'], message: bi('Reward slots cannot exceed capacity', 'จำนวนคนที่ได้รางวัลต้องไม่เกินจำนวนที่รับ') });
@@ -890,6 +912,8 @@ export const updateEventSchema = z.object({
   eligibleFaculties: z.array(z.enum(FACULTIES)).max(FACULTIES.length).optional(),
   eligibleYears: z.array(z.number().int().min(1).max(8)).max(8).optional(),
   verifiedOnly: registrationFields.verifiedOnly.optional(),
+  eligibleMemberTypes: registrationFields.eligibleMemberTypes.optional(),
+  allowedEmails: registrationFields.allowedEmails.optional(),
   approvalMode: registrationFields.approvalMode.optional(),
   waitlistEnabled: registrationFields.waitlistEnabled.optional(),
   registrationOpensAt: registrationFields.registrationOpensAt.optional(),
@@ -975,6 +999,10 @@ export interface EventSummary {
   eligibleYears: number[];
   phase: EventPhase;
   verifiedOnly: boolean;
+  eligibleMemberTypes: MemberType[];
+  /** มีรายชื่ออีเมลที่สมัครได้ (กลุ่มกำหนดเอง) */
+  restrictedToList: boolean;
+  completionReward: number;
   approvalMode: EventApproval;
   registrationMode: EventRegMode;
   formRequired: boolean;
@@ -1023,6 +1051,11 @@ export interface EventDetail extends EventSummary {
   /** เฉพาะผู้จัด: จำนวนที่รออนุมัติ / ถูกปฏิเสธ */
   pendingCount: number | null;
   rejectedCount: number | null;
+  /** เฉพาะผู้จัด: รายชื่ออีเมลกลุ่มกำหนดเอง */
+  allowedEmails: string[];
+  /** เวลาที่สแกนเพื่อรับรางวัลอยู่จนจบงานได้ (ช่วงท้ายงาน) */
+  completionOpensAt: string;
+  myCompleted: boolean;
 }
 
 /** รายชื่อผู้สมัคร (เฉพาะผู้จัด/แอดมิน) */
@@ -1039,10 +1072,15 @@ export interface EventAttendee {
   reward: number;
   rejectReason: string | null;
   decidedAt: string | null;
+  /** ผู้จัดเช็กอินให้แทน */
+  checkedInByOrganizer: boolean;
+  completedAt: string | null;
+  completionPaid: number;
 }
 /** QR เช็กอิน — แบบคงที่: expiresInSec = null · windowOpen = อยู่ในช่วงเช็กอิน */
 export interface CheckInCodeResponse { code: string; expiresInSec: number | null; checkInUrl: string; qrMode: CheckInQrMode; windowOpen: boolean; opensAt: string; closesAt: string; enabled: boolean }
-export interface CheckInResponse { checkedInAt: string; reward: number; balance: number; note: string | null }
+/** completion = สแกนรอบสองช่วงท้ายงาน (รางวัลอยู่จนจบ) */
+export interface CheckInResponse { checkedInAt: string; reward: number; balance: number; note: string | null; completion?: boolean }
 
 // ───────────────────────── ฟีดรวม + จับคู่ความสนใจ (ขั้นที่ 5) ─────────────────────────
 
@@ -1123,7 +1161,7 @@ export interface WalletResponse { balance: number; earned: number; spent: number
 
 // ───────────────────────── แจ้งเตือน + บันทึก (ขั้นที่ 5.2) ─────────────────────────
 
-export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANCELLED' | 'WAITLIST_PROMOTED' | 'REGISTRATION_APPROVED' | 'REGISTRATION_REJECTED' | 'REGISTRATION_WAITLISTED'
+export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANCELLED' | 'WAITLIST_PROMOTED' | 'REGISTRATION_APPROVED' | 'REGISTRATION_REJECTED' | 'REGISTRATION_WAITLISTED' | 'REGISTRATION_PENDING'
   | 'SUBSIDY_APPROVED' | 'SUBSIDY_REJECTED' | 'SURVEY_SPONSORED' | 'SURVEY_CLOSED'
   | 'REWARD_FULFILLED' | 'REWARD_CANCELLED' | 'SURVEY_REWARDED' | 'SURVEY_PRIZE_WON' | 'SURVEY_CONNECTED'
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
@@ -1619,15 +1657,7 @@ export function tutorFee(price: number, percent: number) {
   return { fee, net: price - fee };
 }
 
-// ───────── To-do (คอลัมน์ขวาของหน้า All / Feed) ─────────
-export type TodoTone = 'danger' | 'warning' | 'info' | 'success';
-export interface TodoItem {
-  id: string; title: string; link: string;
-  /** ป้ายใต้หัวข้อ เช่น "ครบกำหนดวันนี้" */
-  badge: string | null; tone: TodoTone; done: boolean;
-}
-export interface TodoResponse { items: TodoItem[]; pending: number }
-
+// ───────── Reminder (คอลัมน์ขวาของหน้า Feed) ─────────
 /** Reminder (คอลัมน์ขวา): กำหนดการที่กำลังจะมาถึงของผู้ใช้ เรียงตามความใกล้ — ไม่รวมแบบสอบถาม */
 export type ReminderKind = 'EVENT' | 'WAITLIST' | 'HOSTING' | 'LESSON' | 'TUTOR_NOTE';
 export interface ReminderItem {

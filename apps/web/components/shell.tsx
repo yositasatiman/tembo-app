@@ -31,8 +31,8 @@ function Shell({ children, requireOnboarded = true, wide = false }: { children: 
   const reload = useCallback(async () => {
     try {
       const m = await getMe();
-      // บังคับตั้งรหัสผ่านทุกคน (รวมผู้ใช้เดิม) ก่อนใช้งานหน้าไหนก็ได้
-      if (!m.hasPassword || (requireOnboarded && !m.onboarded)) { router.replace(setupPath(m)!); return; }
+      // บังคับยอมรับข้อกำหนด + ตั้งรหัสผ่านทุกคน (รวมผู้ใช้เดิม) ก่อนใช้งานหน้าไหนก็ได้
+      if (!m.termsAccepted || !m.hasPassword || !m.profileDone || (requireOnboarded && !m.onboarded)) { router.replace(setupPath(m)!); return; }
       setMe(m);
     } catch { router.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`); }
   }, [router, requireOnboarded]);

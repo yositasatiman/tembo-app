@@ -41,13 +41,16 @@ function CheckIn({ id }: { id: string }) {
       setEvent(e);
       // มาจากการสแกน QR → เช็กอินทันที (ครั้งเดียว)
       const fromQr = params.get('code');
-      if (fromQr && !e.myCheckedIn && !auto.current) { auto.current = true; submit(fromQr.toUpperCase()); }
+      const second = e.myCheckedIn && e.completionReward > 0 && !e.myCompleted;
+      if (fromQr && (!e.myCheckedIn || second) && !auto.current) { auto.current = true; submit(fromQr.toUpperCase()); }
     }).catch((e) => setError((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   if (!event) return error ? <div className="mx-auto max-w-md"><ErrorText>{error}</ErrorText></div> : <Spinner />;
-  const done = result ?? (event.myCheckedIn ? { reward: event.myReward, note: null } : null);
+  // เช็กอินแล้ว แต่ยังรับรางวัลอยู่จนจบงานได้ → แสดงช่องสแกน/พิมพ์รหัสอีกครั้ง
+  const awaitingSecond = !result && event.myCheckedIn && event.completionReward > 0 && event.myReward > 0 && !event.myCompleted;
+  const done = result ?? (event.myCheckedIn && !awaitingSecond ? { reward: event.myReward, note: null, completion: false } : null);
 
   return (
     <div className="mx-auto max-w-md space-y-4">
@@ -55,7 +58,7 @@ function CheckIn({ id }: { id: string }) {
         {done ? (
           <>
             <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-success-soft text-success"><CheckCircle2 className="size-8" /></span>
-            <h1 className="mt-3 text-[22px] font-extrabold">{t('Checked in!', 'เช็กอินแล้ว!')}</h1>
+            <h1 className="mt-3 text-[22px] font-extrabold">{done.completion ? t('Thanks for staying to the end!', 'ขอบคุณที่อยู่ร่วมจนจบงาน!') : t('Checked in!', 'เช็กอินแล้ว!')}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{event.title}</p>
             {done.reward > 0 && (
               <>
@@ -69,7 +72,8 @@ function CheckIn({ id }: { id: string }) {
         ) : (
           <>
             <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-lavender text-primary"><QrCode className="size-8" /></span>
-            <h1 className="mt-3 text-[22px] font-extrabold">{t('Event check-in', 'เช็กอินเข้างาน')}</h1>
+            <h1 className="mt-3 text-[22px] font-extrabold">{awaitingSecond ? t('Stayed to the end?', 'อยู่จนจบงานแล้ว?') : t('Event check-in', 'เช็กอินเข้างาน')}</h1>
+            {awaitingSecond && <p className="mt-2 rounded-xl bg-coin-soft px-3 py-2 text-xs text-warning-foreground">{t(`You’re checked in. Scan the QR again from ${new Date(event.completionOpensAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} to get +${event.completionReward} Coin.`, `เช็กอินแล้ว · สแกน QR อีกครั้งตั้งแต่ ${new Date(event.completionOpensAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} น. รับเพิ่ม ${event.completionReward} เหรียญ`)}</p>}
             <p className="mt-1 text-sm text-muted-foreground">{event.title}</p>
             <p className="mt-3 text-xs text-muted-foreground">{t("Scan the organizer's QR with your phone camera, or type the code shown by the organizer", 'สแกน QR ที่ผู้จัดแสดงด้วยกล้องมือถือ หรือพิมพ์รหัสที่ผู้จัดแสดงไว้')}</p>
             {!event.myStatus && <p className="mt-3 rounded-xl bg-coin-soft px-3 py-2 text-xs text-warning-foreground">{t('You haven’t registered for this event. Only approved participants can check in.', 'คุณยังไม่ได้ลงทะเบียนกิจกรรมนี้ · เช็กอินได้เฉพาะผู้ที่ได้รับอนุมัติแล้ว')}</p>}

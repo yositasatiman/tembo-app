@@ -79,6 +79,13 @@ export class EventsController {
     return this.events.decide(u.id, id, regId, body);
   }
 
+  /** ผู้จัด: เช็กอินให้ผู้เข้าร่วมแทน */
+  @Post(':id/registrations/:regId/checkin')
+  @HttpCode(200)
+  checkInFor(@CurrentUser() u: AuthUser, @Param('id') id: string, @Param('regId') regId: string) {
+    return this.events.checkInByOrganizer(u.id, id, regId);
+  }
+
   @Get(':id/attendees')
   attendees(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.events.attendees(id, u); }
 }

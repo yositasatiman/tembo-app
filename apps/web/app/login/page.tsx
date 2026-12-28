@@ -1,5 +1,6 @@
 'use client';
 import { FormEvent, Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { AuthMode, MeResponse, RequestOtpResponse } from '@tembo/shared';
 import { PasswordInput } from '@/components/password-fields';
@@ -77,7 +78,7 @@ function Login() {
   const backToEmail = () => { setStep('email'); setCode(''); setPassword(''); setTicket(undefined); setReset(false); setError(''); };
   const signup = mode === 'signup';
   const steps = signup
-    ? [t('Email', 'อีเมล'), t('Code', 'รหัส OTP'), t('Password', 'ตั้งรหัสผ่าน'), t('Profile', 'ข้อมูลบัญชี')]
+    ? [t('Email', 'อีเมล'), t('Code', 'รหัส OTP'), t('Terms', 'ยอมรับข้อกำหนด'), t('Profile', 'ข้อมูลบัญชี'), t('Password', 'ตั้งรหัสผ่าน')]
     : [t('Email', 'อีเมล'), t('Password', 'รหัสผ่าน'), t('Code', 'รหัส OTP')];
   const at = signup ? (step === 'code' ? 1 : 0) : step === 'email' ? 0 : step === 'password' ? 1 : 2;
 
@@ -140,7 +141,7 @@ function Login() {
               <button type="button" onClick={() => { const keep = email; setMode('signin'); setEmail(keep); }} className="w-full text-sm font-bold text-primary underline">{t('Sign in with this email', 'เข้าสู่ระบบด้วยอีเมลนี้')}</button>
             )}
             <Button className="w-full" disabled={loading || !email}>{loading ? t('Checking…', 'กำลังตรวจสอบ…') : signup ? t('Send code', 'ส่งรหัสยืนยัน') : t('Continue', 'ถัดไป')}</Button>
-            {signup && <p className="text-center text-xs text-muted-foreground">{t('Get 100 Coin when you sign up', 'สมัครครั้งแรกรับ 100 เหรียญ')}</p>}
+            {signup && <p className="text-center text-xs text-muted-foreground">{t('Get 100 Coin when you sign up', 'สมัครครั้งแรกรับ 100 เหรียญ')} · <Link href="/terms" className="font-bold text-primary underline">{t('Terms and Privacy Policy', 'ข้อกำหนดและนโยบายความเป็นส่วนตัว')}</Link></p>}
           </form>
         ) : step === 'password' ? (
           <form onSubmit={requestCode} className="space-y-4">

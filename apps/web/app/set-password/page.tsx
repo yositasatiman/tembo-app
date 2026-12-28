@@ -20,7 +20,7 @@ export default function SetPasswordPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    getMe().then((m) => { if (m.hasPassword) router.replace(setupPath(m) ?? '/explore'); else setMe(m); }).catch(() => router.replace('/login'));
+    getMe().then((m) => { const next = setupPath(m); if (next !== '/set-password') router.replace(next ?? '/explore'); else setMe(m); }).catch(() => router.replace('/login'));
   }, [router]);
 
   async function submit(e: FormEvent) {
