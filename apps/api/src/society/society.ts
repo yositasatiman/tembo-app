@@ -67,7 +67,7 @@ export class SocietyService {
     return v;
   }
 
-  async people(me: string, q: { q?: string; filter?: SocietyFilter }): Promise<SocietyPerson[]> {
+  async people(me: string, q: { q?: string; filter?: SocietyFilter; faculty?: string; year?: number; interest?: string; sort?: string }): Promise<SocietyPerson[]> {
     const v = await this.viewer(me);
     const filter = SOCIETY_FILTERS.includes(q.filter as SocietyFilter) ? q.filter : 'best';
     const blocked = await this.blockedIds(me);
@@ -96,6 +96,10 @@ export class SocietyService {
         id: { notIn: [me, ...blocked] }, discoverable: true, displayName: { not: null },
         ...(filter === 'faculty' && v.faculty ? { faculty: v.faculty } : {}),
         ...(filter === 'year' && v.studyYear ? { studyYear: v.studyYear } : {}),
+        // ตัวกรองจากหน้าค้นหา
+        ...(q.faculty ? { faculty: q.faculty } : {}),
+        ...(q.year ? { studyYear: q.year } : {}),
+        ...(q.interest ? { interests: { has: q.interest } } : {}),
         ...(match ?? {}),
       },
       select: userSelect, orderBy: { lastSeenAt: { sort: 'desc', nulls: 'last' } }, take: 400,
@@ -112,6 +116,7 @@ export class SocietyService {
       return { p, score };
     });
     // เพื่อนแล้วไว้ท้ายสุดในหน้าหาเพื่อน
+    if (q.sort === 'name') return out.sort((a, b) => (a.p.name ?? '').localeCompare(b.p.name ?? '', 'th')).slice(0, 50).map((x) => x.p);
     return out.sort((a, b) => Number(a.p.relation === 'FRIENDS') - Number(b.p.relation === 'FRIENDS') || b.score - a.score).slice(0, 50).map((x) => x.p);
   }
 
@@ -264,7 +269,10 @@ export class SocietyController {
   constructor(private readonly society: SocietyService) {}
 
   @Get('people')
-  people(@CurrentUser() u: AuthUser, @Query('q') q?: string, @Query('filter') filter?: string) { return this.society.people(u.id, { q, filter: filter as SocietyFilter }); }
+  people(@CurrentUser() u: AuthUser, @Query() p: Record<string, string>) {
+    const year = Number(p.year);
+    return this.society.people(u.id, { q: p.q, filter: p.filter as SocietyFilter, faculty: p.faculty?.slice(0, 80) || undefined, year: Number.isInteger(year) && year > 0 ? year : undefined, interest: p.interest?.slice(0, 40) || undefined, sort: p.sort });
+  }
 
   @Get('friends')
   friends(@CurrentUser() u: AuthUser) { return this.society.friends(u.id); }

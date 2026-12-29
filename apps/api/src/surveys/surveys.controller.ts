@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Query, Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { langOf } from '../common/i18n';
@@ -20,6 +20,12 @@ export class SurveysController {
 
   @Get()
   list(@CurrentUser() u: AuthUser) { return this.surveys.list(u.id); }
+
+  @Get('search')
+  search(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
+    const min = Number(q.minReward);
+    return this.surveys.search(u.id, { q: q.q, category: q.category?.slice(0, 30) || undefined, minReward: Number.isFinite(min) && min > 0 ? min : undefined, closing: q.closing, sort: q.sort });
+  }
 
   @Get('mine')
   mine(@CurrentUser() u: AuthUser) { return this.surveys.mine(u.id); }

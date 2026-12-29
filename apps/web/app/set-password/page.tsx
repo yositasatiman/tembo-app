@@ -1,4 +1,5 @@
 'use client';
+import { AuthProgress } from '@/components/auth-progress';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { KeyRound } from 'lucide-react';
@@ -38,6 +39,7 @@ export default function SetPasswordPage() {
       <div className="flex items-center justify-between gap-3"><Logo size="lg" /><div className="w-56"><LanguageSwitch compact /></div></div>
       <Card className="p-6">
         <form onSubmit={submit} className="space-y-4">
+          <AuthProgress step={5} mode="signup" />
           <div className="flex items-start gap-3">
             <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-lavender text-primary"><KeyRound className="size-5" /></span>
             <div>

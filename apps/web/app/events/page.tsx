@@ -3,7 +3,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarDays, FilePen, SlidersHorizontal, Trash2, X } from 'lucide-react';
-import { bi, EVENT_FILTERS, pick, type DraftSummary, type EventFilter, type EventSummary } from '@tembo/shared';
+import { bi, EVENT_CATEGORIES, EVENT_CATEGORY_LABEL, EVENT_FILTERS, pick, tagLabel, type DraftSummary, type EventFilter, type EventSummary } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell, FeedTabs, PageHeading, SubTabs } from '@/components/shell';
 import { HomeLayout } from '@/components/home-layout';
@@ -49,16 +49,16 @@ const SORTS = [
   { value: 'popular', en: 'Most popular', th: 'คนเข้าร่วมมากสุด' },
 ] as const;
 type When = (typeof WHEN)[number]['value']; type Daypart = (typeof DAYPART)[number]['value']; type Sort = (typeof SORTS)[number]['value'];
-interface Filters { when: When; part: Daypart; reward: boolean; open: boolean; sort: Sort }
+interface Filters { when: When; part: Daypart; reward: boolean; open: boolean; sort: Sort; type: string; tag: string }
 const TZ = 'Asia/Bangkok';
 const hourOf = (iso: string) => Number(new Date(iso).toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }));
 const dayKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TZ });
 
 function readFilters(p: URLSearchParams): Filters {
   const pickOf = <T extends string>(k: string, list: readonly { value: T }[], dflt: T) => (list.some((x) => x.value === p.get(k)) ? (p.get(k) as T) : dflt);
-  return { when: pickOf('when', WHEN, 'any'), part: pickOf('part', DAYPART, 'any'), reward: p.get('reward') === '1', open: p.get('open') === '1', sort: pickOf('sort', SORTS, 'soon') };
+  return { when: pickOf('when', WHEN, 'any'), part: pickOf('part', DAYPART, 'any'), reward: p.get('reward') === '1', open: p.get('open') === '1', sort: pickOf('sort', SORTS, 'soon'), type: (EVENT_CATEGORIES as readonly string[]).includes(p.get('type') ?? '') ? p.get('type')! : '', tag: p.get('tag') ?? '' };
 }
-const activeCount = (f: Filters) => [f.when !== 'any', f.part !== 'any', f.reward, f.open].filter(Boolean).length;
+const activeCount = (f: Filters) => [f.when !== 'any', f.part !== 'any', f.reward, f.open, !!f.type, !!f.tag].filter(Boolean).length;
 
 function applyFilters(rows: EventSummary[], f: Filters) {
   const now = new Date();
@@ -76,6 +76,8 @@ function applyFilters(rows: EventSummary[], f: Filters) {
     if (f.part === 'evening' && h < 17) return false;
     if (f.reward && !(e.rewardPerCheckIn > 0 && e.rewardsLeft > 0)) return false;
     if (f.open && (e.registrationClosed || e.isFull)) return false;
+    if (f.type && e.category !== f.type) return false;
+    if (f.tag && !e.tags.includes(f.tag)) return false;
     return true;
   });
   const by: Record<Sort, (a: EventSummary, b: EventSummary) => number> = {
@@ -122,9 +124,9 @@ function Events() {
     router.replace(qs.size ? `/events?${qs}` : '/events', { scroll: false });
   }
   const setFilters = (next: Partial<Filters> | null) => {
-    if (next === null) { go({ when: null, part: null, reward: null, open: null }); return; }
+    if (next === null) { go({ when: null, part: null, reward: null, open: null, type: null, tag: null }); return; }
     const v = { ...f, ...next };
-    go({ when: v.when === 'any' ? null : v.when, part: v.part === 'any' ? null : v.part, reward: v.reward ? '1' : null, open: v.open ? '1' : null, sort: v.sort === 'soon' ? null : v.sort });
+    go({ when: v.when === 'any' ? null : v.when, part: v.part === 'any' ? null : v.part, reward: v.reward ? '1' : null, open: v.open ? '1' : null, sort: v.sort === 'soon' ? null : v.sort, type: v.type || null, tag: v.tag || null });
   };
 
   async function hide(id: string) {
@@ -148,6 +150,13 @@ function Events() {
     return applyFilters(rows, f);
   }, [rows, mine, mineTab, params.toString()]); // eslint-disable-line react-hooks/exhaustive-deps
   const showDrafts = mine && mineTab === 'drafts' && drafts.length > 0;
+  // แท็กที่ใช้อยู่จริงในกิจกรรม (รวมแท็กที่ผู้จัดสร้างเอง) เรียงตามความนิยม
+  const tagsInUse = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const e of rows ?? []) for (const x of e.tags) n.set(x, (n.get(x) ?? 0) + 1);
+    if (f.tag && !n.has(f.tag)) n.set(f.tag, 0);
+    return [...n.entries()].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([x]) => x);
+  }, [rows, f.tag]);
 
   return (
     <div className="space-y-3">
@@ -182,6 +191,8 @@ function Events() {
           </div>
           {panel && (
             <div id="event-filters" className="space-y-3 rounded-2xl bg-card p-4 shadow-card">
+              <ChipGroup label={t('Event type', 'ประเภทกิจกรรม')} options={[{ value: '', label: t('All types', 'ทุกประเภท') }, ...EVENT_CATEGORIES.map((c) => ({ value: c as string, label: p(EVENT_CATEGORY_LABEL[c]) }))]} value={f.type} onChange={(v) => setFilters({ type: v })} />
+              {tagsInUse.length > 0 && <ChipGroup label={t('Tag', 'แท็ก')} options={[{ value: '', label: t('All tags', 'ทุกแท็ก') }, ...tagsInUse.map((x) => ({ value: x, label: p(tagLabel(x)) }))]} value={f.tag} onChange={(v) => setFilters({ tag: v })} />}
               <ChipGroup label={t('Date', 'วันที่จัด')} options={WHEN.map((x) => ({ value: x.value, label: t(x.en, x.th) }))} value={f.when} onChange={(v) => setFilters({ when: v })} />
               <ChipGroup label={t('Time', 'ช่วงเวลา')} options={DAYPART.map((x) => ({ value: x.value, label: t(x.en, x.th) }))} value={f.part} onChange={(v) => setFilters({ part: v })} />
               <ChipGroup label={t('Reward', 'รางวัล')} options={[{ value: 'all', label: t('All', 'ทั้งหมด') }, { value: 'coins', label: t('Coins for checking in', 'ได้เหรียญเมื่อเช็กอิน') }]} value={f.reward ? 'coins' : 'all'} onChange={(v) => setFilters({ reward: v === 'coins' })} />

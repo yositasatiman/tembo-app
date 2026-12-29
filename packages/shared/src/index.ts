@@ -776,15 +776,64 @@ export interface SurveyResults {
 
 // ───────────────────────── Event (ขั้นที่ 4) ─────────────────────────
 
-export const EVENT_CATEGORIES = ['UNIVERSITY', 'FACULTY', 'CLUB'] as const;
+export const EVENT_CATEGORIES = ['UNIVERSITY', 'FACULTY', 'CLUB', 'STUDENT', 'STUDENT_GROUP', 'EXTERNAL', 'OTHER'] as const;
 export type EventCategory = (typeof EVENT_CATEGORIES)[number];
-export const EVENT_CATEGORY_LABEL: Record<EventCategory, string> = { UNIVERSITY: bi('University', 'มหาวิทยาลัย'), FACULTY: bi('Faculty', 'คณะ'), CLUB: bi('Club', 'ชมรม') };
+export const EVENT_CATEGORY_LABEL: Record<EventCategory, string> = {
+  UNIVERSITY: bi('University', 'มหาวิทยาลัย'), FACULTY: bi('Faculty', 'คณะ'), CLUB: bi('Club', 'ชมรม'),
+  STUDENT: bi('Student-organized', 'นักศึกษาจัดเอง'), STUDENT_GROUP: bi('Student group', 'กลุ่มนักศึกษา'),
+  EXTERNAL: bi('External organization', 'หน่วยงานภายนอก'), OTHER: bi('Other', 'อื่น ๆ'),
+};
+/** ชื่อประเภทที่แสดง (ถ้าเลือก "อื่น ๆ" ใช้ชื่อที่ผู้จัดกรอก) */
+export const eventCategoryLabel = (c: EventCategory, other?: string | null) => (c === 'OTHER' && other?.trim() ? other.trim() : EVENT_CATEGORY_LABEL[c]);
+
+/**
+ * แท็กกิจกรรม: หมวดความสนใจหลัก (INTERESTS) + แท็กเพิ่มเติม · ผู้จัดสร้างแท็กเองได้ (เก็บตามที่พิมพ์ ตัดช่องว่างซ้ำ ไม่ซ้ำกันแบบไม่สนตัวพิมพ์)
+ */
+export const EVENT_TAG_GROUPS: { en: string; th: string; tags: { key: string; en: string }[] }[] = [
+  { en: 'Academic', th: 'วิชาการ', tags: [{ key: 'วิชาการ', en: 'Academic' }, { key: 'การศึกษา', en: 'Education' }, { key: 'วิทยาศาสตร์', en: 'Science' }, { key: 'ภาษา', en: 'Languages' }, { key: 'ทุนการศึกษา', en: 'Scholarships' }, { key: 'สัมมนา', en: 'Seminars' }] },
+  { en: 'Careers', th: 'อาชีพ', tags: [{ key: 'อาชีพและฝึกงาน', en: 'Careers & internships' }, { key: 'ธุรกิจ', en: 'Business' }, { key: 'สตาร์ทอัพ', en: 'Startups' }, { key: 'เวิร์กช็อป', en: 'Workshops' }] },
+  { en: 'Technology', th: 'เทคโนโลยี', tags: [{ key: 'เทคโนโลยี', en: 'Technology' }, { key: 'AI และข้อมูล', en: 'AI & data' }, { key: 'โปรแกรมมิ่ง', en: 'Programming' }, { key: 'เกม', en: 'Gaming' }] },
+  { en: 'Arts', th: 'ศิลปะ', tags: [{ key: 'ศิลปะและการออกแบบ', en: 'Art & design' }, { key: 'ดนตรี', en: 'Music' }, { key: 'ภาพยนตร์และสื่อ', en: 'Film & media' }, { key: 'ถ่ายภาพ', en: 'Photography' }, { key: 'นิทรรศการ', en: 'Exhibitions' }] },
+  { en: 'Society', th: 'สังคม', tags: [{ key: 'สังคมและวัฒนธรรม', en: 'Society & culture' }, { key: 'อาสาสมัคร', en: 'Volunteering' }, { key: 'สิ่งแวดล้อม', en: 'Environment' }, { key: 'สุขภาพ', en: 'Health' }, { key: 'สุขภาพจิต', en: 'Mental wellbeing' }] },
+  { en: 'Sports & competitions', th: 'กีฬาและการแข่งขัน', tags: [{ key: 'กีฬา', en: 'Sports' }, { key: 'ออกกำลังกาย', en: 'Fitness' }, { key: 'การแข่งขัน', en: 'Competitions' }, { key: 'แฮกกาธอน', en: 'Hackathons' }] },
+  { en: 'Personal growth & general', th: 'พัฒนาตนเองและทั่วไป', tags: [{ key: 'พัฒนาตนเอง', en: 'Personal growth' }, { key: 'อาหาร', en: 'Food' }, { key: 'ท่องเที่ยว', en: 'Travel' }, { key: 'พบปะเพื่อนใหม่', en: 'Meet new people' }, { key: 'กิจกรรมทั่วไป', en: 'General' }] },
+];
+export const EVENT_TAGS: readonly string[] = EVENT_TAG_GROUPS.flatMap((g) => g.tags.map((t) => t.key));
+const EVENT_TAG_EN: Record<string, string> = Object.fromEntries(EVENT_TAG_GROUPS.flatMap((g) => g.tags.map((t) => [t.key, t.en])));
+/** ชื่อแท็กที่แสดง (แท็กในระบบมี 2 ภาษา แท็กที่ผู้จัดสร้างแสดงตามที่พิมพ์) */
+export const tagLabel = (v: string) => (v in EVENT_TAG_EN ? bi(EVENT_TAG_EN[v], v) : interestLabel(v));
+/** จัดรูปแท็ก: ตัดช่องว่าง, แท็กที่ตรงกับชื่อภาษาอังกฤษ/ไทยของแท็กในระบบใช้คีย์เดียวกัน, ไม่ซ้ำ (ไม่สนตัวพิมพ์) */
+export function normalizeTags(tags: string[]): string[] {
+  const out: string[] = []; const seen = new Set<string>();
+  for (const raw of tags) {
+    const v = raw.replace(/\s+/g, ' ').trim().replace(/^#/, '');
+    if (!v) continue;
+    const lc = v.toLowerCase();
+    const known = EVENT_TAGS.find((k) => k.toLowerCase() === lc || EVENT_TAG_EN[k].toLowerCase() === lc);
+    const key = known ?? v;
+    if (seen.has(key.toLowerCase())) continue;
+    seen.add(key.toLowerCase()); out.push(key);
+  }
+  return out;
+}
+export const EVENT_TAG_MAX_LEN = 30;
+const eventTagsSchema = z.array(z.string().max(EVENT_TAG_MAX_LEN, bi(`Tags can be up to ${EVENT_TAG_MAX_LEN} characters`, `แท็กยาวได้ไม่เกิน ${EVENT_TAG_MAX_LEN} ตัวอักษร`)))
+  .transform(normalizeTags);
+
+/** รูปแบบแจกเหรียญจากการเช็กอิน */
+export const EVENT_REWARD_MODES = ['FIXED', 'LIMITED', 'RANDOM'] as const;
+export type EventRewardMode = (typeof EVENT_REWARD_MODES)[number];
+export const EVENT_REWARD_MODE_LABEL: Record<EventRewardMode, { title: string; hint: string }> = {
+  FIXED: { title: bi('Everyone who checks in', 'ทุกคนที่เช็กอิน'), hint: bi('Every approved attendee who checks in gets the same Coin', 'ผู้เข้าร่วมที่ผ่านการลงทะเบียนและเช็กอินสำเร็จทุกคนได้รับเท่ากัน') },
+  LIMITED: { title: bi('First to check in', 'จำนวนจำกัด'), hint: bi('The first N people to check in get the Coin', 'N คนแรกที่เช็กอินสำเร็จได้รับเหรียญ') },
+  RANDOM: { title: bi('Lucky draw', 'สุ่มผู้โชคดี'), hint: bi('After the event, N people are drawn from those who checked in', 'หลังงานจบ ระบบสุ่ม N คนจากผู้ที่เช็กอินสำเร็จเท่านั้น') },
+};
 
 export const EVENT_RULES = {
   MAX_REWARD: 100,
   MAX_REWARD_SLOTS: 1000,
   MAX_CAPACITY: 5000,
-  MAX_TAGS: 5,
+  MAX_TAGS: 8,
   MAX_DURATION_HOURS: 72,
   MAX_DAYS_AHEAD: 180,
   /** เช็กอินได้ตั้งแต่ก่อนเริ่มงาน … นาที ถึงหลังจบงาน … นาที */
@@ -837,7 +886,9 @@ export const createEventSchema = z.object({
   description: z.string().trim().min(10, bi('Description needs at least 10 characters', 'รายละเอียดอย่างน้อย 10 ตัวอักษร')).max(3000),
   hostName: z.string().trim().min(2, bi('Enter the organizer name', 'กรอกชื่อผู้จัด')).max(80),
   category: z.enum(EVENT_CATEGORIES),
-  tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).default([]),
+  /** ชื่อประเภทเมื่อเลือก "อื่น ๆ" */
+  categoryOther: z.string().trim().max(40).optional().default(''),
+  tags: eventTagsSchema.pipe(z.array(z.string()).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`))).default([]),
   coverUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200),
   startsAt: z.coerce.date(),
@@ -846,6 +897,8 @@ export const createEventSchema = z.object({
   registrationUrl: optionalUrl,
   rewardPerCheckIn: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD).default(0),
   rewardSlots: z.number().int().min(0).max(EVENT_RULES.MAX_REWARD_SLOTS).default(0),
+  /** FIXED = ทุกคนที่เช็กอิน (จำนวนคน = จำนวนที่รับ) · LIMITED = N คนแรก · RANDOM = สุ่ม N คนหลังงานจบ */
+  rewardMode: z.enum(EVENT_REWARD_MODES).default('LIMITED'),
   /** Request Support: ขอเหรียญสนับสนุนรางวัลจากแอดมิน (0 = ไม่ขอ) */
   supportAmount: z.number().int().min(0).default(0),
   supportReason: z.string().trim().max(500).optional().default(''),
@@ -868,6 +921,10 @@ export const createEventSchema = z.object({
   contactInfo: registrationFields.contactInfo.optional().default(''),
 }).superRefine((v, ctx) => {
   const now = Date.now();
+  if (v.category === 'OTHER' && v.categoryOther.length < 2) ctx.addIssue({ code: 'custom', path: ['categoryOther'], message: bi('Name the event type', 'กรอกชื่อประเภทกิจกรรม') });
+  if (v.rewardPerCheckIn > 0 && v.rewardMode === 'FIXED' && v.capacity === null) ctx.addIssue({ code: 'custom', path: ['capacity'], message: bi('Set how many people can join, so the Coin for everyone can be set aside', 'กำหนดจำนวนที่รับ เพื่อพักเหรียญให้ครบทุกคน') });
+  if (v.rewardPerCheckIn > 0 && v.rewardMode === 'FIXED' && v.capacity !== null && v.rewardSlots !== v.capacity) ctx.addIssue({ code: 'custom', path: ['rewardSlots'], message: bi('Everyone who checks in gets Coin, so reward slots must equal capacity', 'แจกทุกคนที่เช็กอิน จำนวนคนที่ได้รางวัลต้องเท่ากับจำนวนที่รับ') });
+  if (v.rewardMode === 'RANDOM' && v.completionReward > 0) ctx.addIssue({ code: 'custom', path: ['completionReward'], message: bi('Lucky draws can’t have a stay-to-the-end reward', 'สุ่มผู้โชคดีใช้ร่วมกับรางวัลอยู่จนจบงานไม่ได้') });
   if (v.registrationMode && v.registrationMode !== 'TEMBO' && !v.registrationUrl) ctx.addIssue({ code: 'custom', path: ['registrationUrl'], message: formLinkIssue });
   if (v.registrationOpensAt) {
     if (v.registrationOpensAt >= v.startsAt) ctx.addIssue({ code: 'custom', path: ['registrationOpensAt'], message: bi('Registration must open before the event starts', 'ต้องเปิดรับสมัครก่อนกิจกรรมเริ่ม') });
@@ -900,7 +957,8 @@ export const updateEventSchema = z.object({
   description: z.string().trim().min(10, bi('Description needs at least 10 characters', 'รายละเอียดอย่างน้อย 10 ตัวอักษร')).max(3000).optional(),
   hostName: z.string().trim().min(2, bi('Enter the organizer name', 'กรอกชื่อผู้จัด')).max(80).optional(),
   category: z.enum(EVENT_CATEGORIES).optional(),
-  tags: z.array(z.enum(INTERESTS)).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`)).optional(),
+  categoryOther: z.string().trim().max(40).optional(),
+  tags: eventTagsSchema.pipe(z.array(z.string()).max(EVENT_RULES.MAX_TAGS, bi(`Choose up to ${EVENT_RULES.MAX_TAGS} tags`, `เลือกได้ไม่เกิน ${EVENT_RULES.MAX_TAGS} แท็ก`))).optional(),
   /** '' = ลบ */
   coverUrl: z.union([coverUrlSchema, z.literal('')]).optional(),
   location: z.string().trim().min(2, bi('Enter the location', 'กรอกสถานที่')).max(200).optional(),
@@ -972,6 +1030,9 @@ export interface EventSummary {
   title: string;
   hostName: string;
   category: EventCategory;
+  /** ชื่อประเภทเมื่อเลือก "อื่น ๆ" */
+  categoryOther: string | null;
+  rewardMode: EventRewardMode;
   tags: string[];
   coverUrl: string | null;
   location: string;
@@ -1056,6 +1117,8 @@ export interface EventDetail extends EventSummary {
   /** เวลาที่สแกนเพื่อรับรางวัลอยู่จนจบงานได้ (ช่วงท้ายงาน) */
   completionOpensAt: string;
   myCompleted: boolean;
+  /** สุ่มผู้โชคดีแล้วเมื่อ (RANDOM) */
+  rewardDrawnAt: string | null;
 }
 
 /** รายชื่อผู้สมัคร (เฉพาะผู้จัด/แอดมิน) */
@@ -1157,7 +1220,23 @@ export const TX_LABEL: Record<TxType, string> = {
   COIN_PURCHASE: bi('Coin top-up', 'เติมเหรียญ'),
 };
 export interface WalletEntry { id: string; delta: number; type: TxType; memo: string | null; createdAt: string }
-export interface WalletResponse { balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null }
+export interface WalletResponse {
+  balance: number; earned: number; spent: number; entries: WalletEntry[]; nextBefore: string | null;
+  /** ช่วงเวลาที่กรอง + ยอดเข้า/ออกในช่วงนั้น (จากรายการธุรกรรมจริง) */
+  period: CoinPeriod; periodIn: number; periodOut: number; periodStart: string | null; periodLabel: string | null;
+}
+/** ตัวกรองประวัติเหรียญ: วันนี้ / เดือนนี้ / ภาคการศึกษานี้ (ตามปฏิทินเดียวกับภารกิจ) / ทั้งหมด — ตามเวลาไทย */
+export const COIN_PERIODS = ['today', 'month', 'semester', 'all'] as const;
+export type CoinPeriod = (typeof COIN_PERIODS)[number];
+export function coinPeriodStart(period: CoinPeriod, now: Date = new Date()): { start: Date | null; label: string | null } {
+  if (period === 'today') return { start: questWindow('DAILY', now).start, label: null };
+  if (period === 'semester') { const w = questWindow('SEMESTER', now); return { start: w.start, label: semesterLabel(w.key) }; }
+  if (period === 'month') {
+    const b = new Date(now.getTime() + 7 * 3_600_000);
+    return { start: new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), 1) - 7 * 3_600_000), label: null };
+  }
+  return { start: null, label: null };
+}
 
 // ───────────────────────── แจ้งเตือน + บันทึก (ขั้นที่ 5.2) ─────────────────────────
 

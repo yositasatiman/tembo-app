@@ -6,10 +6,10 @@ import type { AuthMode, MeResponse, RequestOtpResponse } from '@tembo/shared';
 import { PasswordInput } from '@/components/password-fields';
 import { post } from '@/lib/api';
 import { setupPath } from '@/lib/setup';
-import { Check } from 'lucide-react';
 import { Button, Card, cx, ErrorText, Input, Logo, Spinner } from '@/components/ui';
 import { LanguageSwitch } from '@/components/shell';
 import { LoginSlides } from '@/components/login-slides';
+import { AuthProgress } from '@/components/auth-progress';
 import { useT } from '@/lib/i18n';
 
 export default function LoginPage() {
@@ -78,9 +78,6 @@ function Login() {
 
   const backToEmail = () => { setStep('email'); setCode(''); setPassword(''); setTicket(undefined); setReset(false); setError(''); };
   const signup = mode === 'signup';
-  const steps = signup
-    ? [t('Email', 'อีเมล'), t('Code', 'รหัส OTP'), t('Terms', 'ยอมรับข้อกำหนด'), t('Profile', 'ข้อมูลบัญชี'), t('Password', 'ตั้งรหัสผ่าน')]
-    : [t('Email', 'อีเมล'), t('Password', 'รหัสผ่าน'), t('Code', 'รหัส OTP')];
   const at = signup ? (step === 'code' ? 1 : 0) : step === 'email' ? 0 : step === 'password' ? 1 : 2;
 
   return (
@@ -106,16 +103,7 @@ function Login() {
           ))}
         </div>
         <div className="space-y-4 p-6">
-        {/* ขั้นตอน */}
-        <ol className="flex items-center gap-1.5 text-[11px] font-bold">
-          {steps.map((label, i) => (
-            <li key={label} className="flex min-w-0 items-center gap-1.5">
-              <span className={cx('flex size-5 shrink-0 items-center justify-center rounded-full text-[10px]', i < at ? 'bg-success text-white' : i === at ? 'bg-primary text-white' : 'bg-lavender text-indigo/50')}>{i < at ? <Check className="size-3" /> : i + 1}</span>
-              <span className={cx('truncate', i === at ? 'text-indigo' : 'text-muted-foreground')}>{label}</span>
-              {i < steps.length - 1 && <span className="h-px w-3 shrink-0 bg-border" />}
-            </li>
-          ))}
-        </ol>
+        <AuthProgress step={at + 1} mode={signup ? 'signup' : 'signin'} />
         {step === 'email' ? (
           <form onSubmit={requestCode} className="space-y-4">
             <div>

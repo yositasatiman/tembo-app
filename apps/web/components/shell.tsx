@@ -185,9 +185,12 @@ function Header({ me }: { me: MeResponse }) {
   const [q, setQ] = useState(params.get('q') ?? '');
   const [searchOpen, setSearchOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const onSearchPage = usePathname() === '/search';
+  // หน้าค้นหามีช่องค้นหาของตัวเอง: ซ่อนช่องในแถบบน
+  useEffect(() => { if (onSearchPage) setSearchOpen(false); }, [onSearchPage]);
   function search(e: FormEvent) {
     e.preventDefault();
-    router.push(q.trim() ? `/explore?q=${encodeURIComponent(q.trim())}` : '/explore');
+    router.push(q.trim() ? `/search?q=${encodeURIComponent(q.trim())}` : '/search');
   }
   return (
     <header className="sticky top-0 z-40 bg-card/95 backdrop-blur-xl">
@@ -196,13 +199,14 @@ function Header({ me }: { me: MeResponse }) {
           <MoreMenu isAdmin={me.role === 'ADMIN'} />
           <Link href="/explore" aria-label="TEMBO" className="shrink-0"><Logo size="sm" /></Link>
         </div>
-        <form onSubmit={search} role="search" className={cx('relative min-w-0 flex-1 md:mx-auto md:max-w-[680px]', searchOpen ? 'flex' : 'hidden md:flex')}>
+        <form onSubmit={search} role="search" className={cx('relative min-w-0 flex-1 md:mx-auto md:max-w-[680px]', onSearchPage ? 'invisible hidden md:flex' : searchOpen ? 'flex' : 'hidden md:flex')}>
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
-          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setSearchOpen(false)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search', 'ค้นหา')}
+          <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => !q && setSearchOpen(false)} aria-label={t('Search', 'ค้นหา')} placeholder={t('Search people, events, surveys, tutors', 'ค้นหาผู้คน กิจกรรม แบบสอบถาม ติวเตอร์')}
+            onFocus={() => { if (!onSearchPage) router.push(q.trim() ? `/search?q=${encodeURIComponent(q.trim())}` : '/search'); }}
             className="h-11 w-full rounded-full bg-[#ebe7f5] pr-4 pl-11 text-[15px] outline-none placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary" />
         </form>
         <div className={cx('ml-auto flex shrink-0 items-center justify-end gap-1 md:ml-0 md:w-[200px] xl:w-[300px]', searchOpen && 'hidden md:flex')}>
-          <button type="button" aria-label={t('Search', 'ค้นหา')} onClick={() => { setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 0); }}
+          <button type="button" aria-label={t('Search', 'ค้นหา')} onClick={() => router.push('/search')}
             className="flex size-10 items-center justify-center rounded-xl text-indigo hover:bg-lavender-soft md:hidden"><Search className="size-5" /></button>
           <NotificationBell />
           <ChatButton />

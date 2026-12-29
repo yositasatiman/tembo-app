@@ -1,9 +1,9 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Bookmark, CalendarDays, Coins, MapPin, Share2, Sparkles, Users } from 'lucide-react';
+import { Bookmark, CalendarDays, Coins, MapPin, Pencil, Share2, Sparkles, Users } from 'lucide-react';
 import { api, post } from '@/lib/api';
-import { interestLabel, type EventSummary } from '@tembo/shared';
+import { tagLabel, type EventSummary } from '@tembo/shared';
 import { useT, CoinWord } from '@/lib/i18n';
 import { cx } from '../ui';
 import { EventCover } from './cover';
@@ -33,7 +33,11 @@ export function EventCard({ e, onHide, onToast, reason, preview }: { e: EventSum
     form: t('Register via form', 'ลงทะเบียนผ่านฟอร์ม'), upcoming: t('Opens soon', 'ยังไม่เปิดรับสมัคร'),
   }[state];
   const Wrap = (x: { className?: string; children: React.ReactNode; label?: string }) => <MaybeLink {...x} href={preview ? null : href} />;
-  const primary = state === 'open' || state === 'full' || state === 'form';
+  // เจ้าของกิจกรรม (ตรวจจาก organizerId ฝั่งเซิร์ฟเวอร์): แก้ไข/จัดการ แทนปุ่มเข้าร่วม
+  const editable = e.isOrganizer && (e.status === 'PENDING_REVIEW' || e.status === 'PUBLISHED') && new Date(e.startsAt) > new Date();
+  const ownerLink = !e.isOrganizer ? null : editable ? { href: `/events/${e.id}/edit`, label: t('Edit event', 'แก้ไขกิจกรรม') }
+    : e.status === 'PUBLISHED' || e.status === 'ENDED' ? { href: `/events/${e.id}/manage`, label: t('Manage event', 'จัดการกิจกรรม') } : null;
+  const primary = !e.isOrganizer && (state === 'open' || state === 'full' || state === 'form');
   return (
     <article className={cx('overflow-hidden rounded-2xl bg-card shadow-card', preview && 'pointer-events-none select-none')}>
       <Wrap label={e.title} className="block"><EventCover e={e} className="h-[82px]" /></Wrap>
@@ -62,23 +66,26 @@ export function EventCard({ e, onHide, onToast, reason, preview }: { e: EventSum
         {(e.tags.length > 0 || e.rewardPerCheckIn > 0) && (
           <div className="flex flex-wrap gap-1.5 pt-0.5">
             {e.rewardPerCheckIn > 0 && e.rewardsLeft > 0 && (
-              <span className="flex items-center gap-1 rounded-full bg-coin-soft px-2 py-1 text-[11px] font-bold text-indigo"><Coins className="size-3" />+{e.rewardPerCheckIn} <CoinWord /></span>
+              <span className="flex items-center gap-1 rounded-full bg-coin-soft px-2 py-1 text-[11px] font-bold text-indigo"><Coins className="size-3" />{e.rewardMode === 'RANDOM' ? t(`Lucky draw +${e.rewardPerCheckIn}`, `ลุ้น +${e.rewardPerCheckIn}`) : `+${e.rewardPerCheckIn}`} <CoinWord /></span>
             )}
-            {e.tags.slice(0, 3).map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2 py-1 text-[11px] font-bold text-primary">{p(interestLabel(x))}</span>)}
+            {e.tags.slice(0, 3).map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2 py-1 text-[11px] font-bold text-primary">{p(tagLabel(x))}</span>)}
           </div>
         )}
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <span className="flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground"><Users className="size-3.5" />{going}</span>
           <div className="flex items-center gap-1.5">
-            {onHide && (state === 'open' || state === 'full') && (
+            {onHide && !e.isOrganizer && (state === 'open' || state === 'full') && (
               <button type="button" onClick={() => onHide(e.id)} className="h-8 px-2 text-[11px] font-bold text-muted-foreground hover:text-indigo">{t('Not interested', 'ไม่สนใจ')}</button>
             )}
-            <Wrap className={cx('flex h-[34px] items-center rounded-[10px] px-4 text-xs font-bold',
+            {ownerLink ? (
+              preview ? <span className="flex h-[34px] items-center rounded-[10px] bg-indigo px-4 text-xs font-bold text-white">{ownerLink.label}</span>
+                : <Link href={ownerLink.href} className="flex h-[34px] items-center gap-1.5 rounded-[10px] bg-indigo px-4 text-xs font-bold text-white hover:bg-indigo/90"><Pencil className="size-3.5" />{ownerLink.label}</Link>
+            ) : <Wrap className={cx('flex h-[34px] items-center rounded-[10px] px-4 text-xs font-bold',
               primary ? 'bg-primary text-white hover:bg-primary/90'
                 : state === 'registered' ? 'bg-success-soft text-success'
                   : 'bg-lavender-soft text-primary')}>
               {action}
-            </Wrap>
+            </Wrap>}
           </div>
         </div>
       </div>

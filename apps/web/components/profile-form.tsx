@@ -1,4 +1,5 @@
 'use client';
+import { AuthProgress } from '@/components/auth-progress';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -18,6 +19,7 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
   const router = useRouter();
   const { t, p } = useT();
   const [displayName, setDisplayName] = useState('');
+  const [needsPassword, setNeedsPassword] = useState(false);
   const [faculty, setFaculty] = useState('');
   const [studyYear, setStudyYear] = useState(1);
   const [bio, setBio] = useState('');
@@ -33,6 +35,7 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
     getMe().then((me) => {
       // ขั้นตั้งค่า: ยังไม่ยอมรับข้อกำหนด → ไปหน้าข้อกำหนดก่อน
       if (mode === 'setup' && !me.termsAccepted) { router.replace('/terms'); return; }
+      setNeedsPassword(!me.hasPassword);
       setDisplayName(me.displayName ?? '');
       setFaculty(me.faculty ?? '');
       setStudyYear(me.studyYear ?? 1);
@@ -54,6 +57,7 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
     <div className={cx('mx-auto max-w-xl space-y-6', mode === 'setup' && 'px-4 py-10')}>
       {mode === 'setup' && <div className="flex items-center justify-between gap-3"><Logo size="lg" /><div className="w-56"><LanguageSwitch compact /></div></div>}
     <Card className="p-6">
+      {mode === 'setup' && needsPassword && <div className="mb-4"><AuthProgress step={4} mode="signup" /></div>}
       <form onSubmit={submit} className="space-y-5">
         <div>
           <h2 className="text-xl font-extrabold">{mode === 'setup' ? t('Set up your profile', 'ตั้งค่าโปรไฟล์') : t('Profile settings', 'ตั้งค่าโปรไฟล์')}</h2>
@@ -104,7 +108,7 @@ export function ProfileForm({ mode }: { mode: 'setup' | 'edit' }) {
           </div>
         </details>
         <ErrorText>{error}</ErrorText>
-        <Button className="w-full" disabled={loading || !faculty || !displayName.trim()}>{loading ? t('Saving…', 'กำลังบันทึก…') : mode === 'setup' ? t('Next: pick your interests', 'ถัดไป: เลือกความชอบ') : t('Save', 'บันทึก')}</Button>
+        <Button className="w-full" disabled={loading || !faculty || !displayName.trim()}>{loading ? t('Saving…', 'กำลังบันทึก…') : mode === 'setup' ? (needsPassword ? t('Next: create a password', 'ถัดไป: ตั้งรหัสผ่าน') : t('Next: pick your interests', 'ถัดไป: เลือกความชอบ')) : t('Save', 'บันทึก')}</Button>
         {mode === 'edit' && <Link href="/preferences" className="block text-center text-sm font-bold text-primary">{t('Edit interests & preferences →', 'ปรับแต่งความชอบ →')}</Link>}
       </form>
     </Card>

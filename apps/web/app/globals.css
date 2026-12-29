@@ -52,3 +52,7 @@
 @layer components {
   .tembo-card { @apply rounded-2xl bg-card shadow-card; }
 }
+
+/* ช่องเวลา: ใช้ไอคอนนาฬิกาของ TEMBO อันเดียว (ซ่อนไอคอนของเบราว์เซอร์) */
+input.tembo-time::-webkit-calendar-picker-indicator { display: none; }
+input.tembo-time::-webkit-inner-spin-button { display: none; }

@@ -2,13 +2,13 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, Logger,
   NotFoundException, OnModuleDestroy, OnModuleInit,
 } from '@nestjs/common';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
   CheckInCodeResponse, CheckInResponse, CheckInSettingsInput, CreateEventInput, EVENT_RULES, EventAttendee, EventDetail,
   EventFilter, EventPhase, EventSummary, quoteEvent, RegistrationDecisionInput, UpdateEventInput,
 } from '@tembo/shared';
-import { bi, FACULTY_EN, fmtDMYTime, pick } from '@tembo/shared';
+import { bi, EVENT_CATEGORIES, type EventCategory, FACULTY_EN, fmtDMYTime, pick } from '@tembo/shared';
 import type { AuthUser } from '../common/auth';
 import { config } from '../config';
 import { LedgerService, Tx } from '../ledger/ledger.service';
@@ -120,7 +120,8 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           description: input.description,
           hostName: input.hostName,
           category: input.category,
-          tags: [...new Set(input.tags)],
+          categoryOther: input.category === 'OTHER' ? input.categoryOther || null : null,
+          tags: input.tags,
           coverUrl: input.coverUrl || null,
           location: input.location,
           startsAt: input.startsAt,
@@ -143,6 +144,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
           contactInfo: input.contactInfo || null,
           rewardPerCheckIn: input.rewardPerCheckIn,
           rewardSlots: input.rewardPerCheckIn > 0 ? input.rewardSlots : 0,
+          rewardMode: input.rewardMode,
           postFee: q.postFee,
           status: 'PENDING_REVIEW',
           subsidyStatus: support > 0 ? 'PENDING' : 'NONE',
@@ -300,6 +302,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.$transaction(async (tx) => {
         const e = await this.lock(tx, id);
         if (e.status === 'PUBLISHED' && e.endsAt <= closeBefore) {
+          await this.drawLocked(tx, e);
           await this.refundEscrow(tx, e, bi('event ended', 'จบงาน'));
           await tx.event.update({ where: { id }, data: { status: 'ENDED', endedAt: now } });
         } else if (e.status === 'PENDING_REVIEW' && e.startsAt <= now) {
@@ -459,16 +462,21 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       if (closes && input.registrationClosesAt !== undefined && closes.getTime() <= now) throw new BadRequestException(bi('The registration deadline must be in the future', 'วันปิดรับสมัครต้องอยู่ในอนาคต'));
       if (closes && closes > startsAt) throw new BadRequestException(bi('Registration must close before the event starts', 'ต้องปิดรับสมัครก่อนกิจกรรมเริ่ม'));
       const capacity = input.capacity === undefined ? e.capacity : input.capacity;
+      if (capacity === null && e.rewardMode === 'FIXED' && e.rewardPerCheckIn > 0) throw new BadRequestException(bi('Everyone who checks in gets Coin, so the capacity must stay limited', 'กิจกรรมนี้แจกทุกคนที่เช็กอิน ต้องกำหนดจำนวนที่รับ'));
+      const category = input.category ?? e.category;
+      const categoryOther = category !== 'OTHER' ? null : (input.categoryOther ?? e.categoryOther ?? '').trim();
+      if (category === 'OTHER' && (categoryOther ?? '').length < 2) throw new BadRequestException(bi('Name the event type', 'กรอกชื่อประเภทกิจกรรม'));
       if (capacity !== null) {
         if (capacity < e.registeredCount) throw new BadRequestException(bi(`${e.registeredCount} people are already registered, so the capacity cannot be lower`, `มีผู้ลงทะเบียนแล้ว ${e.registeredCount} คน จำนวนที่รับต้องไม่น้อยกว่านี้`));
+        if (e.rewardMode === 'FIXED' && e.rewardPerCheckIn > 0 && capacity > e.rewardSlots) throw new BadRequestException(bi(`Everyone who checks in gets Coin, and Coin was set aside for ${e.rewardSlots} people, so capacity can’t go above that`, `กิจกรรมนี้แจกทุกคนที่เช็กอิน และพักเหรียญไว้สำหรับ ${e.rewardSlots} คน จึงเพิ่มจำนวนที่รับเกินนี้ไม่ได้`));
         if (capacity < e.rewardSlots) throw new BadRequestException(bi(`Capacity cannot be lower than the ${e.rewardSlots} reward slots`, `จำนวนที่รับต้องไม่น้อยกว่าจำนวนคนที่ได้รางวัล (${e.rewardSlots} คน)`));
       }
       const placeChanged = input.location !== undefined && input.location !== e.location;
       await tx.event.update({
         where: { id },
         data: {
-          title: input.title, description: input.description, hostName: input.hostName, category: input.category,
-          tags: input.tags ? [...new Set(input.tags)] : undefined,
+          title: input.title, description: input.description, hostName: input.hostName, category: input.category, categoryOther,
+          tags: input.tags,
           coverUrl: input.coverUrl === undefined ? undefined : input.coverUrl || null,
           location: input.location, startsAt: input.startsAt, endsAt: input.endsAt, capacity: input.capacity,
           registrationUrl: input.registrationUrl === undefined ? undefined : input.registrationUrl || null,
@@ -709,7 +717,9 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: reg.userId } });
     let reward = 0;
     let note: string | null = null;
-    if (e.rewardPerCheckIn > 0) {
+    if (e.rewardPerCheckIn > 0 && e.rewardMode === 'RANDOM') {
+      note = bi(`You’re in the lucky draw: ${e.rewardSlots} people will get +${e.rewardPerCheckIn} Coin after the event`, `คุณมีสิทธิ์ลุ้นรางวัลแล้ว · หลังงานจบจะสุ่ม ${e.rewardSlots} คน รับคนละ ${e.rewardPerCheckIn} เหรียญ`);
+    } else if (e.rewardPerCheckIn > 0) {
       if (e.rewardedCount >= e.rewardSlots || e.escrowWallet.balance < e.rewardPerCheckIn) note = bi('Checked in, but this event has run out of reward Coin', 'เช็กอินแล้ว แต่เหรียญรางวัลของงานนี้หมดแล้ว');
       else {
         await this.ledger.post(tx, {
@@ -724,6 +734,47 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     await tx.event.update({ where: { id: e.id }, data: { checkedInCount: { increment: 1 }, ...(reward ? { rewardedCount: { increment: 1 } } : {}) } });
     const after = await tx.wallet.findUniqueOrThrow({ where: { id: wallet.id }, select: { balance: true } });
     return { checkedInAt: updated.checkedInAt!.toISOString(), reward, balance: after.balance, note };
+  }
+
+  /**
+   * สุ่มผู้โชคดี (RANDOM): สุ่มจากผู้ที่ลงทะเบียนผ่านและเช็กอินสำเร็จเท่านั้น · ทำครั้งเดียว (rewardDrawnAt) · จ่ายจาก Escrow
+   * ผู้จัดกดสุ่มเองได้หลังงานจบ หรือระบบสุ่มให้ตอนปิดงาน
+   */
+  async draw(organizerId: string, id: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const e = await this.lock(tx, id);
+      if (e.organizerId !== organizerId) throw new ForbiddenException(bi('Only the organizer can draw winners', 'เฉพาะผู้จัดที่สุ่มผู้โชคดีได้'));
+      if (e.rewardMode !== 'RANDOM' || e.rewardPerCheckIn <= 0) throw new BadRequestException(bi('This event doesn’t use a lucky draw', 'กิจกรรมนี้ไม่ได้แจกแบบสุ่ม'));
+      if (e.rewardDrawnAt) throw new ConflictException(bi('Winners have already been drawn', 'สุ่มผู้โชคดีไปแล้ว'));
+      if (e.status !== 'PUBLISHED' && e.status !== 'ENDED') throw new BadRequestException(bi('This event is not open', 'กิจกรรมนี้ไม่ได้เปิดอยู่'));
+      if (e.endsAt > new Date()) throw new BadRequestException(bi(`You can draw after the event ends (${fmtDMYTime(e.endsAt)})`, `สุ่มได้หลังงานจบ (${fmtDMYTime(e.endsAt)})`));
+      await this.drawLocked(tx, e);
+    });
+    return this.attendees(id, { id: organizerId, role: 'MEMBER' });
+  }
+
+  /** ต้องล็อกแถว Event แล้ว */
+  private async drawLocked(tx: Tx, e: Awaited<ReturnType<EventsService['lock']>>) {
+    if (e.rewardMode !== 'RANDOM' || e.rewardPerCheckIn <= 0 || e.rewardDrawnAt) return;
+    const pool = await tx.eventRegistration.findMany({ where: { eventId: e.id, status: 'REGISTERED', checkedInAt: { not: null } }, select: { id: true, userId: true }, orderBy: { id: 'asc' } });
+    // Fisher–Yates ด้วยตัวสุ่มเข้ารหัส
+    for (let i = pool.length - 1; i > 0; i--) { const j = randomInt(i + 1); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const escrow = await tx.wallet.findUniqueOrThrow({ where: { id: e.escrowWalletId }, select: { balance: true } });
+    const n = Math.min(e.rewardSlots, pool.length, Math.floor(escrow.balance / e.rewardPerCheckIn));
+    const winners = pool.slice(0, n);
+    for (const w of winners) {
+      const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: w.userId } });
+      await this.ledger.post(tx, {
+        type: 'EVENT_REWARD', idempotencyKey: `event:${e.id}:draw:${w.userId}`, memo: bi(`Lucky draw winner: "${e.title}"`, `ได้รับรางวัลจากการสุ่ม กิจกรรม "${e.title}"`),
+        entries: [{ walletId: e.escrowWalletId, delta: -e.rewardPerCheckIn }, { walletId: wallet.id, delta: e.rewardPerCheckIn }],
+      });
+      await tx.eventRegistration.update({ where: { id: w.id }, data: { reward: e.rewardPerCheckIn } });
+    }
+    await tx.event.update({ where: { id: e.id }, data: { rewardDrawnAt: new Date(), rewardedCount: winners.length } });
+    const won = new Set(winners.map((w) => w.userId));
+    await this.notifications.notify(tx, [...won], { type: 'EVENT_REGISTERED', title: bi('You won the lucky draw!', 'คุณได้รับรางวัลจากการสุ่ม!'), body: bi(`"${e.title}" · +${e.rewardPerCheckIn} Coin`, `"${e.title}" · +${e.rewardPerCheckIn} เหรียญ`), link: `/events/${e.id}` });
+    const lost = pool.filter((p) => !won.has(p.userId)).map((p) => p.userId);
+    if (lost.length) await this.notifications.notify(tx, lost, { type: 'EVENT_REGISTERED', title: bi('Lucky draw results are out', 'ประกาศผลสุ่มรางวัลแล้ว'), body: bi(`"${e.title}" · not this time, thanks for joining`, `"${e.title}" · ครั้งนี้ยังไม่ได้รับรางวัล ขอบคุณที่เข้าร่วม`), link: `/events/${e.id}` });
   }
 
   /** สแกนรอบสอง: รางวัลอยู่จนจบงาน (เฉพาะคนที่ได้รางวัลเช็กอิน — สำรองเหรียญไว้ให้แล้ว) */
@@ -749,7 +800,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     const mine = e.registrations[0];
     const myStatus = mine?.status ?? null;
     return {
-      id: e.id, title: e.title, hostName: e.hostName, category: e.category, tags: e.tags, coverUrl: e.coverUrl,
+      id: e.id, title: e.title, hostName: e.hostName, category: e.category, categoryOther: e.categoryOther, rewardMode: e.rewardMode, tags: e.tags, coverUrl: e.coverUrl,
       location: e.location, startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
       capacity: e.capacity, registeredCount: e.registeredCount,
       isFull: e.capacity !== null && e.registeredCount >= e.capacity,
@@ -806,6 +857,34 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
     // หน้ารวม: ซ่อนกิจกรรมที่จำกัดคณะ/ชั้นปีแล้วผู้ดูไม่อยู่ในกลุ่ม (ยกเว้นที่ลงทะเบียนไว้แล้ว)
     const me = filter === 'mine' || filter === 'saved' ? null : await this.viewer(this.prisma, viewerId);
     return rows.filter((e) => !me || e.registrations.some((r) => (ACTIVE as readonly string[]).includes(r.status)) || eligible(e, me)).map((e) => this.summary(e, viewerId));
+  }
+
+  /**
+   * หน้าค้นหา: ชื่อ/ผู้จัด/สถานที่/รายละเอียด/แท็ก · ประเภท · แท็ก · ช่วงวันที่ · สถานที่ · สถานะการลงทะเบียน
+   * เฉพาะกิจกรรมที่เผยแพร่และยังไม่จบ ที่ผู้ดูมีสิทธิ์เห็น
+   */
+  async search(viewerId: string, o: { q?: string; category?: string; tag?: string; from?: Date; to?: Date; location?: string; reg?: string; sort?: string }): Promise<EventSummary[]> {
+    const term = o.q?.trim().slice(0, 100);
+    const where: Prisma.EventWhereInput = {
+      status: 'PUBLISHED', endsAt: { gt: new Date() }, hides: { none: { userId: viewerId } },
+      AND: [
+        ...(term ? [{ OR: [...['title', 'hostName', 'location', 'description', 'categoryOther'].map((f) => ({ [f]: { contains: term, mode: 'insensitive' } })), { tags: { has: term } }] }] : []),
+        ...(o.from ? [{ endsAt: { gte: o.from } }] : []),
+        ...(o.to ? [{ startsAt: { lt: o.to } }] : []),
+      ],
+      ...((EVENT_CATEGORIES as readonly string[]).includes(o.category ?? '') ? { category: o.category as EventCategory } : {}),
+      ...(o.tag ? { tags: { has: o.tag } } : {}),
+      ...(o.location?.trim() ? { location: { contains: o.location.trim().slice(0, 100), mode: 'insensitive' } } : {}),
+    };
+    const orderBy: Prisma.EventOrderByWithRelationInput = o.sort === 'new' ? { createdAt: 'desc' } : o.sort === 'popular' ? { registeredCount: 'desc' } : { startsAt: 'asc' };
+    const rows = await this.prisma.event.findMany({ where, orderBy, take: 80, include: eventInclude(viewerId) });
+    const me = await this.viewer(this.prisma, viewerId);
+    let list = rows.filter((e) => e.registrations.some((r) => (ACTIVE as readonly string[]).includes(r.status)) || eligible(e, me)).map((e) => this.summary(e, viewerId));
+    if (o.reg === 'open') list = list.filter((e) => !e.isFull && !e.registrationClosed && (!e.registrationOpensAt || Date.parse(e.registrationOpensAt) <= Date.now()));
+    else if (o.reg === 'full') list = list.filter((e) => e.isFull);
+    else if (o.reg === 'closed') list = list.filter((e) => e.registrationClosed);
+    else if (o.reg === 'upcoming') list = list.filter((e) => !!e.registrationOpensAt && Date.parse(e.registrationOpensAt) > Date.now());
+    return list.slice(0, 60);
   }
 
   async detail(id: string, viewer: AuthUser): Promise<EventDetail> {
@@ -867,6 +946,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
       allowedEmails: isOrganizer || viewer.role === 'ADMIN' ? e.allowedEmails : [],
       completionOpensAt: this.completionOpensAt(e).toISOString(),
       myCompleted: !!mine?.completedAt,
+      rewardDrawnAt: e.rewardDrawnAt?.toISOString() ?? null,
     };
   }
 

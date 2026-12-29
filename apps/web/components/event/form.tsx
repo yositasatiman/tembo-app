@@ -1,9 +1,9 @@
 'use client';
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { BadgeCheck, Clock3, Coins, Globe, Link2, Lock, MapPin, Phone, Shapes, UserRound, Users } from 'lucide-react';
 import {
-  EVENT_CATEGORIES, EVENT_CATEGORY_LABEL, EVENT_RULES, FACULTIES, facultyLabel, INTERESTS, interestLabel, quoteEvent, STUDY_YEARS,
-  MEMBER_TYPES, type MemberType, type EventApproval, type EventCategory, type EventDetail, type EventRegMode, type EventSummary, type UpdateEventInput, isCoverUrl } from '@tembo/shared';
+  EVENT_CATEGORIES, EVENT_CATEGORY_LABEL, EVENT_REWARD_MODE_LABEL, EVENT_REWARD_MODES, EVENT_RULES, EVENT_TAG_GROUPS, EVENT_TAG_MAX_LEN, EVENT_TAGS, FACULTIES, facultyLabel, normalizeTags, quoteEvent, STUDY_YEARS, tagLabel,
+  MEMBER_TYPES, type MemberType, type EventApproval, type EventCategory, type EventDetail, type EventRegMode, type EventRewardMode, type EventSummary, type UpdateEventInput, isCoverUrl } from '@tembo/shared';
 import { CoverField } from '@/components/image/cover-field';
 import { CoinWord, useT, type TFn } from '@/lib/i18n';
 import { bareInput, DateField, FieldError, fieldBox, Req, Select } from '@/components/form';
@@ -14,7 +14,7 @@ import { usePolicy } from '@/lib/policy';
 
 /** ค่าในฟอร์มกิจกรรม (ใช้ทั้งหน้าสร้าง หน้าแก้ไข และฉบับร่าง) — วันที่ YYYY-MM-DD, เวลา HH:MM ตามเวลาเครื่อง */
 export interface EventForm {
-  title: string; hostName: string; category: EventCategory | ''; description: string; tags: string[]; coverUrl: string;
+  title: string; hostName: string; category: EventCategory | ''; categoryOther: string; description: string; tags: string[]; coverUrl: string;
   location: string; startDay: string; startTime: string; endDay: string; endTime: string;
   limitClose: boolean; closeDay: string; closeTime: string;
   limited: boolean; capacity: number; registrationUrl: string;
@@ -30,11 +30,11 @@ export interface EventForm {
   limitOpen: boolean; openDay: string; openTime: string;
   regMode: EventRegMode; formRequired: boolean;
   isOnline: boolean; contactInfo: string;
-  withReward: boolean; reward: number; slots: number;
+  withReward: boolean; reward: number; slots: number; rewardMode: EventRewardMode;
   /** Request Support: เหรียญที่ขอให้แอดมินสนับสนุนรางวัล (0 = ไม่ขอ) */
   support: number; supportReason: string;
 }
-export type EventField = 'title' | 'hostName' | 'category' | 'description' | 'coverUrl' | 'location' | 'start' | 'end' | 'close' | 'open' | 'emails' | 'completion'
+export type EventField = 'title' | 'hostName' | 'category' | 'categoryOther' | 'tags' | 'description' | 'coverUrl' | 'location' | 'start' | 'end' | 'close' | 'open' | 'emails' | 'completion'
   | 'capacity' | 'registrationUrl' | 'reward' | 'slots';
 export interface EventIssue { field: EventField; message: string; missing?: string }
 
@@ -51,17 +51,19 @@ export const joinDT = (day: string, time: string) => {
 export const parseEmails = (text: string) => [...new Set(text.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
 const isEmail = (x: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x);
 const isUrl = (u: string) => /^https:\/\/\S+\.\S+/.test(u.trim());
+/** จำนวนคนที่ได้รางวัลจริง: แจกทุกคน = จำนวนที่รับ */
+export const rewardSlotsOf = (f: Pick<EventForm, 'rewardMode' | 'limited' | 'capacity' | 'slots'>) => (f.rewardMode === 'FIXED' ? (f.limited ? f.capacity : 0) : f.slots);
 
 export function blankEventForm(): EventForm {
   const start = new Date(Date.now() + 7 * 86_400_000);
   return {
-    title: '', hostName: '', category: '', description: '', tags: [], coverUrl: '',
+    title: '', hostName: '', category: '', categoryOther: '', description: '', tags: [], coverUrl: '',
     location: '', startDay: dayOf(start), startTime: '17:00', endDay: dayOf(start), endTime: '20:00',
     limitClose: false, closeDay: '', closeTime: '12:00',
     limited: true, capacity: 50, registrationUrl: '', faculties: [], years: [],
     verifiedOnly: false, memberTypes: [], emailList: '', withCompletion: false, completion: 5, approvalMode: 'AUTO', waitlist: true, limitOpen: false, openDay: '', openTime: '09:00',
     regMode: 'TEMBO', formRequired: true, isOnline: false, contactInfo: '',
-    withReward: false, reward: 5, slots: 20, support: 0, supportReason: '',
+    withReward: false, reward: 5, slots: 20, rewardMode: 'LIMITED', support: 0, supportReason: '',
   };
 }
 
@@ -69,7 +71,7 @@ export function eventFormOf(e: EventDetail): EventForm {
   const s = new Date(e.startsAt); const en = new Date(e.endsAt); const c = e.registrationClosesAt ? new Date(e.registrationClosesAt) : null;
   const op = e.registrationOpensAt ? new Date(e.registrationOpensAt) : null;
   return {
-    title: e.title, hostName: e.hostName, category: e.category, description: e.description, tags: e.tags, coverUrl: e.coverUrl ?? '',
+    title: e.title, hostName: e.hostName, category: e.category, categoryOther: e.categoryOther ?? '', description: e.description, tags: e.tags, coverUrl: e.coverUrl ?? '',
     location: e.location, startDay: dayOf(s), startTime: timeOf(s), endDay: dayOf(en), endTime: timeOf(en),
     limitClose: !!c, closeDay: c ? dayOf(c) : '', closeTime: c ? timeOf(c) : '12:00',
     limited: e.capacity !== null, capacity: e.capacity ?? Math.max(50, e.registeredCount), registrationUrl: e.registrationUrl ?? '',
@@ -79,14 +81,14 @@ export function eventFormOf(e: EventDetail): EventForm {
     approvalMode: e.approvalMode, waitlist: e.waitlistEnabled,
     limitOpen: !!op, openDay: op ? dayOf(op) : '', openTime: op ? timeOf(op) : '09:00',
     regMode: e.registrationMode, formRequired: e.formRequired, isOnline: e.isOnline, contactInfo: e.contactInfo ?? '',
-    withReward: e.rewardPerCheckIn > 0, reward: e.rewardPerCheckIn || 5, slots: e.rewardSlots || 20, support: 0, supportReason: '',
+    withReward: e.rewardPerCheckIn > 0, reward: e.rewardPerCheckIn || 5, slots: e.rewardSlots || 20, rewardMode: e.rewardMode, support: 0, supportReason: '',
   };
 }
 
 /** ข้อมูลที่ส่งตอนสร้าง */
 export function createBody(f: EventForm) {
   return {
-    title: f.title.trim(), hostName: f.hostName.trim(), category: f.category, description: f.description.trim(), tags: f.tags,
+    title: f.title.trim(), hostName: f.hostName.trim(), category: f.category, categoryOther: f.category === 'OTHER' ? f.categoryOther.trim() : '', description: f.description.trim(), tags: f.tags,
     coverUrl: f.coverUrl.trim(), location: f.location.trim(),
     startsAt: joinDT(f.startDay, f.startTime)?.toISOString(), endsAt: joinDT(f.endDay, f.endTime)?.toISOString(),
     registrationClosesAt: f.limitClose ? joinDT(f.closeDay, f.closeTime)?.toISOString() ?? null : null,
@@ -94,10 +96,11 @@ export function createBody(f: EventForm) {
     eligibleFaculties: f.faculties, eligibleYears: f.years,
     verifiedOnly: f.verifiedOnly, approvalMode: f.approvalMode, waitlistEnabled: f.waitlist,
     eligibleMemberTypes: f.memberTypes, allowedEmails: parseEmails(f.emailList),
-    completionReward: f.withReward && f.regMode !== 'FORM' && f.withCompletion ? f.completion : 0,
+    completionReward: f.withReward && f.regMode !== 'FORM' && f.withCompletion && f.rewardMode !== 'RANDOM' ? f.completion : 0,
     registrationOpensAt: f.limitOpen ? joinDT(f.openDay, f.openTime)?.toISOString() ?? null : null,
     registrationMode: f.regMode, formRequired: f.formRequired, isOnline: f.isOnline, contactInfo: f.contactInfo.trim(),
-    rewardPerCheckIn: f.withReward && f.regMode !== 'FORM' ? f.reward : 0, rewardSlots: f.withReward && f.regMode !== 'FORM' ? f.slots : 0,
+    rewardPerCheckIn: f.withReward && f.regMode !== 'FORM' ? f.reward : 0, rewardSlots: f.withReward && f.regMode !== 'FORM' ? rewardSlotsOf(f) : 0,
+    rewardMode: f.rewardMode,
     supportAmount: f.withReward && f.regMode !== 'FORM' ? f.support || 0 : 0, supportReason: f.withReward && f.regMode !== 'FORM' && f.support ? f.supportReason.trim() : '',
   };
 }
@@ -109,6 +112,7 @@ export function updateBody(f: EventForm, o: EventForm): UpdateEventInput {
   if (f.title.trim() !== o.title) out.title = f.title.trim();
   if (f.hostName.trim() !== o.hostName) out.hostName = f.hostName.trim();
   if (f.category !== o.category && f.category) out.category = f.category;
+  if (f.category === 'OTHER' && (f.categoryOther.trim() !== o.categoryOther || f.category !== o.category)) out.categoryOther = f.categoryOther.trim();
   if (f.description.trim() !== o.description) out.description = f.description.trim();
   if (!same(f.tags, o.tags)) out.tags = f.tags as UpdateEventInput['tags'];
   if (f.coverUrl.trim() !== o.coverUrl) out.coverUrl = f.coverUrl.trim();
@@ -148,6 +152,7 @@ export function eventIssues(f: EventForm, t: TFn, ctx: { mode: 'create' | 'edit'
   if (f.title.trim() && f.title.trim().length < 3) out.push({ field: 'title', message: t('Use at least 3 characters.', 'ชื่อต้องมีอย่างน้อย 3 ตัวอักษร') });
   need('hostName', !!f.hostName.trim(), t('Organizer', 'ผู้จัด'), t('Enter the organizer name.', 'กรุณากรอกชื่อผู้จัด'));
   need('category', !!f.category, t('Category', 'ประเภท'), t('Select a category.', 'กรุณาเลือกประเภท'));
+  if (f.category === 'OTHER') need('categoryOther', f.categoryOther.trim().length >= 2, t('Event type name', 'ชื่อประเภทกิจกรรม'), t('Name the event type.', 'กรุณากรอกชื่อประเภทกิจกรรม'));
   need('description', !!f.description.trim(), t('Description', 'รายละเอียด'), t('Add a short description.', 'กรุณากรอกรายละเอียด'));
   if (f.description.trim() && f.description.trim().length < 10) out.push({ field: 'description', message: t('Use at least 10 characters.', 'รายละเอียดอย่างน้อย 10 ตัวอักษร') });
   if (f.coverUrl.trim() && !isCoverUrl(f.coverUrl)) out.push({ field: 'coverUrl', message: t('Upload an image or paste a link that starts with https://', 'อัปโหลดรูป หรือวางลิงก์ที่ขึ้นต้นด้วย https://') });
@@ -196,9 +201,11 @@ export function eventIssues(f: EventForm, t: TFn, ctx: { mode: 'create' | 'edit'
   }
   if (ctx.mode === 'create' && f.withReward && f.regMode !== 'FORM') {
     if (!Number.isFinite(f.reward) || f.reward < 1 || f.reward > EVENT_RULES.MAX_REWARD) out.push({ field: 'reward', message: t(`Between 1 and ${EVENT_RULES.MAX_REWARD} Coin.`, `ระหว่าง 1–${EVENT_RULES.MAX_REWARD} เหรียญ`) });
-    if (!Number.isFinite(f.slots) || f.slots < 1) out.push({ field: 'slots', message: t('Enter how many people get the reward.', 'ระบุจำนวนคนที่ได้รางวัล') });
-    else if (f.limited && Number.isFinite(f.capacity) && f.slots > f.capacity) out.push({ field: 'slots', message: t('Cannot be more than the spots.', 'ต้องไม่เกินจำนวนที่รับ') });
-    else if (Number.isFinite(f.reward) && quoteEvent({ rewardPerCheckIn: f.reward, rewardSlots: f.slots, postFee: ctx.postFee, completionReward: f.withCompletion ? f.completion || 0 : 0 }).total - (f.support || 0) > ctx.balance) out.push({ field: 'slots', message: t('Not enough Coin for this reward.', 'เหรียญไม่พอสำหรับรางวัลนี้') });
+    const slots = rewardSlotsOf(f);
+    if (f.rewardMode === 'FIXED' && !f.limited) out.push({ field: 'slots', message: t('To give Coin to everyone who checks in, turn on “Limit participants” so the Coin can be set aside.', 'แจกทุกคนที่เช็กอิน ต้องเปิด "จำกัดจำนวนผู้เข้าร่วม" เพื่อพักเหรียญให้ครบ') });
+    else if (!Number.isFinite(slots) || slots < 1) out.push({ field: 'slots', message: t('Enter how many people get the reward.', 'ระบุจำนวนคนที่ได้รางวัล') });
+    else if (f.limited && Number.isFinite(f.capacity) && slots > f.capacity) out.push({ field: 'slots', message: t('Cannot be more than the spots.', 'ต้องไม่เกินจำนวนที่รับ') });
+    else if (Number.isFinite(f.reward) && quoteEvent({ rewardPerCheckIn: f.reward, rewardSlots: slots, postFee: ctx.postFee, completionReward: f.withCompletion && f.rewardMode !== 'RANDOM' ? f.completion || 0 : 0 }).total - (f.support || 0) > ctx.balance) out.push({ field: 'slots', message: t('Not enough Coin for this reward.', 'เหรียญไม่พอสำหรับรางวัลนี้') });
   } else if (ctx.mode === 'create' && (ctx.postFee ?? 0) > ctx.balance) {
     out.push({ field: 'title', message: t(`You need ${ctx.postFee} Coin for the posting fee.`, `ต้องมี ${ctx.postFee} เหรียญสำหรับค่าโพสต์`) });
   }
@@ -215,9 +222,9 @@ export function issueSummary(issues: EventIssue[], t: TFn) {
 export function previewSummary(f: EventForm): EventSummary {
   const s = joinDT(f.startDay, f.startTime) ?? new Date(); const e = joinDT(f.endDay, f.endTime) ?? s;
   return {
-    id: 'preview', title: f.title.trim() || '—', hostName: f.hostName.trim() || '—', category: (f.category || 'CLUB') as EventCategory, tags: f.tags,
+    id: 'preview', title: f.title.trim() || '—', hostName: f.hostName.trim() || '—', category: (f.category || 'CLUB') as EventCategory, categoryOther: f.categoryOther.trim() || null, rewardMode: f.rewardMode, tags: f.tags,
     coverUrl: isCoverUrl(f.coverUrl) ? f.coverUrl.trim() : null, location: f.location.trim() || '—', startsAt: s.toISOString(), endsAt: e.toISOString(),
-    capacity: f.limited ? f.capacity : null, registeredCount: 0, isFull: false, rewardPerCheckIn: f.withReward ? f.reward : 0, rewardsLeft: f.withReward ? f.slots : 0,
+    capacity: f.limited ? f.capacity : null, registeredCount: 0, isFull: false, rewardPerCheckIn: f.withReward ? f.reward : 0, rewardsLeft: f.withReward ? rewardSlotsOf(f) : 0,
     status: 'PUBLISHED', isOrganizer: false, myStatus: null, myCheckedIn: false, myCancelled: false, saved: false, createdAt: new Date().toISOString(),
     registrationClosesAt: null, registrationClosed: false, eligibleFaculties: f.faculties, eligibleYears: f.years,
     phase: 'PUBLISHED', verifiedOnly: f.verifiedOnly, eligibleMemberTypes: f.memberTypes, restrictedToList: parseEmails(f.emailList).length > 0,
@@ -235,8 +242,10 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
   const policy = usePolicy();
   const a = policy?.allowance;
   const rewarded = f.withReward && f.regMode !== 'FORM';
-  const q = quoteEvent({ rewardPerCheckIn: rewarded ? f.reward || 0 : 0, rewardSlots: rewarded ? f.slots || 0 : 0, postFee: a?.nextFee ?? 0, completionReward: rewarded && f.withCompletion ? f.completion || 0 : 0 });
-  const supportCap = policy && a?.verified ? Math.max(0, Math.min(policy.support.maxPerPost, policy.support.maxPerParticipant * (f.slots || 0), policy.support.remaining, q.rewardPool)) : 0;
+  const slots = rewardSlotsOf(f) || 0;
+  const withCompletion = f.withCompletion && f.rewardMode !== 'RANDOM';
+  const q = quoteEvent({ rewardPerCheckIn: rewarded ? f.reward || 0 : 0, rewardSlots: rewarded ? slots : 0, postFee: a?.nextFee ?? 0, completionReward: rewarded && withCompletion ? f.completion || 0 : 0 });
+  const supportCap = policy && a?.verified ? Math.max(0, Math.min(policy.support.maxPerPost, policy.support.maxPerParticipant * slots, policy.support.remaining, q.rewardPool)) : 0;
   const support = Math.min(f.support || 0, supportCap);
   const allOpen = !f.faculties.length && !f.years.length && !f.verifiedOnly && !f.memberTypes.length && !parseEmails(f.emailList).length;
   return (
@@ -262,19 +271,19 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
         </F>
         <F label={t('Category', 'ประเภท')} required error={errOf('category')}>
           <Select label={t('Category', 'ประเภท')} icon={<Shapes />} placeholder={t('Select a category', 'เลือกประเภท')} invalid={!!errOf('category')} value={f.category || null}
-            options={EVENT_CATEGORIES.filter((c) => c === 'CLUB' || c === f.category || (c === 'UNIVERSITY' ? me.canPostUniversity : me.canPostFaculty)).map((c) => ({ value: c, label: p(EVENT_CATEGORY_LABEL[c]) }))} onChange={(v) => set('category', v)} />
+            options={EVENT_CATEGORIES.filter((c) => (c !== 'UNIVERSITY' && c !== 'FACULTY') || c === f.category || (c === 'UNIVERSITY' ? me.canPostUniversity : me.canPostFaculty)).map((c) => ({ value: c, label: p(EVENT_CATEGORY_LABEL[c]) }))} onChange={(v) => set('category', v)} />
+          {f.category === 'OTHER' && (
+            <div className="mt-1.5">
+              <div className={fieldBox(!!errOf('categoryOther'))}>
+                <input aria-label={t('Event type name', 'ชื่อประเภทกิจกรรม')} aria-invalid={!!errOf('categoryOther') || undefined} className={bareInput} maxLength={40} value={f.categoryOther}
+                  onChange={(e) => set('categoryOther', e.target.value)} placeholder={t('Type the event type, e.g. Alumni network', 'พิมพ์ชื่อประเภท เช่น เครือข่ายศิษย์เก่า')} />
+              </div>
+              <FieldError>{errOf('categoryOther')}</FieldError>
+            </div>
+          )}
           {!(me.canPostUniversity && me.canPostFaculty) && <p className="text-[11px] text-muted-foreground">{t('University and Faculty events are posted by approved accounts only. Ask an admin if you represent one.', 'กิจกรรมระดับมหาวิทยาลัย/คณะโพสต์ได้เฉพาะบัญชีที่ได้รับอนุญาต ถ้าเป็นตัวแทนหน่วยงาน ติดต่อแอดมินเพื่อขอสิทธิ์')}</p>}
         </F>
-        <div className="flex flex-col gap-[5px]">
-          <span className="text-xs font-bold text-indigo">{t('Tags', 'แท็ก')} <span className="font-normal text-muted-foreground">{t(`(up to ${EVENT_RULES.MAX_TAGS}, used to match people’s interests)`, `(ไม่เกิน ${EVENT_RULES.MAX_TAGS} ใช้จับคู่กับความสนใจ)`)}</span></span>
-          <div className="flex flex-wrap gap-1.5">
-            {INTERESTS.map((x) => (
-              <button key={x} type="button" aria-pressed={f.tags.includes(x)}
-                onClick={() => set('tags', f.tags.includes(x) ? f.tags.filter((y) => y !== x) : f.tags.length >= EVENT_RULES.MAX_TAGS ? f.tags : [...f.tags, x])}
-                className={cx('rounded-full px-3 py-1.5 text-xs font-bold', f.tags.includes(x) ? 'bg-primary text-white' : 'bg-lavender-soft text-primary')}>{p(interestLabel(x))}</button>
-            ))}
-          </div>
-        </div>
+        <TagPicker tags={f.tags} onChange={(v) => set('tags', v)} error={errOf('tags')} />
         <CoverField value={f.coverUrl} onChange={(u) => set('coverUrl', u)} error={errOf('coverUrl')} label={t('Cover image (optional)', 'รูปปก (ไม่บังคับ)')} />
       </section>
 
@@ -390,18 +399,40 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
           {f.regMode === 'FORM' && <p className="rounded-xl bg-coin-soft p-2.5 text-[11px] text-warning-foreground">{t('Form-only events have no TEMBO check-in, so Coin rewards can’t be paid.', 'กิจกรรมที่ลงทะเบียนผ่านฟอร์มอย่างเดียวไม่มีเช็กอินใน TEMBO จึงให้เหรียญรางวัลไม่ได้')}</p>}
           <Segmented label={t('Reward', 'รางวัล')} value={f.withReward && f.regMode !== 'FORM' ? 'coin' : 'none'} onChange={(v) => set('withReward', v === 'coin')} disabled={f.regMode === 'FORM'}
             options={[{ value: 'none', label: t('No reward', 'ไม่มีรางวัล') }, { value: 'coin', label: t('Coin', 'ให้เหรียญ'), icon: <Coins /> }]} />
-          {f.withReward && f.regMode !== 'FORM' && <p className="-mt-1 text-[11px] text-muted-foreground">{t('Paid once per person, only after a successful check-in. Unpaid rewards come back to you after the event.', 'จ่ายครั้งเดียวต่อคน เฉพาะเมื่อเช็กอินสำเร็จ · รางวัลที่ไม่ได้จ่ายคืนให้เมื่อจบงาน')}</p>}
+          {f.withReward && f.regMode !== 'FORM' && <p className="-mt-1 text-[11px] text-muted-foreground">{t('Paid once per person, only to approved attendees who check in. Unpaid rewards come back to you after the event.', 'จ่ายครั้งเดียวต่อคน เฉพาะผู้ที่ผ่านการลงทะเบียนและเช็กอินสำเร็จ · รางวัลที่ไม่ได้จ่ายคืนให้เมื่อจบงาน')}</p>}
+          {f.withReward && f.regMode !== 'FORM' && (
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1.5 text-xs font-bold text-indigo">{t('How Coin is given', 'รูปแบบการแจกเหรียญ')}</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {EVENT_REWARD_MODES.map((m) => (
+                  <label key={m} className={cx('flex cursor-pointer gap-2 rounded-2xl border p-3 text-left', f.rewardMode === m ? 'border-primary bg-lavender-soft' : 'border-border hover:bg-lavender-soft/50')}>
+                    <input type="radio" name="rewardMode" className="mt-0.5 accent-primary" checked={f.rewardMode === m} onChange={() => set('rewardMode', m)} />
+                    <span><b className="block text-xs">{p(EVENT_REWARD_MODE_LABEL[m].title)}</b><span className="block text-[11px] text-muted-foreground">{p(EVENT_REWARD_MODE_LABEL[m].hint)}</span></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {f.withReward && f.regMode !== 'FORM' && (
             <div className="flex gap-2">
               <F label={t('Coin per person', 'เหรียญต่อคน')} required error={errOf('reward')}>
                 <NumberBox label={t('Coin per person', 'เหรียญต่อคน')} icon={<Coins />} value={f.reward} max={EVENT_RULES.MAX_REWARD} invalid={!!errOf('reward')} onChange={(n) => set('reward', n)} />
               </F>
-              <F label={t('People rewarded', 'จำนวนคนที่ได้รางวัล')} required error={errOf('slots')}>
-                <NumberBox label={t('People rewarded', 'จำนวนคนที่ได้รางวัล')} icon={<Users />} value={f.slots} max={EVENT_RULES.MAX_REWARD_SLOTS} invalid={!!errOf('slots')} onChange={(n) => set('slots', n)} suffix={t('people', 'คน')} />
-              </F>
+              {f.rewardMode === 'FIXED' ? (
+                <F label={t('People rewarded', 'จำนวนคนที่ได้รางวัล')} error={errOf('slots')}>
+                  <p className="flex h-[46px] items-center rounded-[14px] bg-lavender-soft px-3 text-xs font-bold text-indigo">{f.limited ? t(`Everyone who checks in (up to ${f.capacity})`, `ทุกคนที่เช็กอิน (สูงสุด ${f.capacity} คน)`) : t('Limit participants first', 'เปิดจำกัดจำนวนผู้เข้าร่วมก่อน')}</p>
+                </F>
+              ) : (
+                <F label={f.rewardMode === 'RANDOM' ? t('Lucky winners', 'จำนวนผู้โชคดี') : t('First people to check in', 'จำนวนคนแรกที่ได้รางวัล')} required error={errOf('slots')}>
+                  <NumberBox label={t('People rewarded', 'จำนวนคนที่ได้รางวัล')} icon={<Users />} value={f.slots} max={EVENT_RULES.MAX_REWARD_SLOTS} invalid={!!errOf('slots')} onChange={(n) => set('slots', n)} suffix={t('people', 'คน')} />
+                </F>
+              )}
             </div>
           )}
-          {f.withReward && f.regMode !== 'FORM' && (
+          {f.withReward && f.regMode !== 'FORM' && f.rewardMode === 'RANDOM' && (
+            <p className="rounded-xl bg-lavender-soft/50 p-3 text-[11px] text-muted-foreground">{t('After the event ends you can press “Draw winners” on the manage page, or TEMBO draws automatically when check-in closes. Only people who checked in are drawn, and the results are saved and shown to everyone who joined.', 'หลังงานจบ กด "สุ่มผู้โชคดี" ในหน้าจัดการกิจกรรมได้ หรือระบบสุ่มให้อัตโนมัติเมื่อปิดช่วงเช็กอิน · สุ่มจากผู้ที่เช็กอินสำเร็จเท่านั้น ผลการสุ่มถูกบันทึกและแจ้งผู้เข้าร่วมทุกคน')}</p>
+          )}
+          {f.withReward && f.regMode !== 'FORM' && f.rewardMode !== 'RANDOM' && (
             <div className="space-y-2 rounded-xl bg-lavender-soft/50 p-3">
               <Toggle checked={f.withCompletion} onChange={(v) => set('withCompletion', v)} label={t('Extra Coin for staying to the end', 'ให้เหรียญเพิ่มเมื่ออยู่จนจบงาน')}
                 hint={t(`People scan the QR again in the last ${EVENT_RULES.COMPLETION_OPENS_BEFORE_END_MIN} minutes to get it.`, `ผู้เข้าร่วมสแกน QR อีกครั้งช่วง ${EVENT_RULES.COMPLETION_OPENS_BEFORE_END_MIN} นาทีสุดท้ายของงานเพื่อรับ`)} />
@@ -439,9 +470,9 @@ export function EventFields({ f, set, errOf, mode, locked }: { f: EventForm; set
           <div className="space-y-1 rounded-[14px] bg-lavender-soft p-3 text-[13px]">
             <Row label={!a ? t('Posting fee', 'ค่าโพสต์') : a.nextFee === 0 ? t(`Posting fee — free post (${a.freeLeft} of ${a.freePerMonth} left this month)`, `ค่าโพสต์ — ใช้สิทธิ์โพสต์ฟรี (เหลือ ${a.freeLeft} จาก ${a.freePerMonth} เดือนนี้)`)
               : a.verified ? t('Posting fee (monthly free posts used up)', 'ค่าโพสต์ (ใช้สิทธิ์โพสต์ฟรีเดือนนี้ครบแล้ว)') : t('Service fee (not CMU-verified)', 'ค่าบริการโพสต์ (ยังไม่ยืนยันอีเมล มช.)')} value={q.postFee} />
-            {q.rewardPool > 0 && <Row label={f.withCompletion
-              ? t(`Reward Coin ((${f.reward} + ${f.completion}) × ${f.slots}), held until paid out`, `เหรียญรางวัล ((${f.reward} + ${f.completion}) × ${f.slots} คน) พักไว้จนกว่าจะจ่าย`)
-              : t(`Reward Coin (${f.reward} × ${f.slots}), held until paid out`, `เหรียญรางวัล (${f.reward} × ${f.slots} คน) พักไว้จนกว่าจะจ่าย`)} value={q.rewardPool} />}
+            {q.rewardPool > 0 && <Row label={withCompletion
+              ? t(`Reward Coin ((${f.reward} + ${f.completion}) × ${slots}), held until paid out`, `เหรียญรางวัล ((${f.reward} + ${f.completion}) × ${slots} คน) พักไว้จนกว่าจะจ่าย`)
+              : t(`Reward Coin (${f.reward} × ${slots}), held until paid out`, `เหรียญรางวัล (${f.reward} × ${slots} คน) พักไว้จนกว่าจะจ่าย`)} value={q.rewardPool} />}
             {support > 0 && <Row label={t('TEMBO support (if approved)', 'TEMBO สนับสนุน (เมื่ออนุมัติ)')} value={-support} />}
             <div className="flex justify-between border-t border-primary/15 pt-1 font-extrabold"><span>{t('Total', 'รวมที่ต้องใช้')}</span><span>{(q.total - support).toLocaleString()} <CoinWord /></span></div>
             <p className="text-[11px] text-muted-foreground">{t('The posting fee is a service charge (not reward money) and is refunded if an admin does not approve the event.', 'ค่าโพสต์เป็นค่าบริการ (ไม่ใช่เงินรางวัล) และคืนให้ถ้าแอดมินไม่อนุมัติ')}</p>
@@ -458,10 +489,11 @@ function Row({ label, value }: { label: string; value: number }) {
 
 /** การ์ดข้อมูลที่แก้ไม่ได้ (หน้าแก้ไข) */
 export function LockedReward({ e }: { e: EventDetail }) {
-  const { t } = useT();
+  const { t, p } = useT();
   return (
     <section className="space-y-1.5 rounded-[20px] bg-lavender-soft/60 p-4">
       <h2 className="flex items-center gap-1.5 text-sm font-extrabold"><Lock className="size-4" />{t('Can’t be changed', 'แก้ไขไม่ได้')}</h2>
+      {e.rewardPerCheckIn > 0 && <p className="text-[13px] font-bold">{p(EVENT_REWARD_MODE_LABEL[e.rewardMode].title)}</p>}
       <p className="text-[13px]">{e.rewardPerCheckIn > 0
         ? t(`Check-in reward: ${e.rewardPerCheckIn} Coin${e.completionReward ? ` + ${e.completionReward} for staying to the end` : ''} × ${e.rewardSlots} people (already set aside)`, `รางวัลเช็กอิน: ${e.rewardPerCheckIn} เหรียญ${e.completionReward ? ` + อยู่จนจบงาน ${e.completionReward} เหรียญ` : ''} × ${e.rewardSlots} คน (พักเหรียญไว้แล้ว)`)
         : t('No check-in reward', 'ไม่มีรางวัลเช็กอิน')}</p>
@@ -485,10 +517,7 @@ function DateTime({ label, day, time, onDay, onTime, error, required }: { label:
     <F label={label} required={required} error={error}>
       <div className="flex gap-2">
         <div className="min-w-0 flex-1"><DateField label={t(`${label} date`, `วันที่${label}`)} value={day} invalid={!!error} onChange={onDay} /></div>
-        <div className={cx(fieldBox(!!error), 'min-w-0 flex-1')}>
-          <Clock3 className="size-[17px] shrink-0 text-muted-foreground" />
-          <input type="time" aria-label={t(`${label} time`, `เวลา${label}`)} aria-invalid={!!error || undefined} value={time} onChange={(e) => onTime(e.target.value)} className={bareInput} />
-        </div>
+        <div className="min-w-0 flex-1"><TimeField label={t(`${label} time`, `เวลา${label}`)} value={time} invalid={!!error} onChange={onTime} /></div>
       </div>
     </F>
   );
@@ -533,6 +562,77 @@ function NumberBox({ icon, value, onChange, suffix, label, max, invalid }: { ico
       <input aria-label={label} aria-invalid={invalid || undefined} type="number" inputMode="numeric" min={1} max={max} value={Number.isFinite(value) ? value : ''}
         onChange={(e) => onChange(e.target.value === '' ? NaN : Number(e.target.value))} className={bareInput} />
       {suffix && <span className="text-muted-foreground">{suffix}</span>}
+    </div>
+  );
+}
+
+/** ช่องเวลา: ไอคอนนาฬิกาเดียว คลิกได้ทั้งช่อง เปิดตัวเลือกเวลาแบบเดียวกับช่องวันที่ (ซ่อนไอคอนของเบราว์เซอร์) */
+export function TimeField({ value, onChange, invalid, label }: { value: string; onChange: (v: string) => void; invalid?: boolean; label: string }) {
+  const { t } = useT();
+  const open = (el: HTMLInputElement | null) => { try { el?.showPicker(); } catch { el?.focus(); } };
+  return (
+    <div className={cx(fieldBox(invalid), 'relative cursor-pointer')} onClick={(e) => { const input = e.currentTarget.querySelector('input'); if (e.target !== input) open(input); }}>
+      <button type="button" tabIndex={-1} aria-label={t('Open time picker', 'เปิดตัวเลือกเวลา')} className="shrink-0 text-muted-foreground hover:text-primary"><Clock3 className="size-[17px]" /></button>
+      <input type="time" aria-label={label} aria-invalid={invalid || undefined} value={value} onChange={(e) => onChange(e.target.value)}
+        onClick={(e) => open(e.currentTarget)} className={cx(bareInput, 'tembo-time cursor-pointer')} />
+    </div>
+  );
+}
+
+/** แท็ก: เลือกจากกลุ่ม (วิชาการ อาชีพ เทคโนโลยี ศิลปะ สังคม กีฬา/การแข่งขัน พัฒนาตนเอง) หรือสร้างเอง · ไม่ซ้ำ · สูงสุด MAX_TAGS */
+function TagPicker({ tags, onChange, error }: { tags: string[]; onChange: (v: string[]) => void; error?: string }) {
+  const { t, p } = useT();
+  const [draft, setDraft] = useState('');
+  const [msg, setMsg] = useState('');
+  const full = tags.length >= EVENT_RULES.MAX_TAGS;
+  const toggle = (x: string) => onChange(tags.includes(x) ? tags.filter((y) => y !== x) : full ? tags : [...tags, x]);
+  function add() {
+    const v = draft.trim();
+    if (!v) return;
+    if (v.length > EVENT_TAG_MAX_LEN) { setMsg(t(`Up to ${EVENT_TAG_MAX_LEN} characters.`, `ไม่เกิน ${EVENT_TAG_MAX_LEN} ตัวอักษร`)); return; }
+    const next = normalizeTags([...tags, v]);
+    if (next.length === tags.length) { setMsg(t('That tag is already added.', 'มีแท็กนี้แล้ว')); return; }
+    if (full) { setMsg(t(`Up to ${EVENT_RULES.MAX_TAGS} tags.`, `ได้สูงสุด ${EVENT_RULES.MAX_TAGS} แท็ก`)); return; }
+    onChange(next); setDraft(''); setMsg('');
+  }
+  const custom = tags.filter((x) => !EVENT_TAGS.includes(x));
+  return (
+    <div className="flex flex-col gap-[5px]">
+      <span className="text-xs font-bold text-indigo">{t('Tags', 'แท็ก')} <span className="font-normal text-muted-foreground">{t(`(choose several, up to ${EVENT_RULES.MAX_TAGS} · used for search and matching interests)`, `(เลือกได้หลายแท็ก ไม่เกิน ${EVENT_RULES.MAX_TAGS} · ใช้ค้นหาและจับคู่ความสนใจ)`)} · {tags.length}/{EVENT_RULES.MAX_TAGS}</span></span>
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {tags.map((x) => (
+            <button key={x} type="button" onClick={() => toggle(x)} aria-label={t(`Remove tag ${x}`, `เอาแท็ก ${x} ออก`)} className="flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-white">
+              {p(tagLabel(x))}<span aria-hidden>×</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="space-y-2 rounded-2xl bg-lavender-soft/40 p-2.5">
+        {EVENT_TAG_GROUPS.map((g) => (
+          <div key={g.en}>
+            <p className="mb-1 text-[11px] font-bold text-muted-foreground">{t(g.en, g.th)}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {g.tags.filter((x) => !tags.includes(x.key)).map((x) => (
+                <button key={x.key} type="button" disabled={full} onClick={() => toggle(x.key)}
+                  className="rounded-full bg-card px-3 py-1.5 text-xs font-bold text-primary hover:bg-lavender disabled:opacity-40">{p(tagLabel(x.key))}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div>
+          <p className="mb-1 text-[11px] font-bold text-muted-foreground">{t('Create your own tag', 'สร้างแท็กเอง')}{custom.length > 0 && ` · ${custom.length}`}</p>
+          <div className="flex gap-2">
+            <div className={cx(fieldBox(!!msg), 'flex-1 bg-card')}>
+              <input aria-label={t('New tag', 'แท็กใหม่')} className={bareInput} maxLength={EVENT_TAG_MAX_LEN + 5} value={draft} disabled={full}
+                onChange={(e) => { setDraft(e.target.value); setMsg(''); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }}
+                placeholder={full ? t('Tag limit reached', 'แท็กครบแล้ว') : t('e.g. Robotics', 'เช่น หุ่นยนต์')} />
+            </div>
+            <button type="button" onClick={add} disabled={full || !draft.trim()} className="h-[46px] shrink-0 rounded-[14px] bg-primary px-4 text-xs font-bold text-white disabled:opacity-40">{t('Add', 'เพิ่ม')}</button>
+          </div>
+          <FieldError>{msg || error}</FieldError>
+        </div>
+      </div>
     </div>
   );
 }

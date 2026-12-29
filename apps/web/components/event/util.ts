@@ -36,6 +36,10 @@ export const CATEGORY_GRADIENT: Record<EventCategory, string> = {
   UNIVERSITY: 'from-[#6c3ce9] to-[#20105c]',
   FACULTY: 'from-[#8b5cf6] to-[#3b1d8f]',
   CLUB: 'from-[#c084fc] to-[#6c3ce9]',
+  STUDENT: 'from-[#a78bfa] to-[#4c1d95]',
+  STUDENT_GROUP: 'from-[#9f7aea] to-[#5b21b6]',
+  EXTERNAL: 'from-[#7c6cf2] to-[#1e1b4b]',
+  OTHER: 'from-[#b794f4] to-[#553c9a]',
 };
 
 /** สถานะที่ผู้ใช้เห็นบนการ์ด/หน้ารายละเอียด */

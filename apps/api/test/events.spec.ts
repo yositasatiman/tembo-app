@@ -50,7 +50,8 @@ describe('Events: ค่าโพสต์ / แอดมินอนุมั�
     await agent.post('/events').send({ ...base, rewardPerCheckIn: 5 }).expect(400);
     await agent.post('/events').send({ ...base, capacity: 10, rewardPerCheckIn: 5, rewardSlots: 11 }).expect(400);
     await agent.post('/events').send({ ...base, registrationUrl: 'http://forms.gle/x' }).expect(400);
-    await agent.post('/events').send({ ...base, tags: ['ไม่มีในรายการ'] }).expect(400);
+    await agent.post('/events').send({ ...base, tags: ['x'.repeat(31)] }).expect(400); // แท็กที่สร้างเองยาวเกิน
+    await agent.post('/events').send({ ...base, tags: ['1', '2', '3', '4', '5', '6', '7', '8', '9'] }).expect(400); // เกิน 8 แท็ก
   });
 
   it('สร้าง → ล็อกค่าโพสต์ + รางวัลใน Escrow, ยังไม่ขึ้นฟีดจนแอดมินอนุมัติ แล้วค่าโพสต์เข้า BURN', async () => {

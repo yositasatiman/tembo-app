@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   Ban, Bookmark, CalendarClock, CalendarDays, CalendarPlus, CheckCircle2, Clock, Coins, ExternalLink, Hourglass, Lock, MapPin, Pencil, QrCode, Settings2, Share2, Ticket, UserCheck, XCircle, MessageCircle, Globe, Phone, ShieldCheck,
 } from 'lucide-react';
-import { EVENT_CATEGORY_LABEL, facultyLabel, fmtDMYTime, interestLabel, type EventDetail } from '@tembo/shared';
+import { EVENT_CATEGORY_LABEL, facultyLabel, fmtDMYTime, tagLabel, type EventDetail } from '@tembo/shared';
 import { useT, CoinWord } from '@/lib/i18n';
 import { api, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
@@ -120,7 +120,7 @@ function Detail({ id }: { id: string }) {
         <h2 className="text-[15px] font-extrabold">{t('About this event', 'เกี่ยวกับกิจกรรม')}</h2>
         <p className="mt-1 text-[13px] leading-relaxed whitespace-pre-line text-muted-foreground">{e.description}</p>
         {e.tags.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5">{e.tags.map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2 py-1 text-[11px] font-bold text-primary">{p(interestLabel(x))}</span>)}</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">{e.tags.map((x) => <Link key={x} href={`/search?tab=events&tag=${encodeURIComponent(x)}`} className="rounded-full bg-lavender-soft px-2 py-1 text-[11px] font-bold text-primary hover:bg-lavender">{p(tagLabel(x))}</Link>)}</div>
         )}
       </section>
 
@@ -143,7 +143,10 @@ function Detail({ id }: { id: string }) {
           ].filter(Boolean).join(' · ')} />
         )}
         {e.rewardPerCheckIn > 0 && (
-          <InfoRow icon={<Coins />} label={t('Reward for checking in', 'รางวัลเมื่อเช็กอินที่งาน')} value={t(`+${e.rewardPerCheckIn} Coin${e.completionReward ? ` · +${e.completionReward} more if you stay to the end` : ''} · ${e.rewardsLeft.toLocaleString()} left`, `+${e.rewardPerCheckIn} เหรียญ${e.completionReward ? ` · อยู่จนจบงานรับเพิ่ม ${e.completionReward}` : ''} · เหลือ ${e.rewardsLeft.toLocaleString()} สิทธิ์`)} coin />
+          <InfoRow icon={<Coins />} label={t('Reward for checking in', 'รางวัลเมื่อเช็กอินที่งาน')} value={e.rewardMode === 'RANDOM'
+            ? t(`Lucky draw: ${e.rewardSlots} people who check in get +${e.rewardPerCheckIn} Coin`, `สุ่มผู้โชคดี ${e.rewardSlots} คนจากผู้ที่เช็กอิน รับคนละ ${e.rewardPerCheckIn} เหรียญ`)
+            : e.rewardMode === 'FIXED' ? t(`+${e.rewardPerCheckIn} Coin for everyone who checks in${e.completionReward ? ` · +${e.completionReward} more if you stay to the end` : ''}`, `ทุกคนที่เช็กอินรับ +${e.rewardPerCheckIn} เหรียญ${e.completionReward ? ` · อยู่จนจบงานรับเพิ่ม ${e.completionReward}` : ''}`)
+            : t(`+${e.rewardPerCheckIn} Coin${e.completionReward ? ` · +${e.completionReward} more if you stay to the end` : ''} · ${e.rewardsLeft.toLocaleString()} left`, `+${e.rewardPerCheckIn} เหรียญ${e.completionReward ? ` · อยู่จนจบงานรับเพิ่ม ${e.completionReward}` : ''} · เหลือ ${e.rewardsLeft.toLocaleString()} สิทธิ์`)} coin />
         )}
         {e.approvalMode === 'MANUAL' && e.registrationMode !== 'FORM' && (
           <InfoRow icon={<ShieldCheck />} label={t('Approval', 'การอนุมัติ')} value={t('The organizer reviews each registration', 'ผู้จัดพิจารณาผู้สมัครทีละคน')} />
@@ -222,7 +225,10 @@ function StatusBanner({ e, state }: { e: EventDetail; state: ReturnType<typeof e
   if (e.myCheckedIn) {
     return (
       <Banner tone="success" icon={<CheckCircle2 />} title={t('Checked in', 'เช็กอินแล้ว')}>
-        {e.myReward > 0 ? t(`You got ${e.myReward} Coin for joining this event`, `คุณได้รับ ${e.myReward} เหรียญจากการเข้าร่วมงานนี้`) : t('Thanks for coming!', 'ขอบคุณที่มาร่วมงาน')}
+        {e.myReward > 0 ? (e.rewardMode === 'RANDOM' ? t(`You won the lucky draw: +${e.myReward} Coin`, `คุณได้รับรางวัลจากการสุ่ม +${e.myReward} เหรียญ`) : t(`You got ${e.myReward} Coin for joining this event`, `คุณได้รับ ${e.myReward} เหรียญจากการเข้าร่วมงานนี้`))
+          : e.rewardMode === 'RANDOM' && e.rewardPerCheckIn > 0
+            ? (e.rewardDrawnAt ? t('Lucky draw results are out. You didn’t win this time, thanks for coming!', 'ประกาศผลสุ่มแล้ว ครั้งนี้คุณยังไม่ได้รับรางวัล ขอบคุณที่มาร่วมงาน') : t(`You’re in the lucky draw. ${e.rewardSlots} people will be drawn after the event.`, `คุณมีสิทธิ์ลุ้นรางวัล · หลังงานจบจะสุ่ม ${e.rewardSlots} คน`))
+            : t('Thanks for coming!', 'ขอบคุณที่มาร่วมงาน')}
       </Banner>
     );
   }
@@ -268,7 +274,7 @@ function OrganizerPanel({ e, editable }: { e: EventDetail; editable: boolean }) 
     <section className="space-y-2 rounded-2xl border border-primary/20 bg-lavender-soft p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-extrabold text-primary">{t('For organizers', 'สำหรับผู้จัด')}</p>
-        {editable && <Link href={`/events/${e.id}/edit`} className={buttonCls('outline', 'sm')}><Pencil />{t('Edit event', 'แก้ไขกิจกรรม')}</Link>}
+        {editable && <Link href={`/events/${e.id}/manage`} className={buttonCls('outline', 'sm')}><Settings2 />{t('Registrations & check-in', 'ผู้สมัครและเช็กอิน')}</Link>}
       </div>
       <div className="grid grid-cols-3 gap-2 text-center">
         <Stat label={t('Registered', 'ลงทะเบียน')} value={e.registeredCount} />
@@ -277,7 +283,9 @@ function OrganizerPanel({ e, editable }: { e: EventDetail; editable: boolean }) 
       </div>
       <p className="text-[11px] text-muted-foreground">
         {t('Posting fee', 'ค่าโพสต์')} {e.postFee} <CoinWord /> · {t('Reward Coin held', 'เหรียญรางวัลที่พักไว้')} {e.escrowBalance?.toLocaleString() ?? 0}
-        {e.rewardPerCheckIn > 0 && t(` · rewards paid ${e.rewardedCount}/${e.rewardSlots}`, ` · จ่ายรางวัลแล้ว ${e.rewardedCount}/${e.rewardSlots} คน`)}
+        {e.rewardPerCheckIn > 0 && (e.rewardMode === 'RANDOM'
+          ? (e.rewardDrawnAt ? t(` · lucky draw done: ${e.rewardedCount} winners`, ` · สุ่มแล้ว ได้รางวัล ${e.rewardedCount} คน`) : t(` · lucky draw for ${e.rewardSlots} after the event`, ` · สุ่ม ${e.rewardSlots} คนหลังงานจบ`))
+          : t(` · rewards paid ${e.rewardedCount}/${e.rewardSlots}`, ` · จ่ายรางวัลแล้ว ${e.rewardedCount}/${e.rewardSlots} คน`))}
         {' '}· {t('check-in', 'เปิดเช็กอิน')} {timeOnly(e.checkInOpensAt)}–{timeOnly(e.checkInClosesAt)}{t('', ' น.')}
       </p>
       {e.subsidyStatus !== 'NONE' && (
@@ -312,8 +320,10 @@ function Actions({ e, state, busy, onRegister, onUnregister, onNotInterested, on
   const { t } = useT();
   if (e.isOrganizer) {
     const live = e.status === 'PUBLISHED' && state !== 'ended';
+    const canEdit = (e.status === 'PENDING_REVIEW' || e.status === 'PUBLISHED') && new Date(e.startsAt) > new Date();
     return (
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2 [&>*]:min-w-[140px]">
+        {canEdit && <Link href={`/events/${e.id}/edit`} className={primary}><Pencil />{t('Edit event', 'แก้ไขกิจกรรม')}</Link>}
         {(live || e.status === 'PENDING_REVIEW') && <button type="button" disabled={busy} onClick={onCancelEvent} className={outline}><Ban />{t('Cancel event', 'ยกเลิกกิจกรรม')}</button>}
         {(e.status === 'PUBLISHED' || e.status === 'ENDED') && <Link href={`/events/${e.id}/manage`} className={primary}><Settings2 />{t('Manage event', 'จัดการกิจกรรม')}{!!e.pendingCount && <span className="rounded-full bg-white/25 px-1.5 text-[11px]">{e.pendingCount}</span>}</Link>}
       </div>

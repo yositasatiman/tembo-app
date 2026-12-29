@@ -18,7 +18,7 @@ export class TutorsController {
   @Get()
   list(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
     const filter = (['all', 'mytutor', 'board', 'saved'] as const).find((x) => x === q.filter) ?? 'all';
-    return this.tutors.list(u.id, { filter, q: q.q, subject: q.subject, mode: q.mode, maxPrice: num(q.maxPrice), minRating: num(q.minRating), when: q.when, part: q.part, sort: q.sort });
+    return this.tutors.list(u.id, { filter, q: q.q, subject: q.subject, mode: q.mode, maxPrice: num(q.maxPrice), minPrice: num(q.minPrice), faculty: q.faculty?.slice(0, 80) || undefined, minRating: num(q.minRating), when: q.when, part: q.part, sort: q.sort });
   }
 
   @Get('board')

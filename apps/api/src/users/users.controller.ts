@@ -3,6 +3,7 @@ import { Body, Controller, Query, Get, HttpCode, Patch, Post, UseGuards } from '
 import {
   acceptTermsSchema, RequestCmuEmailInput, requestCmuEmailSchema, UpdateProfileInput, updateProfileSchema, preferencesSchema,
   VerifyCmuEmailInput, verifyCmuEmailSchema,
+  COIN_PERIODS, type CoinPeriod,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
@@ -52,8 +53,9 @@ export class UsersController {
   }
 
   @Get('wallet')
-  wallet(@CurrentUser() u: AuthUser, @Query('limit') limit?: string, @Query('before') before?: string) {
+  wallet(@CurrentUser() u: AuthUser, @Query('limit') limit?: string, @Query('before') before?: string, @Query('period') period?: string) {
     const b = before ? new Date(before) : undefined;
-    return this.users.wallet(u.id, Number(limit) || 20, b && !Number.isNaN(b.getTime()) ? b : undefined);
+    const p = (COIN_PERIODS as readonly string[]).includes(period ?? '') ? (period as CoinPeriod) : 'all';
+    return this.users.wallet(u.id, Number(limit) || 20, b && !Number.isNaN(b.getTime()) ? b : undefined, p);
   }
 }

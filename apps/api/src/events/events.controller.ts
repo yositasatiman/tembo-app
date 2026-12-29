@@ -18,6 +18,12 @@ export class EventsController {
     return this.events.list(u.id, f, q?.slice(0, 100));
   }
 
+  @Get('search')
+  search(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
+    const date = (v?: string) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : undefined; };
+    return this.events.search(u.id, { q: q.q, category: q.category, tag: q.tag?.slice(0, 40) || undefined, from: date(q.from), to: date(q.to), location: q.location, reg: q.reg, sort: q.sort });
+  }
+
   @Get(':id')
   detail(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.events.detail(id, u); }
 
@@ -65,6 +71,11 @@ export class EventsController {
   checkIn(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(checkInSchema)) body: CheckInInput) {
     return this.events.checkIn(u.id, id, body.code);
   }
+
+  /** ผู้จัด: สุ่มผู้โชคดี (แจกแบบสุ่ม หลังงานจบ) */
+  @Post(':id/draw')
+  @HttpCode(200)
+  draw(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.events.draw(u.id, id); }
 
   /** ผู้จัด: เปิด/ปิดเช็กอิน · ช่วงเวลา · แบบ QR */
   @Patch(':id/checkin-settings')

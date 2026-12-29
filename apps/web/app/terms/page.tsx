@@ -1,4 +1,5 @@
 'use client';
+import { AuthProgress } from '@/components/auth-progress';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -52,6 +53,7 @@ export default function TermsPage() {
         </button>
       )}
       <Card className="space-y-4 p-5 sm:p-6">
+        {mustAccept && !me!.hasPassword && <AuthProgress step={3} mode="signup" />}
         <div className="flex items-start gap-3">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-lavender text-primary"><ScrollText className="size-5" /></span>
           <div>

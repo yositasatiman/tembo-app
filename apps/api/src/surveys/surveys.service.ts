@@ -536,6 +536,25 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
     return this.summaries(rows, viewerId);
   }
 
+  /** หน้าค้นหา: ชื่อ/รายละเอียด/แท็ก · หมวด · รางวัลขั้นต่ำ · ปิดรับภายใน · เรียงตาม ใหม่ / รางวัลสูง / ใกล้ปิด */
+  async search(viewerId: string, o: { q?: string; category?: string; minReward?: number; closing?: string; sort?: string }): Promise<SurveySummary[]> {
+    const now = new Date();
+    const term = o.q?.trim().slice(0, 100);
+    const within = { today: 1, week: 7, month: 30 }[o.closing ?? ''] as number | undefined;
+    const where: Prisma.SurveyWhereInput = {
+      status: 'OPEN', closesAt: { gt: now, ...(within ? { lte: new Date(now.getTime() + within * 86_400_000) } : {}) },
+      AND: [
+        { OR: [{ webhookSecret: null }, { webhookConnectedAt: { not: null } }] },
+        ...(term ? [{ OR: [{ title: { contains: term, mode: 'insensitive' as const } }, { description: { contains: term, mode: 'insensitive' as const } }, { tags: { has: term } }] }] : []),
+      ],
+      ...(o.category ? { category: o.category } : {}),
+      ...(o.minReward ? { rewardPerResponse: { gte: o.minReward } } : {}),
+    };
+    const orderBy: Prisma.SurveyOrderByWithRelationInput = o.sort === 'reward' ? { rewardPerResponse: 'desc' } : o.sort === 'closing' ? { closesAt: 'asc' } : { createdAt: 'desc' };
+    const rows = await this.prisma.survey.findMany({ where, orderBy, take: 60, include: surveyInclude });
+    return this.summaries(rows, viewerId);
+  }
+
   async mine(userId: string): Promise<SurveySummary[]> {
     const rows = await this.prisma.survey.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' }, include: surveyInclude });
     return this.summaries(rows, userId);

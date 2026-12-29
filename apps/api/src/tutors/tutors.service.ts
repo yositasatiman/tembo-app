@@ -21,7 +21,7 @@ const bookingInclude = { post: { select: { id: true, topic: true, subject: true,
 type BookingRow = Prisma.TutorBookingGetPayload<{ include: typeof bookingInclude }>;
 type Busy = { startsAt: Date; endsAt: Date }[];
 
-export interface TutorListQuery { filter?: 'all' | 'mytutor' | 'board' | 'saved'; q?: string; subject?: string; mode?: string; maxPrice?: number; minRating?: number; when?: string; part?: string; sort?: string }
+export interface TutorListQuery { filter?: 'all' | 'mytutor' | 'board' | 'saved'; q?: string; subject?: string; mode?: string; maxPrice?: number; minPrice?: number; faculty?: string; minRating?: number; when?: string; part?: string; sort?: string }
 
 /** วันที่ตามเวลาไทย → เวลาเริ่มวัน (UTC) */
 const dayStart = (key: string) => { const [y, m, d] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d) - BKK); };
@@ -129,7 +129,10 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     }
     if (q.subject) where.subject = q.subject;
     if (q.mode === 'ONLINE' || q.mode === 'ONSITE') where.mode = { in: [q.mode, 'BOTH'] };
-    if (q.maxPrice !== undefined && Number.isFinite(q.maxPrice)) where.pricePerHour = { lte: q.maxPrice };
+    if ((q.maxPrice !== undefined && Number.isFinite(q.maxPrice)) || (q.minPrice !== undefined && Number.isFinite(q.minPrice))) {
+      where.pricePerHour = { ...(q.maxPrice !== undefined && Number.isFinite(q.maxPrice) ? { lte: q.maxPrice } : {}), ...(q.minPrice !== undefined && Number.isFinite(q.minPrice) ? { gte: q.minPrice } : {}) };
+    }
+    if (q.faculty) where.tutor = { faculty: q.faculty };
     const term = q.q?.trim();
     if (term) {
       where.OR = [

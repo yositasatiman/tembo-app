@@ -104,6 +104,17 @@ enum EventCategory {
   UNIVERSITY
   FACULTY
   CLUB
+  STUDENT
+  STUDENT_GROUP
+  EXTERNAL
+  OTHER
+}
+
+/// รูปแบบแจกเหรียญจากการเช็กอิน: FIXED = ทุกคนที่เช็กอิน · LIMITED = N คนแรก · RANDOM = สุ่ม N คนจากผู้ที่เช็กอินหลังงานจบ
+enum EventRewardMode {
+  FIXED
+  LIMITED
+  RANDOM
 }
 
 enum RegistrationStatus {
@@ -491,6 +502,8 @@ model Event {
   /// ชื่อผู้จัดที่แสดง (ชมรม/คณะ/หน่วยงาน)
   hostName             String
   category             EventCategory
+  /// ชื่อประเภทเมื่อเลือก "อื่น ๆ"
+  categoryOther        String?
   /// แท็กจากรายการความสนใจ (INTERESTS) — ใช้จับคู่ฟีด
   tags                 String[]      @default([])
   coverUrl             String?
@@ -537,6 +550,9 @@ model Event {
   rewardPerCheckIn     Int           @default(0)
   /// จำนวนคนที่ได้รางวัลสูงสุด
   rewardSlots          Int           @default(0)
+  rewardMode           EventRewardMode @default(LIMITED)
+  /// สุ่มผู้โชคดีแล้วเมื่อ (เฉพาะ RANDOM)
+  rewardDrawnAt        DateTime?
   postFee              Int
   status               EventStatus
   reviewNote           String?

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { MeResponse, preferencesSchema, TERMS_VERSION, topicOf, UpdateProfileInput, WalletResponse, bi } from '@tembo/shared';
+import { MeResponse, preferencesSchema, TERMS_VERSION, topicOf, UpdateProfileInput, WalletResponse, bi, coinPeriodStart, type CoinPeriod } from '@tembo/shared';
 import type { z } from 'zod';
 import { Prisma } from '@tembo/db';
 import { OtpService } from '../auth/otp.service';
@@ -96,11 +96,13 @@ export class UsersService {
   }
 
   /** กระเป๋า Coin: ยอด, สรุปได้/ใช้ และรายการล่าสุด (limit ≤ 100, before = cursor วันที่) */
-  async wallet(userId: string, limit = 20, before?: Date): Promise<WalletResponse> {
+  async wallet(userId: string, limit = 20, before?: Date, period: CoinPeriod = 'all'): Promise<WalletResponse> {
     const wallet = await this.prisma.wallet.findUniqueOrThrow({ where: { userId } });
     const take = Math.min(Math.max(limit, 1), 100);
+    const { start, label } = coinPeriodStart(period);
+    const inPeriod = start ? { gte: start } : {};
     const entries = await this.prisma.ledgerEntry.findMany({
-      where: { walletId: wallet.id, ...(before ? { createdAt: { lt: before } } : {}) },
+      where: { walletId: wallet.id, createdAt: { ...inPeriod, ...(before ? { lt: before } : {}) } },
       orderBy: { createdAt: 'desc' },
       take: take + 1,
       include: { tx: { select: { type: true, memo: true } } },
@@ -109,8 +111,13 @@ export class UsersService {
       SELECT SUM(CASE WHEN e.delta > 0 AND t.type IN ('SIGNUP_BONUS','SURVEY_REWARD','EVENT_REWARD','ADMIN_ADJUST') THEN e.delta END) AS earned,
              SUM(CASE WHEN e.delta < 0 THEN -e.delta END) - COALESCE(SUM(CASE WHEN e.delta > 0 AND t.type = 'ESCROW_REFUND' THEN e.delta END), 0) AS spent
       FROM "LedgerEntry" e JOIN "LedgerTx" t ON t.id = e."txId" WHERE e."walletId" = ${wallet.id}`;
+    const [pin, pout] = await Promise.all([
+      this.prisma.ledgerEntry.aggregate({ where: { walletId: wallet.id, delta: { gt: 0 }, createdAt: inPeriod }, _sum: { delta: true } }),
+      this.prisma.ledgerEntry.aggregate({ where: { walletId: wallet.id, delta: { lt: 0 }, createdAt: inPeriod }, _sum: { delta: true } }),
+    ]);
     const page = entries.slice(0, take);
     return {
+      period, periodIn: pin._sum.delta ?? 0, periodOut: -(pout._sum.delta ?? 0), periodStart: start?.toISOString() ?? null, periodLabel: label,
       balance: wallet.balance,
       earned: Number(sums[0]?.earned ?? 0),
       spent: Number(sums[0]?.spent ?? 0),

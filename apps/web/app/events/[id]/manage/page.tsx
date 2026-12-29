@@ -6,12 +6,12 @@ import {
   ArrowLeft, BadgeCheck, Ban, Check, CheckCircle2, Coins, Download, Hourglass, ListChecks, LayoutDashboard, Pencil, QrCode, RefreshCw, Search, UserCheck, UserX, Users, X,
 } from 'lucide-react';
 import {
-  EVENT_PHASE_LABEL, facultyLabel, type CheckInCodeResponse, type CheckInQrMode, type EventAttendee, type EventDetail, type RegistrationStatus,
+  EVENT_PHASE_LABEL, EVENT_REWARD_MODE_LABEL, facultyLabel, type CheckInCodeResponse, type CheckInQrMode, type EventAttendee, type EventDetail, type RegistrationStatus,
 } from '@tembo/shared';
 import { CoinWord, useT } from '@/lib/i18n';
 import { api, patch, post } from '@/lib/api';
 import { AppShell } from '@/components/shell';
-import { Badge, cx, ErrorText, fmtDate, Spinner } from '@/components/ui';
+import { Badge, Button, cx, ErrorText, fmtDate, Spinner } from '@/components/ui';
 import { eventTimeShort, timeOnly } from '@/components/event/util';
 
 export default function ManagePage({ params }: { params: Promise<{ id: string }> }) {
@@ -89,7 +89,7 @@ function Manage({ id }: { id: string }) {
       {tab === 'overview' && <Overview event={event} people={people} go={select} />}
       {tab === 'registrations' && <Registrations event={event} people={people} onChange={(list) => { setPeople(list); load(); }} />}
       {tab === 'attendance' && <Attendance event={event} people={people} onChange={load} />}
-      {tab === 'rewards' && <Rewards event={event} people={people} />}
+      {tab === 'rewards' && <Rewards event={event} people={people} onDrawn={(list) => { setPeople(list); load(); }} />}
     </div>
   );
 }
@@ -412,8 +412,17 @@ function CheckInPanel({ event, onChange }: { event: EventDetail; onChange: () =>
 
 // ───────── รางวัล ─────────
 
-function Rewards({ event: e, people }: { event: EventDetail; people: EventAttendee[] }) {
-  const { t } = useT();
+function Rewards({ event: e, people, onDrawn }: { event: EventDetail; people: EventAttendee[]; onDrawn: (list: EventAttendee[]) => void }) {
+  const { t, p } = useT();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const random = e.rewardMode === 'RANDOM';
+  const checkedIn = people.filter((x) => x.checkedInAt && x.status === 'REGISTERED').length;
+  const canDraw = random && !e.rewardDrawnAt && new Date(e.endsAt) <= new Date();
+  async function draw() {
+    setBusy(true); setErr('');
+    try { onDrawn(await post<EventAttendee[]>(`/events/${e.id}/draw`)); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+  }
   const paid = people.filter((x) => x.reward > 0).sort((a, b) => (a.checkedInAt ?? '').localeCompare(b.checkedInAt ?? ''));
   if (e.rewardPerCheckIn <= 0) return <section className={cx(card, 'py-8 text-center text-sm text-muted-foreground')}>{t('This event has no check-in reward.', 'กิจกรรมนี้ไม่มีรางวัลเช็กอิน')}</section>;
   return (
@@ -424,9 +433,24 @@ function Rewards({ event: e, people }: { event: EventDetail; people: EventAttend
         <Tile label={t('Coin paid', 'เหรียญที่จ่าย')} value={<>{paid.reduce((a, x) => a + x.reward, 0)} <CoinWord /></>} />
         <Tile label={t('Left in escrow', 'คงเหลือ (พักไว้)')} value={<>{e.escrowBalance ?? 0} <CoinWord /></>} />
       </div>
-      <p className="px-1 text-xs text-muted-foreground">{t('Coin is paid automatically, once per person, only after a successful check-in. What’s left comes back to you after the event.', 'ระบบจ่ายเหรียญให้อัตโนมัติ ครั้งเดียวต่อคน เฉพาะเมื่อเช็กอินสำเร็จ · เหรียญที่เหลือคืนให้คุณเมื่อจบงาน')}</p>
+      <p className="px-1 text-xs font-bold text-indigo">{p(EVENT_REWARD_MODE_LABEL[e.rewardMode].title)} · <span className="font-normal text-muted-foreground">{p(EVENT_REWARD_MODE_LABEL[e.rewardMode].hint)}</span></p>
+      {random ? (
+        <section className={cx(card, 'space-y-2')}>
+          <h2 className="font-extrabold">{t('Lucky draw', 'สุ่มผู้โชคดี')}</h2>
+          {e.rewardDrawnAt ? (
+            <p className="text-sm text-success">{t(`Drawn on ${fmtDate(e.rewardDrawnAt)} ${timeOnly(e.rewardDrawnAt)}: ${e.rewardedCount} winners from ${checkedIn} people who checked in. Everyone who joined has been notified.`, `สุ่มแล้วเมื่อ ${fmtDate(e.rewardDrawnAt)} ${timeOnly(e.rewardDrawnAt)} · ได้รางวัล ${e.rewardedCount} คน จากผู้เช็กอิน ${checkedIn} คน · แจ้งผลผู้เข้าร่วมทุกคนแล้ว`)}</p>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">{t(`${checkedIn} people have checked in. ${e.rewardSlots} will be drawn from them only. TEMBO draws automatically when check-in closes if you don’t.`, `เช็กอินแล้ว ${checkedIn} คน · จะสุ่ม ${e.rewardSlots} คนจากผู้ที่เช็กอินเท่านั้น · ถ้าไม่กด ระบบสุ่มให้อัตโนมัติเมื่อปิดช่วงเช็กอิน`)}</p>
+              <Button disabled={!canDraw || busy || !checkedIn} onClick={draw}>{busy ? t('Drawing…', 'กำลังสุ่ม…') : t('Draw winners', 'สุ่มผู้โชคดี')}</Button>
+              {!canDraw && <p className="text-[11px] text-muted-foreground">{t(`Available after the event ends (${fmtDate(e.endsAt)} ${timeOnly(e.endsAt)})`, `กดได้หลังงานจบ (${fmtDate(e.endsAt)} ${timeOnly(e.endsAt)})`)}</p>}
+              <ErrorText>{err}</ErrorText>
+            </>
+          )}
+        </section>
+      ) : <p className="px-1 text-xs text-muted-foreground">{t('Coin is paid automatically, once per person, only after a successful check-in. What’s left comes back to you after the event.', 'ระบบจ่ายเหรียญให้อัตโนมัติ ครั้งเดียวต่อคน เฉพาะเมื่อเช็กอินสำเร็จ · เหรียญที่เหลือคืนให้คุณเมื่อจบงาน')}</p>}
       <section className={cx(card, 'space-y-2')}>
-        <h2 className="font-extrabold">{t('Recipients', 'ผู้ได้รับรางวัล')} ({paid.length})</h2>
+        <h2 className="font-extrabold">{random ? t('Winners', 'ผู้โชคดี') : t('Recipients', 'ผู้ได้รับรางวัล')} ({paid.length})</h2>
         {!paid.length ? <p className="py-6 text-center text-sm text-muted-foreground">{t('No one has received a reward yet', 'ยังไม่มีผู้ได้รับรางวัล')}</p> : (
           <ul className="divide-y divide-border">
             {paid.map((x) => (

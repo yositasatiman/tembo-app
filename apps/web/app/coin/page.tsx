@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowDownLeft, ArrowUpRight, CalendarDays, ClipboardList, Coins, Gift, History, Plus, Sparkles } from 'lucide-react';
-import { TX_LABEL, type WalletEntry, type WalletResponse } from '@tembo/shared';
+import { ArrowDownLeft, ArrowUpRight, CalendarDays, Coins, Gift, History, Plus } from 'lucide-react';
+import { TX_LABEL, type CoinPeriod, type WalletEntry, type WalletResponse } from '@tembo/shared';
 import { api } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
 import { Button, cx, EmptyState, fmtDate, Spinner } from '@/components/ui';
@@ -20,14 +20,19 @@ function Coin() {
   const [more, setMore] = useState<WalletEntry[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [period, setPeriod] = useState<CoinPeriod>('all');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api<WalletResponse>('/me/wallet?limit=20').then((r) => { setW(r); setNext(r.nextBefore); }).catch(() => undefined); }, [me.balance]);
+  useEffect(() => {
+    setBusy(true);
+    api<WalletResponse>(`/me/wallet?limit=20&period=${period}`).then((r) => { setW(r); setNext(r.nextBefore); setMore([]); }).catch(() => undefined).finally(() => setBusy(false));
+  }, [me.balance, period]);
 
   async function loadMore() {
     if (!next) return;
     setLoading(true);
     try {
-      const r = await api<WalletResponse>(`/me/wallet?limit=30&before=${encodeURIComponent(next)}`);
+      const r = await api<WalletResponse>(`/me/wallet?limit=30&period=${period}&before=${encodeURIComponent(next)}`);
       setMore((m) => [...m, ...r.entries]); setNext(r.nextBefore);
     } finally { setLoading(false); }
   }
@@ -51,33 +56,39 @@ function Coin() {
       </section>
 
       <div className="grid grid-cols-2 gap-2">
-        <Link href="/feed" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white"><Sparkles className="size-[18px]" />{t('Earn Coin', 'หาเหรียญ')}</Link>
-        <Link href="/surveys/new" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] border border-input bg-card text-[15px] font-bold"><ClipboardList className="size-[18px]" />{t('Use Coin', 'ใช้เหรียญ')}</Link>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Link href="/coin/topup" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-indigo text-[15px] font-bold text-white"><Plus className="size-[18px]" />{t('Top up', 'เติมเหรียญ')}</Link>
+        <Link href="/coin/topup" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white"><Plus className="size-[18px]" />{t('Top up', 'เติมเหรียญ')}</Link>
         <Link href="/rewards" className="flex h-[50px] items-center justify-center gap-2 rounded-[14px] bg-coin text-[15px] font-bold text-indigo"><Gift className="size-[18px]" />{t('Redeem rewards', 'แลกของรางวัล')}</Link>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <Stat label={t('Total earned', 'ได้รับทั้งหมด')} value={w.earned} icon={<ArrowDownLeft />} tone="text-success" />
-        <Stat label={t('Spent (net)', 'ใช้ไปแล้ว (สุทธิ)')} value={w.spent} icon={<ArrowUpRight />} tone="text-destructive" />
-      </div>
-
       <section className="space-y-2">
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <h2 className="flex items-center gap-1.5 text-[15px] font-extrabold"><History className="size-4" />{t('Coin history', 'ประวัติเหรียญ')}</h2>
-          <span className="text-xs text-muted-foreground">{t(`${entries.length} items`, `${entries.length} รายการ`)}</span>
+          <div role="tablist" aria-label={t('Period', 'ช่วงเวลา')} className="flex gap-1 rounded-full bg-lavender-soft p-1">
+            {PERIODS.map((x) => (
+              <button key={x.key} type="button" role="tab" aria-selected={period === x.key} onClick={() => setPeriod(x.key)}
+                className={cx('rounded-full px-3 py-1.5 text-xs font-bold whitespace-nowrap', period === x.key ? 'bg-card text-primary shadow-sm' : 'text-muted-foreground hover:text-indigo')}>{t(x.en, x.th)}</button>
+            ))}
+          </div>
         </div>
-        {entries.length === 0 ? <EmptyState icon={<CalendarDays />} title={t('No activity yet', 'ยังไม่มีรายการ')} /> : (
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label={t('Received', 'ได้รับ')} value={w.periodIn} icon={<ArrowDownLeft />} tone="text-success" sign="+" />
+          <Stat label={t('Used', 'ใช้ไป')} value={w.periodOut} icon={<ArrowUpRight />} tone="text-destructive" sign="−" />
+        </div>
+        <p className="px-1 text-[11px] text-muted-foreground">
+          {period === 'all' ? t(`${entries.length}${next ? '+' : ''} items, all time`, `${entries.length}${next ? '+' : ''} รายการ ทั้งหมด`)
+            : period === 'semester' ? t(`${w.periodLabel ? `${p(w.periodLabel)} · ` : ''}since ${fmtDate(w.periodStart!)}`, `${w.periodLabel ? `${p(w.periodLabel)} · ` : ''}ตั้งแต่ ${fmtDate(w.periodStart!)}`)
+              : t(`Since ${fmtDate(w.periodStart!)}`, `ตั้งแต่ ${fmtDate(w.periodStart!)}`)}
+        </p>
+        {busy ? <Spinner /> : entries.length === 0 ? <EmptyState icon={<CalendarDays />} title={period === 'all' ? t('No activity yet', 'ยังไม่มีรายการ') : t('No activity in this period', 'ไม่มีรายการในช่วงนี้')} /> : (
           <ul className="divide-y divide-border rounded-2xl bg-card px-3 shadow-card">
             {entries.map((e) => (
               <li key={e.id} className="flex items-center gap-3 py-3">
+                <span className={cx('flex size-9 shrink-0 items-center justify-center rounded-xl [&_svg]:size-4', e.delta > 0 ? 'bg-success-soft text-success' : 'bg-destructive-soft text-destructive')}>{e.delta > 0 ? <ArrowDownLeft /> : <ArrowUpRight />}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold">{e.memo ?? p(TX_LABEL[e.type])}</p>
-                  <p className="text-[11px] text-muted-foreground">{e.memo ? `${p(TX_LABEL[e.type])} · ` : ''}{fmtDate(e.createdAt)}</p>
+                  <p className="text-sm font-bold break-words">{e.memo ?? p(TX_LABEL[e.type])}</p>
+                  <p className="text-[11px] text-muted-foreground"><span className="font-bold">{p(TX_LABEL[e.type])}</span> · {fmtDate(e.createdAt)}</p>
                 </div>
-                <span className={cx('shrink-0 rounded-full px-2.5 py-1 text-xs font-extrabold', e.delta > 0 ? 'bg-success-soft text-success' : 'bg-destructive-soft text-destructive')}>
+                <span className={cx('shrink-0 text-sm font-extrabold tabular-nums', e.delta > 0 ? 'text-success' : 'text-destructive')}>
                   {e.delta > 0 ? '+' : '−'}{Math.abs(e.delta).toLocaleString()}
                 </span>
               </li>
@@ -90,11 +101,16 @@ function Coin() {
   );
 }
 
-function Stat({ label, value, icon, tone }: { label: string; value: number; icon: React.ReactNode; tone: string }) {
+const PERIODS: { key: CoinPeriod; en: string; th: string }[] = [
+  { key: 'today', en: 'Today', th: 'วันนี้' }, { key: 'month', en: 'This month', th: 'เดือนนี้' },
+  { key: 'semester', en: 'This semester', th: 'เทอมนี้' }, { key: 'all', en: 'All time', th: 'ทั้งหมด' },
+];
+
+function Stat({ label, value, icon, tone, sign }: { label: string; value: number; icon: React.ReactNode; tone: string; sign: string }) {
   return (
     <div className="rounded-2xl bg-card p-3.5 shadow-card">
       <p className={cx('flex items-center gap-1 text-xs text-muted-foreground [&_svg]:size-4', tone)}>{icon}<span className="text-muted-foreground">{label}</span></p>
-      <p className="mt-1 text-xl font-extrabold">{value.toLocaleString()}</p>
+      <p className={cx('mt-1 text-xl font-extrabold', tone)}>{value > 0 ? sign : ''}{value.toLocaleString()}</p>
     </div>
   );
 }
