@@ -41,7 +41,33 @@ function useStickyBottom() {
   return { ref, bottom };
 }
 
-const SIDE = 'md:sticky md:top-[var(--dash-top)] md:h-[calc(100dvh-var(--dash-top))] md:overflow-y-auto md:overscroll-contain [scrollbar-width:thin]';
+const SIDE = 'md:sticky md:top-[var(--dash-top)] md:h-[calc(100dvh-var(--dash-top))]';
+
+/**
+ * คอลัมน์ข้างที่เลื่อนแยกจากฟีด: ซ่อนแถบเลื่อน (แสดงแบบบางเมื่อเอาเมาส์วาง/โฟกัสในคอลัมน์)
+ * และมีเงาจางที่ขอบล่างเมื่อยังมีเนื้อหาต่อ
+ */
+function SideColumn({ className, children }: { className: string; children: ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const check = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    for (const c of Array.from(el.children)) ro.observe(c);
+    return () => { el.removeEventListener('scroll', check); ro.disconnect(); };
+  }, []);
+  return (
+    <div className={cx('relative', SIDE, className)}>
+      <aside ref={box} className="tembo-side-scroll flex h-full flex-col gap-4 pb-4 md:overflow-y-auto md:overscroll-contain">{children}</aside>
+      <div aria-hidden className={cx('pointer-events-none absolute inset-x-0 bottom-0 hidden h-12 bg-gradient-to-t from-background to-transparent transition-opacity duration-200 md:block', more ? 'opacity-100' : 'opacity-0')} />
+    </div>
+  );
+}
 
 export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; children: ReactNode }) {
   const own = useAds();
@@ -59,11 +85,11 @@ export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; c
         <TopAd ads={ads} onInquiry={setInquiry} />
       </div>
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_256px] xl:grid-cols-[300px_minmax(0,680px)_300px] xl:justify-center">
-        <aside className={cx('hidden flex-col gap-4 pb-4 xl:flex', SIDE)}>
+        <SideColumn className="hidden xl:block">
           <SideAd ads={ads} onInquiry={setInquiry} />
           <QuestHero q={quests} />
           <QuestCategories q={quests} />
-        </aside>
+        </SideColumn>
         <section className="min-w-0 space-y-3 md:min-h-[calc(100dvh-var(--dash-top))] md:pb-6">
           <div className="space-y-4 md:hidden">
             <QuestHero q={quests} />
@@ -71,7 +97,7 @@ export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; c
           </div>
           {children}
         </section>
-        <aside className={cx('hidden flex-col gap-4 pb-4 md:flex', SIDE)}>
+        <SideColumn className="hidden md:block">
           <div className="xl:hidden"><QuestHero q={quests} /></div>
           {/* เปิดแชทอยู่ (จอกว้าง) → ย่อ Reminder เหลือ 1 รายการ ให้หน้าต่างแชทมีที่พอ */}
           <ReminderCard data={reminders} limit={chatOpen ? 1 : 3} />
@@ -80,7 +106,7 @@ export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; c
           <ChatDockSlot className="-mt-2 flex min-h-[300px] flex-1 flex-col" />
           {/* แท็บเล็ต: กล่องโฆษณาอยู่ท้ายคอลัมน์ขวา */}
           <div className="xl:hidden"><SideAd ads={ads} onInquiry={setInquiry} /></div>
-        </aside>
+        </SideColumn>
       </div>
       <ChatDock />
       {inquiry && <AdInquiryModal placement={inquiry} onClose={() => setInquiry(null)} />}
