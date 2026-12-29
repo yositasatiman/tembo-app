@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, Controller, Get, HttpCode, Injectable, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
-  bi, bkkDay, levelOf, pick, QUEST_RULES, QUESTS, questWindow, semesterLabel,
+  bi, bkkDay, levelOf, pick, QUEST_METRIC_LABEL, QUEST_METRIC_LINK, QUEST_RULES, QUESTS, questWindow, semesterLabel,
   type QuestClaimResult, type QuestDef, type QuestHistoryItem, type QuestMetric, type QuestOverview, type QuestView,
 } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
@@ -27,11 +28,41 @@ export class QuestsService {
     private readonly policy: PolicyService,
   ) {}
 
-  /** ภารกิจหลังปรับค่าโดยแอดมิน (รางวัล / เป้าหมาย / ปิดใช้งาน) */
-  private async defs(): Promise<QuestDef[]> {
-    const { quests } = await this.policy.settings();
-    return QUESTS.filter((q) => quests[q.id]?.enabled !== false)
-      .map((q) => ({ ...q, reward: quests[q.id]?.reward ?? q.reward, target: quests[q.id]?.target ?? q.target }));
+  /** ภารกิจทั้งหมดหลังปรับค่าโดยแอดมิน + ภารกิจที่แอดมินเพิ่ม (พร้อมธง "รวมในการสุ่ม") */
+  private async allDefs(): Promise<(QuestDef & { random: boolean })[]> {
+    const { quests, customQuests } = await this.policy.settings();
+    const base = QUESTS.filter((q) => quests[q.id]?.enabled !== false)
+      .map((q) => ({ ...q, reward: quests[q.id]?.reward ?? q.reward, target: quests[q.id]?.target ?? q.target, random: q.period !== 'SEMESTER' && quests[q.id]?.random !== false }));
+    const custom = (customQuests ?? []).filter((c) => c.enabled).map((c) => ({
+      id: c.id, period: c.period, metric: c.metric, target: c.target, reward: c.reward,
+      title: bi(c.title, c.title), description: QUEST_METRIC_LABEL[c.metric], link: QUEST_METRIC_LINK[c.metric], random: c.random,
+    }));
+    return [...base, ...custom];
+  }
+
+  /**
+   * ภารกิจของผู้ใช้คนนี้ในรอบนี้: ถ้าแอดมินตั้งการสุ่ม (เช่น วันละ 3 ภารกิจ) → สุ่มจากภารกิจที่ "รวมในการสุ่ม"
+   * แบบคงที่ต่อคนต่อรอบ (เปิดกี่ครั้งก็ได้ชุดเดิม) · ภารกิจที่ไม่รวมในการสุ่มแสดงเสมอ · ภารกิจภาคการศึกษาไม่สุ่ม
+   */
+  private async defs(userId?: string, now = new Date()): Promise<QuestDef[]> {
+    const all = await this.allDefs();
+    const { questRandom } = await this.policy.settings();
+    if (!userId) return all;
+    const out: QuestDef[] = [];
+    for (const q of all) {
+      if (q.period === 'SEMESTER' || !q.random || !(questRandom?.[q.period] > 0)) { out.push(q); continue; }
+    }
+    for (const period of ['DAILY', 'WEEKLY'] as const) {
+      const n = questRandom?.[period] ?? 0;
+      if (n <= 0) continue;
+      const key = questWindow(period, now).key;
+      const pool = all.filter((q) => q.period === period && q.random)
+        .map((q) => ({ q, h: createHash('sha256').update(`${userId}:${key}:${q.id}`).digest().readUInt32BE(0) }))
+        .sort((a, b) => a.h - b.h).slice(0, n).map((x) => x.q);
+      out.push(...pool);
+    }
+    // คงลำดับเดิม
+    return all.filter((q) => out.includes(q));
   }
 
   /** บันทึกว่าผู้ใช้เปิดแอปวันนี้ + เวลาออนไลน์ล่าสุด (เรียกตอนโหลดหน้า /me) */
@@ -108,7 +139,7 @@ export class QuestsService {
     let prevClaimed = true;
     let stage = 0;
     const quests: QuestView[] = [];
-    for (const q of await this.defs()) {
+    for (const q of await this.defs(userId, now)) {
       const c = claimOf(q);
       const progress = Math.min(q.target, await progressOf(q));
       const isMap = q.period === 'SEMESTER';
@@ -139,7 +170,7 @@ export class QuestsService {
   }
 
   async claim(userId: string, questId: string, now = new Date()): Promise<QuestClaimResult> {
-    const def = (await this.defs()).find((q) => q.id === questId);
+    const def = (await this.defs(userId, now)).find((q) => q.id === questId);
     if (!def) throw new NotFoundException(bi('Quest not found', 'ไม่พบภารกิจ'));
     const before = await this.overview(userId, now);
     const view = before.quests.find((q) => q.id === questId)!;
@@ -173,8 +204,10 @@ export class QuestsService {
 
   async history(userId: string): Promise<QuestHistoryItem[]> {
     const rows = await this.prisma.questClaim.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 100 });
+    const { customQuests } = await this.policy.settings();
+    const custom = (customQuests ?? []).map((c) => ({ id: c.id, title: bi(c.title, c.title), period: c.period }));
     return rows.map((r) => {
-      const d = QUESTS.find((q) => q.id === r.questId);
+      const d = QUESTS.find((q) => q.id === r.questId) ?? custom.find((q) => q.id === r.questId);
       return { id: r.id, questId: r.questId, title: d?.title ?? r.questId, period: d?.period ?? 'DAILY', periodKey: r.periodKey, reward: r.reward, createdAt: r.createdAt.toISOString() };
     });
   }

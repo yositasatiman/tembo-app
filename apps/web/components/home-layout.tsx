@@ -60,7 +60,7 @@ export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; c
       </div>
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_256px] xl:grid-cols-[300px_minmax(0,680px)_300px] xl:justify-center">
         <aside className={cx('hidden flex-col gap-4 pb-4 xl:flex', SIDE)}>
-          <SideAd onInquiry={setInquiry} />
+          <SideAd ads={ads} onInquiry={setInquiry} />
           <QuestHero q={quests} />
           <QuestCategories q={quests} />
         </aside>
@@ -79,7 +79,7 @@ export function HomeLayout({ ads: given, children }: { ads?: ActiveAds | null; c
           {/* หน้าต่างแชทที่เปิดอยู่ (จอ ≥ 1280px) วางต่อใต้รายชื่อแชท กว้างเท่ากัน */}
           <ChatDockSlot className="-mt-2 flex min-h-[300px] flex-1 flex-col" />
           {/* แท็บเล็ต: กล่องโฆษณาอยู่ท้ายคอลัมน์ขวา */}
-          <div className="xl:hidden"><SideAd onInquiry={setInquiry} /></div>
+          <div className="xl:hidden"><SideAd ads={ads} onInquiry={setInquiry} /></div>
         </aside>
       </div>
       <ChatDock />
@@ -146,9 +146,26 @@ function TopAd({ ads, onInquiry }: { ads: ActiveAds | null; onInquiry: (p: AdPla
 }
 
 /** กล่องโฆษณา 300 × 250 (เดสก์ท็อป: คอลัมน์ซ้าย · แท็บเล็ต: คอลัมน์ขวา) */
-export function SideAd({ onInquiry }: { onInquiry: (p: AdPlacement) => void }) {
+export function SideAd({ ads, onInquiry }: { ads?: ActiveAds | null; onInquiry: (p: AdPlacement) => void }) {
   const { t } = useT();
   const placement: AdPlacement = 'SIDEBAR';
+  const s = ads?.side;
+  if (s) {
+    const inner = (
+      <>
+        <span className="rounded-full bg-lavender-soft px-2 py-0.5 text-[10px] font-bold text-muted-foreground">{t('Sponsored', 'ได้รับการสนับสนุน')} · {s.advertiser}</span>
+        {s.imageUrl
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={s.imageUrl} alt="" className="mt-2 aspect-[300/170] w-full rounded-2xl object-cover" />
+          : <span className="mt-2 flex aspect-[300/170] items-center justify-center rounded-2xl bg-gradient-to-br from-[#d9d0ff] to-[#ffe3a6] text-indigo"><Megaphone className="size-8" /></span>}
+        <span className="mt-2.5 block text-sm font-extrabold">{s.title}</span>
+        {s.body && <span className="line-clamp-3 block text-xs text-muted-foreground">{s.body}</span>}
+      </>
+    );
+    return s.linkUrl
+      ? <a href={s.linkUrl} target="_blank" rel="noopener noreferrer sponsored" onClick={() => { post(`/ads/${s.id}/click`, {}).catch(() => undefined); }} className={cx(card, 'block p-3 hover:shadow-float')}>{inner}</a>
+      : <div className={cx(card, 'p-3')}>{inner}</div>;
+  }
   return (
     <div className={cx(card, 'p-3')}>
       <span className="rounded-full bg-lavender-soft px-2 py-0.5 text-[10px] font-bold text-muted-foreground">{t('Ad space', 'พื้นที่โฆษณา')}</span>

@@ -802,7 +802,11 @@ model UserReport {
   reviewId       String?
   reason         String
   detail         String?
+  /// แอดมินเริ่มตรวจ (สถานะ "กำลังตรวจ")
+  reviewingAt    DateTime?
   resolvedAt     DateTime?
+  /// บันทึกของแอดมินตอนปิดเรื่อง
+  resolutionNote String?
   createdAt      DateTime  @default(now())
 
   @@index([resolvedAt, createdAt])
@@ -892,6 +896,9 @@ model TutorBooking {
   cancelReason   String?
   /// เหรียญที่คืนผู้เรียน / ที่ถูกริบ
   refunded       Int                @default(0)
+  /// แอดมินตัดสินข้อพิพาท (เวลา + รายละเอียด)
+  adminDecidedAt DateTime?
+  adminNote      String?
   forfeited      Int                @default(0)
   /// ค่าธรรมเนียมแพลตฟอร์ม (%) ณ เวลาที่จอง และยอดที่หัก/ติวเตอร์ได้รับจริงตอนปิดการจอง
   feePercent     Float              @default(0)
@@ -991,6 +998,10 @@ model Ad {
   endsAt      DateTime
   active      Boolean  @default(true)
   priceNote   String?
+  /// BANNER: TOP = แบนเนอร์บนสุด (ของ TEMBO) · SIDE = กล่องด้านข้าง (ผู้ลงโฆษณา)
+  slot        String   @default("TOP")
+  /// UNPAID | PAID | FREE — บันทึกการชำระเงินนอกระบบ
+  paymentStatus String @default("FREE")
   impressions Int      @default(0)
   clicks      Int      @default(0)
   createdById String

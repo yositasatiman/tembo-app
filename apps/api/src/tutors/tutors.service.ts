@@ -529,15 +529,19 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── แอดมิน ─────────────
 
-  async disputes() {
-    const rows = await this.prisma.tutorBooking.findMany({ where: { status: 'DISPUTED' }, include: bookingInclude, orderBy: { endsAt: 'asc' } });
-    return rows.map((r) => ({ ...this.item(r, r.learnerId), learnerReport: r.learnerReport, tutorReport: r.tutorReport }));
+  /** ข้อพิพาท: รอตัดสิน / ตัดสินแล้ว (ล่าสุด 100 รายการ) */
+  async disputes(decided = false) {
+    const rows = await this.prisma.tutorBooking.findMany({
+      where: decided ? { adminDecidedAt: { not: null } } : { status: 'DISPUTED' },
+      include: bookingInclude, orderBy: decided ? { adminDecidedAt: 'desc' } : { endsAt: 'asc' }, take: 100,
+    });
+    return rows.map((r) => ({ ...this.item(r, r.learnerId), learnerReport: r.learnerReport, tutorReport: r.tutorReport, adminDecidedAt: r.adminDecidedAt?.toISOString() ?? null, adminNote: r.adminNote }));
   }
 
-  async resolve(adminId: string, id: string, outcome: 'COMPLETED' | 'REFUNDED' | 'NO_SHOW') {
+  async resolve(adminId: string, id: string, outcome: 'COMPLETED' | 'REFUNDED' | 'NO_SHOW', note = '') {
     const b = await this.booking(adminId, id, true);
     if (b.status !== 'DISPUTED' && !(b.status === 'CONFIRMED' && new Date() >= b.endsAt)) throw new BadRequestException(bi('This booking doesn’t need a decision', 'การจองนี้ไม่ต้องตัดสิน'));
-    await this.prisma.$transaction((tx) => this.settle(tx, b, outcome, outcome === 'REFUNDED' ? b.deposit : 0));
+    await this.prisma.$transaction((tx) => this.settle(tx, b, outcome, outcome === 'REFUNDED' ? b.deposit : 0, { adminDecidedAt: new Date(), adminNote: note || null }));
     return { ok: true };
   }
 

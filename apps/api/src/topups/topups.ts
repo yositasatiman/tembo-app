@@ -52,7 +52,7 @@ export class TopupsService {
       await this.notifications.notify(tx, admins.map((a) => a.id), {
         type: 'TOPUP_REQUESTED', title: bi('New top-up to review', 'มีคำขอเติมเหรียญใหม่'),
         body: bi(`${me.displayName ?? me.email} sent ${baht(amountBaht)} THB for ${input.coins.toLocaleString()} Coin`, `${me.displayName ?? me.email} โอน ${baht(amountBaht)} บาท ขอ ${input.coins.toLocaleString()} เหรียญ`),
-        link: '/admin#topups',
+        link: '/admin/topups',
       });
       return row;
     });

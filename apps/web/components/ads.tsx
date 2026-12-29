@@ -8,7 +8,7 @@ import { useT } from '@/lib/i18n';
 /** โฆษณาที่กำลังแสดง (แบนเนอร์ + โพสต์แนะนำ) */
 export function useAds() {
   const [ads, setAds] = useState<ActiveAds | null>(null);
-  useEffect(() => { api<ActiveAds>('/ads/active').then(setAds).catch(() => setAds({ banners: [], featured: [] })); }, []);
+  useEffect(() => { api<ActiveAds>('/ads/active').then(setAds).catch(() => setAds({ banners: [], featured: [], side: null })); }, []);
   return ads;
 }
 

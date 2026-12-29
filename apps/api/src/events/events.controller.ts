@@ -97,7 +97,9 @@ export class AdminEventsController {
   constructor(private readonly events: EventsService) {}
 
   @Get()
-  pending() { return this.events.pendingReview(); }
+  pending(@Query('status') status?: string) {
+    return this.events.pendingReview(status === 'APPROVED' || status === 'REJECTED' ? status : 'PENDING');
+  }
 
   @Post(':id/review')
   @HttpCode(200)

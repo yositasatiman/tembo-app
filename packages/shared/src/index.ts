@@ -1184,7 +1184,7 @@ export const REWARD_RULES = {
 const rewardFields = {
   title: z.string().trim().min(2, bi('Name needs at least 2 characters', 'ชื่ออย่างน้อย 2 ตัวอักษร')).max(80),
   description: z.string().trim().min(1, bi('Add details and how to collect it', 'กรุณาใส่รายละเอียดและวิธีรับของ')).max(1000),
-  imageUrl: optionalUrl,
+  imageUrl: z.union([coverUrlSchema, z.literal('').transform(() => undefined)]).optional(),
   cost: z.coerce.number().int().min(1, bi('Price must be at least 1 Coin', 'ราคาอย่างน้อย 1 เหรียญ')).max(REWARD_RULES.MAX_COST),
   stock: z.coerce.number().int().min(0, bi('Stock cannot be negative', 'จำนวนต้องไม่ติดลบ')).max(REWARD_RULES.MAX_STOCK),
   perUserLimit: z.coerce.number().int().min(1).max(REWARD_RULES.MAX_PER_USER),
@@ -1391,8 +1391,13 @@ export interface ConversationSummary {
   unread: number; lastMessageAt: string;
 }
 export interface ConversationDetail extends ConversationSummary { blockedByMe: boolean; blockedMe: boolean; messages: ChatMessageItem[]; hasMore: boolean }
+export const REPORT_STATUSES = ['NEW', 'REVIEWING', 'RESOLVED'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+export const resolveReportSchema = z.object({ note: z.string().trim().max(300).optional().default('') });
 export interface AdminReportItem {
   id: string; reporter: ChatUser; reported: ChatUser; reason: ReportReason; detail: string | null; conversationId: string | null; createdAt: string; resolved: boolean;
+  /** NEW = ใหม่ · REVIEWING = กำลังตรวจ · RESOLVED = ตรวจแล้ว */
+  status: ReportStatus; resolutionNote: string | null; resolvedAt: string | null;
   /** รายงานรีวิวติวเตอร์ */
   review: { id: string; postId: string; comment: string; rating: number; hidden: boolean } | null;
 }
@@ -1528,7 +1533,7 @@ export interface TutorBoard {
   posts: TutorPostSummary[];
   stats: { upcoming: number; completed: number; students: number; /** เหรียญที่ได้รับจริง (หลังหักค่าธรรมเนียม) */ earned: number; rating: number | null; ratingCount: number };
 }
-export interface AdminDisputeItem extends TutorBookingItem { learnerReport: string | null; tutorReport: string | null }
+export interface AdminDisputeItem extends TutorBookingItem { learnerReport: string | null; tutorReport: string | null; adminDecidedAt: string | null; adminNote: string | null }
 
 // ───────────────────────── Society (เพื่อน) ─────────────────────────
 // หาเพื่อนจากความสนใจ/คณะ/ชั้นปี → ส่งคำขอเป็นเพื่อน → อีกฝ่ายรับ = เป็นเพื่อน + แชทกันได้ทันที
@@ -1585,13 +1590,35 @@ export interface PlatformSettings {
   tutorFeePercent: number;
   /** สิทธิ์การสร้างเนื้อหาของผู้ที่ยังไม่ยืนยันอีเมลมหาวิทยาลัย */
   unverifiedCanPost: { survey: boolean; event: boolean; tutor: boolean };
-  /** ปรับภารกิจ: รางวัล / เป้าหมาย / เปิด-ปิด (ตาม id ใน QUESTS) */
-  quests: Record<string, { reward?: number; target?: number; enabled?: boolean }>;
+  /** ปรับภารกิจ: รางวัล / เป้าหมาย / เปิด-ปิด / รวมในการสุ่ม (ตาม id ใน QUESTS หรือภารกิจที่แอดมินเพิ่ม) */
+  quests: Record<string, { reward?: number; target?: number; enabled?: boolean; random?: boolean }>;
+  /** ภารกิจที่แอดมินเพิ่มเอง (ใช้ตัวนับเดียวกับภารกิจในระบบ) */
+  customQuests: CustomQuest[];
+  /** สุ่มภารกิจให้ผู้ใช้แต่ละคน: จำนวนภารกิจต่อรอบ (0 = แสดงทั้งหมด) — ภารกิจที่ไม่ได้ติ๊ก "รวมในการสุ่ม" แสดงเสมอ */
+  questRandom: { DAILY: number; WEEKLY: number };
 }
+export interface CustomQuest { id: string; title: string; metric: QuestMetric; period: 'DAILY' | 'WEEKLY'; target: number; reward: number; enabled: boolean; random: boolean }
+export const QUEST_METRIC_LABEL: Record<QuestMetric, string> = {
+  ACTIVE_TODAY: bi('Open TEMBO', 'เข้าแอป'),
+  ACTIVE_DAYS: bi('Days active', 'จำนวนวันที่เข้าแอป'),
+  SURVEY_ANSWERED: bi('Answer surveys', 'ตอบแบบสอบถาม'),
+  EVENT_REGISTERED: bi('Register for events', 'ลงทะเบียนกิจกรรม'),
+  EVENT_ATTENDED: bi('Check in at events', 'เข้าร่วมกิจกรรม (เช็กอิน)'),
+  PROFILE_DONE: bi('Complete profile', 'ตั้งค่าโปรไฟล์'),
+  CHAT_CONNECTED: bi('Start chats', 'ทักทายเพื่อนใหม่'),
+  POSTED: bi('Post something', 'โพสต์'),
+  RESPONSES_RECEIVED: bi('Get survey responses', 'มีคนตอบแบบสอบถามของคุณ'),
+  SAVED: bi('Save posts', 'เก็บสิ่งที่สนใจ'),
+};
+export const QUEST_METRIC_LINK: Record<QuestMetric, string> = {
+  ACTIVE_TODAY: '/feed', ACTIVE_DAYS: '/feed', SURVEY_ANSWERED: '/surveys', EVENT_REGISTERED: '/events', EVENT_ATTENDED: '/events',
+  PROFILE_DONE: '/me', CHAT_CONNECTED: '/society', POSTED: '/surveys/new', RESPONSES_RECEIVED: '/me/surveys', SAVED: '/events',
+};
 export const PLATFORM_DEFAULTS: PlatformSettings = {
   freePostsPerMonth: 5, postFee: 50, minReward: 0, maxReward: 1000,
   supportTotalBudget: 5000, supportMaxPerPost: 500, supportMaxPerParticipant: 20,
   tutorFeePercent: 5, unverifiedCanPost: { survey: true, event: true, tutor: false }, quests: {},
+  customQuests: [], questRandom: { DAILY: 0, WEEKLY: 0 },
 };
 const nonNeg = (max: number) => z.number().int().min(0).max(max);
 export const platformSettingsSchema = z.object({
@@ -1599,7 +1626,14 @@ export const platformSettingsSchema = z.object({
   supportTotalBudget: nonNeg(10_000_000), supportMaxPerPost: nonNeg(1_000_000), supportMaxPerParticipant: nonNeg(10_000),
   tutorFeePercent: z.number().min(0).max(50),
   unverifiedCanPost: z.object({ survey: z.boolean(), event: z.boolean(), tutor: z.boolean() }),
-  quests: z.record(z.object({ reward: nonNeg(10_000).optional(), target: z.number().int().min(1).max(10_000).optional(), enabled: z.boolean().optional() })).default({}),
+  quests: z.record(z.object({ reward: nonNeg(10_000).optional(), target: z.number().int().min(1).max(10_000).optional(), enabled: z.boolean().optional(), random: z.boolean().optional() })).default({}),
+  customQuests: z.array(z.object({
+    id: z.string().regex(/^c-[a-z0-9]{4,20}$/),
+    title: z.string().trim().min(2, bi('Name the mission', 'ตั้งชื่อภารกิจ')).max(60),
+    metric: z.enum(QUEST_METRICS), period: z.enum(['DAILY', 'WEEKLY']),
+    target: z.number().int().min(1).max(10_000), reward: nonNeg(10_000), enabled: z.boolean(), random: z.boolean(),
+  })).max(50).default([]),
+  questRandom: z.object({ DAILY: nonNeg(20), WEEKLY: nonNeg(20) }).default({ DAILY: 0, WEEKLY: 0 }),
 }).refine((v) => v.minReward <= v.maxReward, { message: bi('Minimum reward must not exceed maximum', 'รางวัลต่ำสุดต้องไม่เกินสูงสุด'), path: ['minReward'] });
 
 /** สิทธิ์โพสต์ของผู้ใช้เดือนนี้ */
@@ -1632,7 +1666,7 @@ export const adInputSchema = z.object({
   title: z.string().trim().min(2).max(100),
   body: z.string().trim().max(200).optional().default(''),
   advertiser: z.string().trim().min(2).max(100),
-  imageUrl: z.union([httpsUrlSchema, z.literal('')]).optional().default(''),
+  imageUrl: z.union([coverUrlSchema, z.literal('')]).optional().default(''),
   linkUrl: z.union([httpsUrlSchema, z.literal('')]).optional().default(''),
   targetType: z.enum(AD_TARGETS).optional(),
   targetId: z.string().trim().max(50).optional(),
@@ -1641,6 +1675,9 @@ export const adInputSchema = z.object({
   active: z.boolean().default(true),
   /** ราคาที่ตกลงกับผู้ลงโฆษณา (บันทึกไว้อ้างอิง ไม่ได้เรียกเก็บผ่านระบบ) */
   priceNote: z.string().trim().max(100).optional().default(''),
+  /** แบนเนอร์: TOP = บนสุด (ของ TEMBO) · SIDE = กล่องด้านข้าง (ผู้ลงโฆษณา) */
+  slot: z.enum(['TOP', 'SIDE']).optional().default('TOP'),
+  paymentStatus: z.enum(['UNPAID', 'PAID', 'FREE']).optional().default('FREE'),
 }).refine((a) => a.endsAt > a.startsAt, { message: bi('End after start', 'วันสิ้นสุดต้องหลังวันเริ่ม'), path: ['endsAt'] })
   .refine((a) => a.kind === 'BANNER' || (!!a.targetType && !!a.targetId), { message: bi('Pick the post to feature', 'เลือกโพสต์ที่จะโปรโมต'), path: ['targetId'] });
 export type AdInput = z.input<typeof adInputSchema>;
@@ -1648,8 +1685,9 @@ export interface AdItem {
   id: string; kind: AdKind; title: string; body: string | null; advertiser: string; imageUrl: string | null; linkUrl: string | null;
   targetType: 'SURVEY' | 'EVENT' | 'TUTOR' | null; targetId: string | null; startsAt: string; endsAt: string; active: boolean;
   priceNote: string | null; impressions: number; clicks: number;
+  slot: 'TOP' | 'SIDE'; paymentStatus: 'UNPAID' | 'PAID' | 'FREE';
 }
-export interface ActiveAds { banners: AdItem[]; featured: (FeedItem & { adId: string })[] }
+export interface ActiveAds { banners: AdItem[]; featured: (FeedItem & { adId: string })[]; /** กล่องโฆษณาด้านข้าง (ผู้ลงโฆษณา) */ side: AdItem | null }
 
 /** ค่าธรรมเนียมติวเตอร์: คืน { fee, net } จากค่าเรียน (เหรียญ) */
 export function tutorFee(price: number, percent: number) {
@@ -1730,3 +1768,14 @@ export interface AdminTopupItem extends TopupItem { user: { id: string; name: st
 
 /** งานค้างของแอดมิน (ป้ายตัวเลขในเมนูหน้าแอดมิน) */
 export interface AdminSummary { topups: number; events: number; support: number; redemptions: number; disputes: number; reports: number }
+/** ตัวเลขแยกสถานะ สำหรับการ์ดสรุปบนหน้าแอดมินแต่ละหน้า */
+export interface AdminStats {
+  topups: { pending: number; approved: number; rejected: number };
+  events: { pending: number; approved: number; rejected: number; reviewed: number };
+  reports: { new: number; reviewing: number; resolved: number };
+  disputes: { pending: number; decided: number };
+}
+export type AdminActivityKind = 'TOPUP' | 'EVENT' | 'SUPPORT' | 'REDEMPTION' | 'DISPUTE' | 'REPORT';
+export interface AdminActivityItem { id: string; kind: AdminActivityKind; title: string; result: string; at: string; link: string }
+export const ADMIN_EVENT_FILTERS = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type AdminEventFilter = (typeof ADMIN_EVENT_FILTERS)[number];

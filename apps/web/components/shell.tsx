@@ -21,11 +21,11 @@ export function useMe() {
 }
 
 /** โครงหน้าหลักตาม Figma: แถบบน (เมนู · TEMBO · ค้นหา · โปรไฟล์) + เนื้อหาคอลัมน์เดียว */
-export function AppShell(props: { children: ReactNode; requireOnboarded?: boolean; /** หน้า All / Feed แบบหลายคอลัมน์ (Figma) */ wide?: boolean }) {
+export function AppShell(props: { children: ReactNode; requireOnboarded?: boolean; /** หน้า All / Feed แบบหลายคอลัมน์ (Figma) */ wide?: boolean; /** ไม่มีกรอบเนื้อหา (หน้าแอดมินจัดเลย์เอาต์เอง) */ bare?: boolean }) {
   return <Suspense fallback={<Spinner />}><Shell {...props} /></Suspense>;
 }
 
-function Shell({ children, requireOnboarded = true, wide = false }: { children: ReactNode; requireOnboarded?: boolean; wide?: boolean }) {
+function Shell({ children, requireOnboarded = true, wide = false, bare = false }: { children: ReactNode; requireOnboarded?: boolean; wide?: boolean; bare?: boolean }) {
   const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
   const reload = useCallback(async () => {
@@ -43,7 +43,7 @@ function Shell({ children, requireOnboarded = true, wide = false }: { children: 
     <Ctx.Provider value={{ me, reload }}>
       <ChatPopupProvider>
         <Header me={me} />
-        <main className={cx('mx-auto px-5 pt-4 pb-16', wide ? 'max-w-[1328px] md:px-6' : 'max-w-2xl')}>{children}</main>
+        {bare ? <main>{children}</main> : <main className={cx('mx-auto px-5 pt-4 pb-16', wide ? 'max-w-[1328px] md:px-6' : 'max-w-2xl')}>{children}</main>}
       </ChatPopupProvider>
     </Ctx.Provider>
   );
@@ -105,7 +105,7 @@ function MoreMenu({ isAdmin }: { isAdmin: boolean }) {
           {MAIN_NAV.map((n) => <MenuItem key={n.href} href={n.href} icon={n.icon} label={t(n.en, n.th)} active={n.match(path)} />)}
           <hr className="mx-3 my-1.5 border-border" />
           {MORE_NAV.map((n) => <MenuItem key={n.href} href={n.href} icon={n.icon} label={t(n.en, n.th)} active={n.match(path)} />)}
-          {isAdmin && <MenuItem href="/admin" label={t('Admin', 'แอดมิน')} icon={ShieldCheck} active={path === '/admin'} />}
+          {isAdmin && <MenuItem href="/admin" label={t('Admin', 'แอดมิน')} icon={ShieldCheck} active={path.startsWith('/admin')} />}
           <hr className="mx-3 my-1.5 border-border" />
           <LanguageSwitch />
         </nav>

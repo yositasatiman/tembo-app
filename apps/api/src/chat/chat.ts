@@ -4,8 +4,7 @@ import {
 import { Prisma } from '@tembo/db';
 import {
   AdminReportItem, bi, CHAT_RULES, ChatMessageItem, ChatProfile, ChatRequestInput, chatRequestSchema, ChatShareType, ChatUser,
-  ConversationDetail, ConversationSummary, fmtDMYTime, ReportReason, ReportUserInput, reportUserSchema, SendMessageInput, sendMessageSchema, SharedCard,
-} from '@tembo/shared';
+  ConversationDetail, ConversationSummary, fmtDMYTime, ReportReason, ReportUserInput, reportUserSchema, SendMessageInput, sendMessageSchema, SharedCard, resolveReportSchema } from '@tembo/shared';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
 import { NotificationsService } from '../notifications/notifications';
@@ -337,7 +336,7 @@ export class ChatService {
   async adminReports(): Promise<AdminReportItem[]> {
     const rows = await this.prisma.userReport.findMany({
       include: { reporter: { select: userSelect }, reported: { select: userSelect } },
-      orderBy: [{ resolvedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'desc' }], take: 100,
+      orderBy: [{ resolvedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'desc' }], take: 500,
     });
     const revIds = rows.map((r) => r.reviewId).filter((x): x is string => !!x);
     const reviews = revIds.length ? await this.prisma.tutorReview.findMany({ where: { id: { in: revIds } } }) : [];
@@ -346,13 +345,21 @@ export class ChatService {
       return {
         id: r.id, reporter: this.chatUser(r.reporter), reported: this.chatUser(r.reported), reason: r.reason as ReportReason,
         detail: r.detail, conversationId: r.conversationId, createdAt: r.createdAt.toISOString(), resolved: !!r.resolvedAt,
+        status: r.resolvedAt ? 'RESOLVED' : r.reviewingAt ? 'REVIEWING' : 'NEW', resolutionNote: r.resolutionNote, resolvedAt: r.resolvedAt?.toISOString() ?? null,
         review: rv ? { id: rv.id, postId: rv.postId, comment: rv.comment, rating: rv.rating, hidden: !!rv.hiddenAt } : null,
       };
     });
   }
 
-  async resolveReport(id: string) {
-    const r = await this.prisma.userReport.updateMany({ where: { id, resolvedAt: null }, data: { resolvedAt: new Date() } });
+  /** แอดมินเริ่มตรวจรายงาน → สถานะ "กำลังตรวจ" */
+  async reviewReport(id: string) {
+    const r = await this.prisma.userReport.updateMany({ where: { id, resolvedAt: null }, data: { reviewingAt: new Date() } });
+    if (!r.count) throw new NotFoundException(bi('Report not found', 'ไม่พบรายงาน'));
+    return { ok: true };
+  }
+
+  async resolveReport(id: string, note = '') {
+    const r = await this.prisma.userReport.updateMany({ where: { id, resolvedAt: null }, data: { resolvedAt: new Date(), resolutionNote: note || null } });
     if (!r.count) throw new NotFoundException(bi('Report not found', 'ไม่พบรายงาน'));
     return { ok: true };
   }
@@ -421,7 +428,11 @@ export class AdminReportsController {
   @Get()
   list() { return this.chat.adminReports(); }
 
+  @Post(':id/reviewing')
+  @HttpCode(200)
+  reviewing(@Param('id') id: string) { return this.chat.reviewReport(id); }
+
   @Post(':id/resolve')
   @HttpCode(200)
-  resolve(@Param('id') id: string) { return this.chat.resolveReport(id); }
+  resolve(@Param('id') id: string, @Body(new ZodPipe(resolveReportSchema)) body: { note: string }) { return this.chat.resolveReport(id, body.note); }
 }

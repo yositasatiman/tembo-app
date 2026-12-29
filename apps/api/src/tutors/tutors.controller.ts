@@ -90,11 +90,11 @@ export class AdminTutorController {
   constructor(private readonly tutors: TutorsService) {}
 
   @Get('disputes')
-  disputes() { return this.tutors.disputes(); }
+  disputes(@Query('status') status?: string) { return this.tutors.disputes(status === 'decided'); }
 
   @Post('bookings/:id/resolve')
   @HttpCode(200)
-  resolve(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(resolveBookingSchema)) body: z.output<typeof resolveBookingSchema>) { return this.tutors.resolve(u.id, id, body.outcome); }
+  resolve(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(resolveBookingSchema)) body: z.output<typeof resolveBookingSchema>) { return this.tutors.resolve(u.id, id, body.outcome, body.note); }
 
   @Post('reviews/:id/hide')
   @HttpCode(200)

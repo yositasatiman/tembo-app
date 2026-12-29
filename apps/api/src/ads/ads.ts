@@ -14,12 +14,13 @@ const toItem = (a: Ad): AdItem => ({
   id: a.id, kind: a.kind, title: a.title, body: a.body, advertiser: a.advertiser, imageUrl: a.imageUrl, linkUrl: a.linkUrl,
   targetType: a.targetType as AdItem['targetType'], targetId: a.targetId, startsAt: a.startsAt.toISOString(), endsAt: a.endsAt.toISOString(),
   active: a.active, priceNote: a.priceNote, impressions: a.impressions, clicks: a.clicks,
+  slot: a.slot === 'SIDE' ? 'SIDE' : 'TOP', paymentStatus: (['UNPAID', 'PAID'].includes(a.paymentStatus) ? a.paymentStatus : 'FREE') as AdItem['paymentStatus'],
 });
 type AdData = z.output<typeof adInputSchema>;
 const data = (i: AdData) => ({
   kind: i.kind, title: i.title, body: i.body || null, advertiser: i.advertiser, imageUrl: i.imageUrl || null, linkUrl: i.linkUrl || null,
   targetType: i.kind === 'FEATURED' ? i.targetType ?? null : null, targetId: i.kind === 'FEATURED' ? i.targetId ?? null : null,
-  startsAt: i.startsAt, endsAt: i.endsAt, active: i.active, priceNote: i.priceNote || null,
+  startsAt: i.startsAt, endsAt: i.endsAt, active: i.active, priceNote: i.priceNote || null, slot: i.kind === 'BANNER' ? i.slot : 'TOP', paymentStatus: i.paymentStatus,
 });
 
 /**
@@ -51,7 +52,9 @@ export class AdsService {
         if (it) featured.push({ ...it, adId: a.id });
       } catch { /* โพสต์ถูกลบ/เข้าถึงไม่ได้ → ข้าม */ }
     }
-    return { banners: rows.filter((r) => r.kind === 'BANNER').map(toItem), featured: featured.slice(0, 3) };
+    const banners = rows.filter((r) => r.kind === 'BANNER');
+    const side = banners.find((r) => r.slot === 'SIDE');
+    return { banners: banners.filter((r) => r.slot !== 'SIDE').map(toItem), featured: featured.slice(0, 3), side: side ? toItem(side) : null };
   }
 
   click(id: string) { return this.prisma.ad.updateMany({ where: { id }, data: { clicks: { increment: 1 } } }); }

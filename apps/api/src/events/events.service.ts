@@ -225,16 +225,21 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── แอดมิน ─────────────
 
-  async pendingReview() {
+  /** กิจกรรมสำหรับแอดมิน: รอตรวจ / อนุมัติแล้ว / ไม่อนุมัติ */
+  async pendingReview(filter: 'PENDING' | 'APPROVED' | 'REJECTED' = 'PENDING') {
+    const where: Prisma.EventWhereInput = filter === 'PENDING' ? { status: 'PENDING_REVIEW' }
+      : filter === 'REJECTED' ? { status: 'REJECTED' }
+        : { reviewedAt: { not: null }, status: { in: ['PUBLISHED', 'ENDED', 'CANCELLED'] } };
     const rows = await this.prisma.event.findMany({
-      where: { status: 'PENDING_REVIEW' },
-      orderBy: { createdAt: 'asc' },
+      where, take: 200,
+      orderBy: filter === 'PENDING' ? { createdAt: 'asc' } : { reviewedAt: 'desc' },
       include: { organizer: { select: { displayName: true, email: true, cmuEmail: true, faculty: true } } },
     });
     return rows.map((e) => ({
       id: e.id, title: e.title, description: e.description, hostName: e.hostName, category: e.category, location: e.location,
       startsAt: e.startsAt, endsAt: e.endsAt, capacity: e.capacity, registrationUrl: e.registrationUrl, coverUrl: e.coverUrl,
       rewardPerCheckIn: e.rewardPerCheckIn, rewardSlots: e.rewardSlots, createdAt: e.createdAt, organizer: e.organizer,
+      status: e.status, reviewNote: e.reviewNote, reviewedAt: e.reviewedAt,
     }));
   }
 
