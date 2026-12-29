@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Put, UseGuards } from '@nestjs/common';
-import { LoginSlidesResponse, PlatformSettings, platformSettingsSchema, reviewSupportSchema } from '@tembo/shared';
+import { PlatformSettings, platformSettingsSchema, reviewSupportSchema } from '@tembo/shared';
 import type { z } from 'zod';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
@@ -18,18 +18,6 @@ export class PolicyController {
   async mine(@CurrentUser() u: AuthUser) {
     const [allowance, s, budget] = await Promise.all([this.policy.allowance(this.prisma, u.id), this.policy.settings(), this.policy.budget()]);
     return { allowance, tutorFeePercent: s.tutorFeePercent, unverifiedCanPost: s.unverifiedCanPost, support: { ...budget, remaining: Math.max(0, budget.remaining - budget.pending) } };
-  }
-}
-
-/** สาธารณะ (ไม่ต้องเข้าสู่ระบบ): สไลด์โปสเตอร์ของหน้าเข้าสู่ระบบ */
-@Controller('public')
-export class PublicPolicyController {
-  constructor(private readonly policy: PolicyService) {}
-
-  @Get('login-slides')
-  async loginSlides(): Promise<LoginSlidesResponse> {
-    const s = await this.policy.settings();
-    return { slides: s.loginSlides, seconds: s.loginSlideSeconds };
   }
 }
 

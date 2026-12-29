@@ -1675,16 +1675,7 @@ export interface PlatformSettings {
   customQuests: CustomQuest[];
   /** สุ่มภารกิจให้ผู้ใช้แต่ละคน: จำนวนภารกิจต่อรอบ (0 = แสดงทั้งหมด) — ภารกิจที่ไม่ได้ติ๊ก "รวมในการสุ่ม" แสดงเสมอ */
   questRandom: { DAILY: number; WEEKLY: number };
-  /** สไลด์โปสเตอร์หน้าเข้าสู่ระบบ (ว่าง = ใช้โปสเตอร์ตั้งต้นของ TEMBO) */
-  loginSlides: LoginSlide[];
-  /** เปลี่ยนสไลด์ทุกกี่วินาที */
-  loginSlideSeconds: number;
 }
-/** สไลด์หน้าเข้าสู่ระบบ: รูปโปสเตอร์แนวตั้ง 4:5 + คำบรรยายรูป (อ่านออกเสียงแทนข้อความในรูป) */
-export interface LoginSlide { id: string; imageUrl: string; alt: string }
-export const LOGIN_SLIDE_RULES = { MAX: 10, MIN_SECONDS: 3, MAX_SECONDS: 30, DEFAULT_SECONDS: 5 } as const;
-/** หน้าเข้าสู่ระบบ (สาธารณะ) */
-export interface LoginSlidesResponse { slides: LoginSlide[]; seconds: number }
 export interface CustomQuest { id: string; title: string; metric: QuestMetric; period: 'DAILY' | 'WEEKLY'; target: number; reward: number; enabled: boolean; random: boolean }
 export const QUEST_METRIC_LABEL: Record<QuestMetric, string> = {
   ACTIVE_TODAY: bi('Open TEMBO', 'เข้าแอป'),
@@ -1706,7 +1697,7 @@ export const PLATFORM_DEFAULTS: PlatformSettings = {
   freePostsPerMonth: 5, postFee: 50, minReward: 0, maxReward: 1000,
   supportTotalBudget: 5000, supportMaxPerPost: 500, supportMaxPerParticipant: 20,
   tutorFeePercent: 5, unverifiedCanPost: { survey: true, event: true, tutor: false }, quests: {},
-  customQuests: [], questRandom: { DAILY: 0, WEEKLY: 0 }, loginSlides: [], loginSlideSeconds: 5,
+  customQuests: [], questRandom: { DAILY: 0, WEEKLY: 0 },
 };
 const nonNeg = (max: number) => z.number().int().min(0).max(max);
 export const platformSettingsSchema = z.object({
@@ -1722,12 +1713,6 @@ export const platformSettingsSchema = z.object({
     target: z.number().int().min(1).max(10_000), reward: nonNeg(10_000), enabled: z.boolean(), random: z.boolean(),
   })).max(50).default([]),
   questRandom: z.object({ DAILY: nonNeg(20), WEEKLY: nonNeg(20) }).default({ DAILY: 0, WEEKLY: 0 }),
-  loginSlides: z.array(z.object({
-    id: z.string().trim().min(1).max(40),
-    imageUrl: coverUrlSchema,
-    alt: z.string().trim().min(1, bi('Describe the image', 'กรุณาใส่คำบรรยายรูป')).max(300),
-  })).max(LOGIN_SLIDE_RULES.MAX).default([]),
-  loginSlideSeconds: z.number().int().min(LOGIN_SLIDE_RULES.MIN_SECONDS).max(LOGIN_SLIDE_RULES.MAX_SECONDS).default(LOGIN_SLIDE_RULES.DEFAULT_SECONDS),
 }).refine((v) => v.minReward <= v.maxReward, { message: bi('Minimum reward must not exceed maximum', 'รางวัลต่ำสุดต้องไม่เกินสูงสุด'), path: ['minReward'] });
 
 /** สิทธิ์โพสต์ของผู้ใช้เดือนนี้ */

@@ -1,6 +1,5 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/prisma/prisma.service';
-import request from 'supertest';
 import { createTestApp, makeUser, resetDb } from './helpers';
 
 const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
@@ -85,16 +84,5 @@ describe('หน้าแอดมินใหม่', () => {
     // ภารกิจที่ไม่ได้อยู่ในชุดของผู้ใช้กดรับไม่ได้
     const hidden = ['d-visit', 'd-survey', 'd-save'].find((id) => !daily.includes(id));
     if (hidden) await u.agent.post(`/quests/${hidden}/claim`).expect((r) => expect([400, 404]).toContain(r.status));
-  });
-
-  it('สไลด์หน้าเข้าสู่ระบบ: ดูได้โดยไม่ต้องเข้าสู่ระบบ แอดมินตั้งรูปและเวลาได้', async () => {
-    const pub = () => request(app.getHttpServer()).get('/public/login-slides').expect(200);
-    expect((await pub()).body).toEqual({ slides: [], seconds: 5 });
-    const admin = await makeUser(app, { role: 'ADMIN' });
-    const cur = (await admin.agent.get('/admin/policy/settings')).body;
-    await admin.agent.put('/admin/policy/settings').send({ ...cur, loginSlides: [{ id: 's-1', imageUrl: 'http://x', alt: 'a' }] }).expect(400);
-    await admin.agent.put('/admin/policy/settings').send({ ...cur, loginSlideSeconds: 1 }).expect(400);
-    await admin.agent.put('/admin/policy/settings').send({ ...cur, loginSlides: [{ id: 's-1', imageUrl: 'https://example.com/p.webp', alt: 'โปสเตอร์' }], loginSlideSeconds: 8 }).expect(200);
-    expect((await pub()).body).toEqual({ slides: [{ id: 's-1', imageUrl: 'https://example.com/p.webp', alt: 'โปสเตอร์' }], seconds: 8 });
   });
 });

@@ -34,7 +34,7 @@ import { SocietyController, SocietyService } from './society/society';
 import { OfficialPostersController } from './users/official';
 import { PolicyService } from './policy/policy';
 import { RemindersController, RemindersService } from './feed/reminders';
-import { AdminPolicyController, PolicyController, PublicPolicyController } from './policy/policy.controller';
+import { AdminPolicyController, PolicyController } from './policy/policy.controller';
 import { AdminAdsController, AdsController, AdsService } from './ads/ads';
 
 @Controller('health')
@@ -48,7 +48,7 @@ class HealthController {
     JwtModule.registerAsync({ global: true, useFactory: () => ({ secret: config.jwtSecret }) }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
   ],
-  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController, OfficialPostersController, PolicyController, AdminPolicyController, PublicPolicyController, AdsController, AdminAdsController, RemindersController, ImagesController, TopupsController, AdminTopupsController, AdminSummaryController],
+  controllers: [HealthController, AuthController, UsersController, SurveysController, AdminController, EventsController, AdminEventsController, FeedController, NotificationsController, RewardsController, AdminRewardsController, AdminCoinsController, FormHookController, DraftsController, EventDraftsController, TutorDraftsController, QuestsController, ChatController, AdminReportsController, TutorsController, BookingsController, AdminTutorController, SocietyController, OfficialPostersController, PolicyController, AdminPolicyController, AdsController, AdminAdsController, RemindersController, ImagesController, TopupsController, AdminTopupsController, AdminSummaryController],
   providers: [
     { provide: APP_GUARD, useClass: ClientThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: LangInterceptor },
