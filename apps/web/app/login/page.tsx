@@ -80,15 +80,18 @@ function Login() {
   const at = signup ? (step === 'code' ? 1 : 0) : step === 'email' ? 0 : step === 'password' ? 1 : 2;
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      {/* ฝั่งซ้าย: โปสเตอร์เต็มพื้นที่ครึ่งจอ ตาม Figma (Auth – Sign In › Poster (left half)) */}
-      <div className="relative hidden overflow-hidden bg-primary lg:sticky lg:top-0 lg:block lg:h-screen">
+    <div className="flex min-h-screen">
+      {/*
+        ฝั่งซ้าย: โปสเตอร์เห็นครบทั้งรูป (สัดส่วน 4:5) — กว้าง = ความสูงจอ × 4/5 แต่ไม่เกินครึ่งจอ ฝั่งขวาขยายรับพื้นที่ที่เหลือ
+        จอแคบกว่า 8:5 รูปชิดล่าง ด้านบนเติมสีฟ้าเดียวกับขอบบนของโปสเตอร์ จึงไม่เห็นรอยต่อ
+      */}
+      <div className="relative hidden w-[min(80vh,50vw)] shrink-0 overflow-hidden bg-gradient-to-r from-[#7372F6] to-[#827CF7] lg:sticky lg:top-0 lg:block lg:h-screen">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/login-poster.webp" fetchPriority="high"
           alt={t('Every opportunity for CMU students, in one place. Discover surveys, research, events and new opportunities easily on TEMBO.', 'ทุกโอกาสของชาว มช. อยู่ในที่เดียว ค้นพบแบบสอบถาม งานวิจัย กิจกรรม และโอกาสใหม่ ๆ ได้ง่าย ๆ ใน TEMBO')}
-          className="absolute inset-0 size-full object-cover object-[50%_35%]" />
+          className="absolute inset-0 size-full object-contain object-bottom" />
       </div>
-      <div className="flex items-center justify-center px-4 py-12">
+      <div className="flex min-w-0 flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-6">
           <div className="ml-auto w-56"><LanguageSwitch compact /></div>
           <div className="flex flex-col items-center gap-2 text-center">
