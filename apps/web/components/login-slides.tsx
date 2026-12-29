@@ -16,7 +16,8 @@ export const DEFAULT_LOGIN_SLIDES: LoginSlide[] = [{
 /**
  * สไลด์โปสเตอร์ของหน้าเข้าสู่ระบบ: เปลี่ยนเองทุก N วินาที (แอดมินตั้งได้ ค่าเริ่ม 5)
  * หยุดเมื่อเอาเมาส์วาง/โฟกัส/สลับแท็บ หรือกดปุ่มหยุด
- * รูปเต็มพื้นที่โดยรักษาสัดส่วน (จอที่สัดส่วนใกล้โปสเตอร์ตัดขอบเล็กน้อย · จอที่ต่างมากแสดงทั้งรูป เติมขอบด้วยรูปเดียวกันแบบเบลอ เพื่อไม่ให้ข้อความในโปสเตอร์ถูกตัด)
+ * ยึดความกว้างของรูปเป็นหลัก (รักษาสัดส่วน): กรอบสูงกว่ารูป → เต็มกว้าง เติมบน-ล่างด้วยรูปเดียวกันแบบเบลอ
+ * กรอบเตี้ยกว่ารูป → เต็มกว้าง ตัดส่วนบน-ล่างออก (ตัดด้านล่างมากกว่า เพราะเป็นพื้นว่างใต้ข้อความ)
  */
 export function LoginSlides({ variant }: { variant: 'panel' | 'card' }) {
   const { t } = useT();
@@ -61,7 +62,7 @@ export function LoginSlides({ variant }: { variant: 'panel' | 'card' }) {
       {slides.map((s, k) => (
         // eslint-disable-next-line @next/next/no-img-element
         <img key={s.id} src={s.imageUrl} alt={s.alt} aria-hidden={k !== i} fetchPriority={k === 0 ? 'high' : 'low'} loading={k === 0 ? 'eager' : 'lazy'}
-          className={cx('absolute inset-0 size-full transition-opacity duration-700 motion-reduce:transition-none', variant === 'panel' ? 'object-contain [@media(min-aspect-ratio:3/2)_and_(max-aspect-ratio:5/3)]:object-cover' : 'object-cover', k === i ? 'opacity-100' : 'opacity-0')} />
+          className={cx('absolute inset-0 size-full transition-opacity duration-700 motion-reduce:transition-none', variant === 'panel' ? 'object-contain [@media(min-aspect-ratio:8/5)]:object-cover [@media(min-aspect-ratio:8/5)]:object-[50%_38%]' : 'object-cover', k === i ? 'opacity-100' : 'opacity-0')} />
       ))}
       <p className="sr-only" aria-live={running ? 'off' : 'polite'}>{many ? t(`Slide ${i + 1} of ${slides.length}`, `สไลด์ ${i + 1} จาก ${slides.length}`) : ''}</p>
       {many && (
