@@ -5,10 +5,11 @@ import { api, post } from '@/lib/api';
 import { CoverField } from '@/components/image/cover-field';
 import { Button, ErrorText, fmtDate, Modal } from '@/components/ui';
 import { useT } from '@/lib/i18n';
+import { LoginSlidesAdmin } from './login-slides';
 import { field, FieldLabel, LinkBtn, PageHead, Panel, Pills, StatusPill, Table, td } from '../ui';
 
 type Variant = 'TOP' | 'SIDE' | 'FEATURED';
-type Tab = 'banner' | 'featured';
+type Tab = 'banner' | 'featured' | 'login';
 const dtLocal = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const blank = (v: Variant) => ({
   title: '', body: '', advertiser: v === 'TOP' ? 'TEMBO' : '', imageUrl: '', linkUrl: '', targetType: 'EVENT' as 'SURVEY' | 'EVENT' | 'TUTOR', targetId: '',
@@ -52,8 +53,9 @@ export default function AdsPage() {
   return (
     <>
       <PageHead title={t('Ads', 'โฆษณา')} subtitle={t('Every ad shows a “Sponsored” label. Payments are agreed outside the app and recorded here.', 'ทุกชิ้นมีป้าย "ได้รับการสนับสนุน" · การชำระเงินตกลงนอกระบบ และบันทึกไว้ที่นี่')} />
-      <Pills label={t('Ad type', 'ประเภทโฆษณา')} value={tab} onChange={(k) => { setTab(k); setEditing(null); }} items={[['banner', t('Banners', 'แบนเนอร์')], ['featured', t('Featured posts (pinned)', 'โพสต์แนะนำ (ปักหมุด)')]]} />
+      <Pills label={t('Ad type', 'ประเภทโฆษณา')} value={tab} onChange={(k) => { setTab(k); setEditing(null); }} items={[['banner', t('Banners', 'แบนเนอร์')], ['featured', t('Featured posts (pinned)', 'โพสต์แนะนำ (ปักหมุด)')], ['login', t('Sign-in page slides', 'สไลด์หน้าเข้าสู่ระบบ')]]} />
       <ErrorText>{error}</ErrorText>
+      {tab === 'login' ? <LoginSlidesAdmin /> : <>
       {tab === 'banner' ? (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <AdCard key={`TOP-${editFor('TOP')?.id ?? 'new'}`} variant="TOP" editing={editFor('TOP')} onDone={() => { setEditing(null); load(); }} />
@@ -80,6 +82,7 @@ export default function AdsPage() {
           })}
         </Table>
       </Panel>
+      </>}
       {removing && (
         <Modal label={t('Delete ad', 'ลบโฆษณา')} onClose={() => setRemoving(null)}>
           <h3 className="text-lg font-extrabold">{t(`Delete "${removing.title}"?`, `ลบ "${removing.title}"?`)}</h3>
