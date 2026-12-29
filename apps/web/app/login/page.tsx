@@ -6,7 +6,6 @@ import type { AuthMode, MeResponse, RequestOtpResponse } from '@tembo/shared';
 import { PasswordInput } from '@/components/password-fields';
 import { post } from '@/lib/api';
 import { setupPath } from '@/lib/setup';
-import { ClipboardList, Coins, ShieldCheck } from 'lucide-react';
 import { Button, Card, cx, ErrorText, Input, Logo, Spinner } from '@/components/ui';
 import { LanguageSwitch } from '@/components/shell';
 import { AuthProgress } from '@/components/auth-progress';
@@ -82,19 +81,12 @@ function Login() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
-      <div className="relative hidden overflow-hidden bg-primary p-12 text-primary-foreground lg:flex lg:flex-col lg:justify-between">
-        <div aria-hidden className="absolute -top-24 -right-20 size-96 rounded-full bg-primary-foreground/10" />
-        <div aria-hidden className="absolute -bottom-32 left-10 size-72 rounded-full bg-primary-foreground/5" />
-        <span className="relative w-fit rounded-2xl bg-white px-4 py-2"><Logo size="md" /></span>
-        <div className="relative space-y-6">
-          <h1 className="text-4xl leading-tight font-extrabold">{t('Research surveys and campus events', 'แบบสอบถามงานวิจัยและกิจกรรม')}<br />{t('for CMU, all in one place', 'ของชาว มช. ในที่เดียว')}</h1>
-          <ul className="space-y-3 text-sm opacity-90 [&_svg]:size-5">
-            <li className="flex items-center gap-3"><ClipboardList />{t('Answer research surveys and earn Coin instantly', 'ตอบแบบสอบถามงานวิจัย รับเหรียญทันที')}</li>
-            <li className="flex items-center gap-3"><Coins />{t('Use Coin to post your own survey and find participants faster', 'ใช้เหรียญโพสต์แบบสอบถามของตัวเอง หาคนตอบได้เร็วขึ้น')}</li>
-            <li className="flex items-center gap-3"><ShieldCheck />{t('Rewards are locked in escrow before a survey opens, so every payout is guaranteed', 'รางวัลถูกพักไว้ก่อนเปิดรับ จ่ายจริงทุกครั้ง')}</li>
-          </ul>
-        </div>
-        <p className="relative text-xs opacity-70">{t('Coin can only be used inside TEMBO and can’t be cashed out.', 'เหรียญใช้ภายในแพลตฟอร์มเท่านั้น แลกคืนเป็นเงินไม่ได้')}</p>
+      {/* ฝั่งซ้าย: โปสเตอร์เต็มพื้นที่ครึ่งจอ ตาม Figma (Auth – Sign In › Poster (left half)) */}
+      <div className="relative hidden overflow-hidden bg-primary lg:sticky lg:top-0 lg:block lg:h-screen">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/login-poster.webp" fetchPriority="high"
+          alt={t('Every opportunity for CMU students, in one place. Discover surveys, research, events and new opportunities easily on TEMBO.', 'ทุกโอกาสของชาว มช. อยู่ในที่เดียว ค้นพบแบบสอบถาม งานวิจัย กิจกรรม และโอกาสใหม่ ๆ ได้ง่าย ๆ ใน TEMBO')}
+          className="absolute inset-0 size-full object-cover object-[50%_35%]" />
       </div>
       <div className="flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-6">
