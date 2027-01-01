@@ -7,6 +7,7 @@ import type { Prisma } from '@tembo/db';
 import { AuthGuard, AuthUser, CurrentUser } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
 import { NotificationsService } from '../notifications/notifications';
+import { related } from '../common/relations';
 import { PrismaService } from '../prisma/prisma.service';
 
 const userSelect = { id: true, displayName: true, faculty: true, major: true, studyYear: true, cmuVerifiedAt: true, lastSeenAt: true, interests: true, skills: true, bio: true, discoverable: true } as const;
@@ -120,12 +121,14 @@ export class SocietyService {
     return out.sort((a, b) => Number(a.p.relation === 'FRIENDS') - Number(b.p.relation === 'FRIENDS') || b.score - a.score).slice(0, 50).map((x) => x.p);
   }
 
-  async profile(me: string, id: string): Promise<SocietyProfile> {
+  async profile(me: string, id: string, role: AuthUser['role'] = 'MEMBER'): Promise<SocietyProfile> {
     const blocked = await this.blockedIds(me);
     const block = await this.prisma.userBlock.findFirst({ where: { blockerId: id, blockedId: me } });
     if (block) throw new NotFoundException(NOT_FOUND);
     const u = await this.prisma.user.findUnique({ where: { id }, select: userSelect });
     if (!u || !u.displayName) throw new NotFoundException(NOT_FOUND);
+    // ซ่อนโปรไฟล์: เห็นได้เฉพาะตัวเอง คนที่รู้จักกันแล้ว (เพื่อน/ห้องแชท/เคยจองติว) หรือแอดมิน
+    if (!u.discoverable && id !== me && role !== 'ADMIN' && !(await related(this.prisma, me, id))) throw new NotFoundException(NOT_FOUND);
     const v = await this.viewer(me);
     const mine = await this.friendRows(me);
     const f = mine.find((x) => this.otherId(x, me) === id);
@@ -177,6 +180,12 @@ export class SocietyService {
     if ((await this.blockedIds(me)).has(userId)) throw new ForbiddenException(bi('You can’t add this person', 'เพิ่มผู้ใช้นี้เป็นเพื่อนไม่ได้'));
     const key = this.pair(me, userId);
     const f = await this.prisma.friendship.findUnique({ where: { aId_bId: key } });
+    const accepting = f?.status === 'PENDING' && f.requestedById !== me;
+    if (!accepting) {
+      // คำขอเป็นเพื่อนใหม่: เฉพาะผู้ยืนยันอีเมล มช. (รับคำขอที่คนอื่นส่งมาได้เสมอ)
+      if (!self.cmuVerifiedAt) throw new ForbiddenException(bi('Verify your @cmu.ac.th email to add friends', 'ยืนยันอีเมล @cmu.ac.th ก่อนส่งคำขอเป็นเพื่อน'));
+      if (!other.discoverable && !(await related(this.prisma, me, userId))) throw new NotFoundException(NOT_FOUND);
+    }
     const notify = () => this.notifications.notify(this.prisma, [userId], {
       type: 'FRIEND_REQUEST', title: bi('New friend request', 'มีคำขอเป็นเพื่อนใหม่'),
       body: bi(`${self.displayName ?? 'Someone'} wants to connect${message ? `: “${message}”` : ''}`, `${self.displayName ?? 'มีคน'} อยากเป็นเพื่อนกับคุณ${message ? `: “${message}”` : ''}`), link: `/society/u/${me}`,
@@ -278,7 +287,7 @@ export class SocietyController {
   friends(@CurrentUser() u: AuthUser) { return this.society.friends(u.id); }
 
   @Get('users/:id')
-  profile(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.society.profile(u.id, id); }
+  profile(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.society.profile(u.id, id, u.role); }
 
   @Delete('friends/:userId')
   unfriend(@CurrentUser() u: AuthUser, @Param('userId') id: string) { return this.society.unfriend(u.id, id); }

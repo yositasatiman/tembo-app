@@ -19,7 +19,10 @@ describe('Reminder (คอลัมน์ขวา)', () => {
       await admin.agent.post(`/admin/events/${ev.id}/review`).send({ approve: true }).expect(200);
       return ev;
     };
-    const far = await mk('Open House', 24 * 3 + 2);
+    // อีก 3 วันตามปฏิทินไทย เวลา 12:00 (ไม่ขึ้นกับเวลาที่รันเทสต์ — ถ้าใช้ +74 ชม. ตอนดึกจะข้ามไปวันที่ 4)
+    const bkk = new Date(Date.now() + 7 * 3_600_000);
+    const noon3 = Date.UTC(bkk.getUTCFullYear(), bkk.getUTCMonth(), bkk.getUTCDate() + 3, 12) - 7 * 3_600_000;
+    const far = await mk('Open House', (noon3 - Date.now()) / 3_600_000);
     const soon = await mk('Night Market', 5, 1);
     const u = await makeUser(app);
     const other = await makeUser(app);

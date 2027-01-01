@@ -8,6 +8,7 @@ import {
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
 import { ZodPipe } from '../common/zod.pipe';
 import { NotificationsService } from '../notifications/notifications';
+import { related, sharesBooking } from '../common/relations';
 import { PrismaService } from '../prisma/prisma.service';
 import { TutorsService } from '../tutors/tutors.service';
 
@@ -58,7 +59,8 @@ export class ChatService {
     const hide = [me, ...blocks.map((b) => (b.blockerId === me ? b.blockedId : b.blockerId))];
     const rows = await this.prisma.user.findMany({
       where: {
-        id: { notIn: hide }, displayName: { not: null },
+        // ไม่ค้นเจอคนที่ซ่อนโปรไฟล์ (ทั้งจากชื่อและอีเมล)
+        id: { notIn: hide }, displayName: { not: null }, discoverable: true,
         OR: [{ displayName: { contains: term, mode: 'insensitive' } }, ...(term.includes('@') ? [{ email: term.toLowerCase() }, { cmuEmail: term.toLowerCase() }] : [])],
       },
       select: userSelect, orderBy: { displayName: 'asc' }, take: 20,
@@ -66,15 +68,17 @@ export class ChatService {
     return rows.map((u) => this.chatUser(u));
   }
 
-  async profile(me: string, otherId: string): Promise<ChatProfile> {
+  async profile(me: string, otherId: string, role: AuthUser['role'] = 'MEMBER'): Promise<ChatProfile> {
     if (otherId === me) throw new BadRequestException(bi('This is you', 'นี่คือบัญชีของคุณเอง'));
     const [u, mine] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: otherId }, select: userSelect }),
+      this.prisma.user.findUnique({ where: { id: otherId }, select: { ...userSelect, discoverable: true } }),
       this.prisma.user.findUnique({ where: { id: me }, select: { interests: true } }),
     ]);
     if (!u) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
     const b = await this.blocked(me, otherId);
     if (b.byOther) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
+    // คนที่ซ่อนโปรไฟล์: เห็นได้เฉพาะคนที่รู้จักกันแล้ว (เพื่อน/ห้องแชท/เคยจองติว) หรือแอดมิน
+    if (!u.discoverable && role !== 'ADMIN' && !(await related(this.prisma, me, otherId))) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
     const c = await this.prisma.conversation.findUnique({ where: { aId_bId: this.pair(me, otherId) } });
     const visible = c && !(c.status === 'DECLINED' && c.requestedById !== me);
     return {
@@ -98,6 +102,14 @@ export class ChatService {
 
     const key = this.pair(me, otherId);
     const existing = await this.prisma.conversation.findUnique({ where: { aId_bId: key } });
+    // ตอบ/ต่อห้องที่มีอยู่แล้ว หรืออีกฝ่ายเป็นคนทักมาก่อน = ไม่ใช่การเริ่มทักคนแปลกหน้า
+    const replying = !!existing && (existing.status === 'ACCEPTED' || existing.requestedById !== me);
+    // คนที่ซ่อนโปรไฟล์: ส่งคำขอได้เฉพาะคนที่รู้จักกันแล้ว
+    if (!other.discoverable && !replying && !(await related(this.prisma, me, otherId))) throw new NotFoundException(bi('User not found', 'ไม่พบผู้ใช้'));
+    // ยังไม่ยืนยันอีเมล มช. (เช่น ติวเตอร์ภายนอก): ทักได้เฉพาะคนที่เคยจองติวกัน หรือตอบคำขอที่อีกฝ่ายส่งมาก่อน — กันบัญชีสแปมไล่ทักนักศึกษา
+    if (!self.cmuVerifiedAt && !replying && !(await sharesBooking(this.prisma, me, otherId))) {
+      throw new ForbiddenException(bi('Verify your @cmu.ac.th email to start new chats. You can still reply to people who message you and chat with your tutoring bookings.', 'ยืนยันอีเมล @cmu.ac.th ก่อนเริ่มแชทใหม่ · ยังตอบคนที่ทักมาก่อน และแชทกับคู่จองติวได้'));
+    }
     const notifyRequest = (id: string) => this.notifications.notify(this.prisma, [otherId], {
       type: 'CHAT_REQUEST', title: bi('New chat request', 'มีคำขอแชทใหม่'),
       body: bi(`${self.displayName ?? 'Someone'} wants to chat with you`, `${self.displayName ?? 'มีคน'} อยากคุยกับคุณ`), link: `/chat/${id}`,
@@ -380,7 +392,7 @@ export class ChatController {
   users(@CurrentUser() u: AuthUser, @Query('q') q?: string) { return this.chat.searchUsers(u.id, q ?? ''); }
 
   @Get('users/:id')
-  profile(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.chat.profile(u.id, id); }
+  profile(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.chat.profile(u.id, id, u.role); }
 
   @Post('users/:id/block')
   @HttpCode(200)

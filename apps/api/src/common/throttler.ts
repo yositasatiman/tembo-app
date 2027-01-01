@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { ThrottlerException, ThrottlerGuard } from '@nestjs/throttler';
 import { bi } from '@tembo/shared';
 import { ACCESS_COOKIE } from './auth';
@@ -6,18 +7,17 @@ import { ACCESS_COOKIE } from './auth';
 /**
  * นับโควตาต่อผู้ใช้ (จาก access token) ถ้าล็อกอินอยู่ ไม่อย่างนั้นนับต่อ IP
  * — บนเซิร์ฟเวอร์จริงคำขอทุกอันผ่าน proxy ของ Vercel ถ้านับต่อ IP อย่างเดียวผู้ใช้ทุกคนจะใช้โควตาร่วมกัน
- * (อ่าน sub จาก token โดยไม่ตรวจลายเซ็น — ใช้แค่เป็นกุญแจนับ ไม่ได้ใช้ยืนยันตัวตน)
+ * ตรวจลายเซ็น token ก่อนใช้ sub เป็นกุญแจนับ — token ปลอม/หมดอายุ นับตาม IP (กันการปลอม sub เพื่อเลี่ยงโควตา)
  */
 @Injectable()
 export class ClientThrottlerGuard extends ThrottlerGuard {
+  @Inject(JwtService) private readonly jwt!: JwtService;
+
   protected async getTracker(req: Record<string, any>): Promise<string> {
     const token: string | undefined = req.cookies?.[ACCESS_COOKIE];
-    const payload = token?.split('.')[1];
-    if (payload) {
-      try {
-        const sub = JSON.parse(Buffer.from(payload, 'base64url').toString()).sub;
-        if (typeof sub === 'string') return `u:${sub}`;
-      } catch { /* token เสีย → ใช้ IP */ }
+    if (token) {
+      const p = await this.jwt.verifyAsync<{ sub?: string; typ?: string }>(token).catch(() => null);
+      if (p && !p.typ && typeof p.sub === 'string') return `u:${p.sub}`;
     }
     return `ip:${req.ip}`;
   }

@@ -308,12 +308,16 @@ model Session {
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// SHA-256 ของ refresh token (ไม่เก็บ token จริง)
   refreshTokenHash String    @unique
+  /// เซสชันเดียวกันที่หมุน refresh token ต่อกันมาใช้ familyId เดียวกัน — access token ผูกกับ familyId
+  /// ออกจากระบบ / เปลี่ยนรหัสผ่าน = ยกเลิกเซสชันล่าสุดของ family → access token ที่ออกไปแล้วใช้ไม่ได้ทันที
+  familyId         String?
   userAgent        String?
   expiresAt        DateTime
   revokedAt        DateTime?
   createdAt        DateTime  @default(now())
 
   @@index([userId])
+  @@index([familyId, revokedAt])
 }
 
 model Wallet {

@@ -46,8 +46,9 @@ export class AuthController {
   @HttpCode(200)
   @UseGuards(AuthGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  async setPassword(@CurrentUser() u: AuthUser, @Body(new ZodPipe(setPasswordSchema)) body: z.output<typeof setPasswordSchema>) {
-    await this.auth.setPassword(u.id, body.password, body.currentPassword);
+  async setPassword(@CurrentUser() u: AuthUser, @Req() req: Request, @Body(new ZodPipe(setPasswordSchema)) body: z.output<typeof setPasswordSchema>) {
+    // เปลี่ยนรหัสผ่าน: ออกจากระบบเครื่องอื่นทั้งหมด เครื่องนี้ใช้ต่อได้
+    await this.auth.setPassword(u.id, body.password, body.currentPassword, await this.auth.familyOf(req.cookies?.[ACCESS_COOKIE]));
     return this.users.me(u.id);
   }
 
@@ -62,7 +63,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(200)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    await this.auth.logout(req.cookies?.[REFRESH_COOKIE]);
+    await this.auth.logout(req.cookies?.[REFRESH_COOKIE], await this.auth.familyOf(req.cookies?.[ACCESS_COOKIE]));
     res.clearCookie(ACCESS_COOKIE, cookieBase());
     res.clearCookie(REFRESH_COOKIE, cookieBase());
     return { ok: true };

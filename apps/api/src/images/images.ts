@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { bi, IMAGE_RULES, UploadedImage } from '@tembo/shared';
 import type { Request, Response } from 'express';
 import sharp from 'sharp';
-import { ACCESS_COOKIE, AuthGuard, AuthUser, CurrentUser } from '../common/auth';
+import { ACCESS_COOKIE, AuthGuard, AuthUser, CurrentUser, verifyAccessToken } from '../common/auth';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** ชนิดไฟล์ที่ยอมรับ (ตรวจจากเนื้อไฟล์จริงด้วย sharp ไม่เชื่อ Content-Type อย่างเดียว) */
@@ -57,7 +57,7 @@ export class ImagesService {
 
 @Controller('images')
 export class ImagesController {
-  constructor(private readonly images: ImagesService, private readonly jwt: JwtService) {}
+  constructor(private readonly images: ImagesService, private readonly jwt: JwtService, private readonly prisma: PrismaService) {}
 
   /** body = ไฟล์รูปดิบ (Content-Type: image/*) — ดู express.raw ใน main.ts */
   @Post()
@@ -74,7 +74,8 @@ export class ImagesController {
     const img = await this.images.get(id);
     if (img.kind === 'SLIP') {
       // สลิปโอนเงิน: เจ้าของหรือแอดมินเท่านั้น (คนอื่นเห็นเหมือนไม่มีรูปนี้)
-      const viewer = await this.jwt.verifyAsync<{ sub: string; role: string }>(req.cookies?.[ACCESS_COOKIE] ?? '').catch(() => null);
+      const u = await verifyAccessToken(this.jwt, this.prisma, req.cookies?.[ACCESS_COOKIE]);
+      const viewer = u ? { sub: u.id, role: u.role } : null;
       if (!viewer || (viewer.sub !== img.ownerId && viewer.role !== 'ADMIN')) throw new NotFoundException(bi('Image not found', 'ไม่พบรูป'));
     }
     res.setHeader('Content-Type', img.mime);

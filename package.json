@@ -13,5 +13,8 @@
     "test": "pnpm --filter @tembo/api test",
     "typecheck": "pnpm -r typecheck",
     "db:make-admin": "pnpm --filter @tembo/db make-admin"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

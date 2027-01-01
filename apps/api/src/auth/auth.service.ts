@@ -33,6 +33,15 @@ export class AuthService {
   async requestLoginOtp(email: string, password?: string, reset?: boolean, mode?: AuthMode): Promise<RequestOtpResponse> {
     const user = await this.prisma.user.findUnique({ where: { email }, select: { id: true, passwordHash: true, passwordFails: true, passwordLockedUntil: true } });
     const sent = { otpSent: true, expiresInMin: config.otp.ttlMin, resendInSec: config.otp.resendCooldownSec };
+    // ไม่ระบุโหมด (API รุ่นเก่า — หน้าเว็บส่งโหมดเสมอ): ตอบเหมือนกันทุกกรณีเพื่อไม่ให้เดาได้ว่าอีเมลไหนมีบัญชี
+    // อีเมลใหม่/บัญชีที่ยังไม่มีรหัสผ่าน ยังได้รหัสทางอีเมลตามเดิม แต่คำตอบไม่บอก · ใส่รหัสผ่านกับอีเมลที่ไม่มีบัญชี = "อีเมลหรือรหัสผ่านไม่ถูกต้อง"
+    if (!mode && !reset) {
+      if (!password) {
+        if (!user?.passwordHash) await this.otp.issue('LOGIN', email);
+        return { needsPassword: true, otpSent: false };
+      }
+      if (!user) throw new UnauthorizedException(bi('Wrong email or password', 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'));
+    }
     // สมัครใหม่: อีเมลที่มีบัญชีแล้วสมัครซ้ำไม่ได้
     if (mode === 'signup') {
       if (user) throw new ConflictException(bi('This email already has an account. Please sign in instead.', 'อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบแทน'));
@@ -73,13 +82,23 @@ export class AuthService {
   }
 
   /** ตั้ง/เปลี่ยนรหัสผ่าน — ถ้ามีรหัสเดิมต้องยืนยันรหัสเดิม */
-  async setPassword(userId: string, password: string, currentPassword?: string) {
+  async setPassword(userId: string, password: string, currentPassword?: string, keepFamily?: string) {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, passwordHash: true, passwordFails: true, passwordLockedUntil: true } });
     if (u.passwordHash) {
       if (!currentPassword) throw new BadRequestException(bi('Enter your current password', 'กรอกรหัสผ่านปัจจุบัน'));
       await this.checkPassword(u, currentPassword);
     }
     await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await hashPassword(password), passwordSetAt: new Date(), passwordFails: 0, passwordLockedUntil: null } });
+    // เปลี่ยนรหัสผ่าน (ไม่ใช่ตั้งครั้งแรก): ออกจากระบบทุกเครื่อง ยกเว้นเครื่องที่กำลังใช้อยู่ (ถ้าระบุ)
+    if (u.passwordHash) await this.revokeAll(userId, keepFamily);
+  }
+
+  /** ยกเลิกทุกเซสชันของผู้ใช้ (ยกเว้น family ที่ระบุ) → refresh token และ access token เดิมใช้ไม่ได้ทันที */
+  async revokeAll(userId: string, keepFamily?: string) {
+    await this.prisma.session.updateMany({
+      where: { userId, revokedAt: null, ...(keepFamily ? { NOT: { familyId: keepFamily } } : {}) },
+      data: { revokedAt: new Date() },
+    });
   }
 
   /** ยืนยัน OTP → หาผู้ใช้หรือสร้างบัญชีใหม่ (พร้อมกระเป๋าและโบนัสสมัคร) → ออก token */
@@ -96,6 +115,8 @@ export class AuthService {
     // ลืมรหัสผ่าน: ยืนยันอีเมลแล้ว → ล้างรหัสเดิม และบังคับตั้งรหัสใหม่หลังเข้าสู่ระบบ
     if (existing?.passwordHash && opts.reset) {
       await this.prisma.user.update({ where: { id: existing.id }, data: { passwordHash: null, passwordSetAt: null, passwordFails: 0, passwordLockedUntil: null } });
+      // รีเซ็ตรหัสผ่าน = อาจถูกขโมยบัญชี → ออกจากระบบทุกเครื่อง
+      await this.revokeAll(existing.id);
     }
     let user = await this.prisma.user.findUnique({ where: { email } });
     let isNew = false;
@@ -154,17 +175,19 @@ export class AuthService {
     throw new Error('Could not generate referral code');
   }
 
-  async issueSession(user: Pick<User, 'id' | 'role'>, userAgent?: string): Promise<IssuedTokens> {
+  async issueSession(user: Pick<User, 'id' | 'role'>, userAgent?: string, familyId?: string, db: Prisma.TransactionClient = this.prisma): Promise<IssuedTokens> {
     const refreshToken = randomBytes(32).toString('base64url');
-    await this.prisma.session.create({
+    const fid = familyId ?? randomBytes(16).toString('base64url');
+    await db.session.create({
       data: {
         userId: user.id,
+        familyId: fid,
         refreshTokenHash: sha256(refreshToken),
         userAgent: userAgent?.slice(0, 255),
         expiresAt: new Date(Date.now() + config.refreshTokenTtlDays * 86_400_000),
       },
     });
-    const accessToken = await this.jwt.signAsync({ sub: user.id, role: user.role }, { expiresIn: config.accessTokenTtlSec });
+    const accessToken = await this.jwt.signAsync({ sub: user.id, role: user.role, fid }, { expiresIn: config.accessTokenTtlSec });
     return { accessToken, refreshToken };
   }
 
@@ -180,13 +203,29 @@ export class AuthService {
       throw new UnauthorizedException(bi('Please log in again', 'กรุณาเข้าสู่ระบบใหม่'));
     }
     if (session.expiresAt.getTime() < Date.now()) throw new UnauthorizedException(bi('Your session has expired', 'เซสชันหมดอายุ'));
-    const revoked = await this.prisma.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: new Date() } });
-    if (revoked.count !== 1) throw new UnauthorizedException(bi('Please log in again', 'กรุณาเข้าสู่ระบบใหม่'));
-    return this.issueSession(session.user, userAgent);
+    // หมุน token: ยกเลิกอันเดิม + ออกอันใหม่ใน family เดิมในธุรกรรมเดียว (access token ที่ใช้อยู่ไม่หลุดระหว่างหมุน)
+    return this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: new Date() } });
+      if (revoked.count !== 1) throw new UnauthorizedException(bi('Please log in again', 'กรุณาเข้าสู่ระบบใหม่'));
+      return this.issueSession(session.user, userAgent, session.familyId ?? session.id, tx);
+    });
   }
 
-  async logout(refreshToken: string | undefined) {
-    if (!refreshToken) return;
-    await this.prisma.session.updateMany({ where: { refreshTokenHash: sha256(refreshToken), revokedAt: null }, data: { revokedAt: new Date() } });
+  /** ออกจากระบบ: ยกเลิกเซสชันนี้ทั้ง family (ใช้ refresh token หรือ familyId จาก access token) */
+  async logout(refreshToken: string | undefined, familyId?: string) {
+    const fromRt = refreshToken ? await this.prisma.session.findUnique({ where: { refreshTokenHash: sha256(refreshToken) }, select: { id: true, familyId: true, userId: true } }) : null;
+    const fid = fromRt ? fromRt.familyId ?? fromRt.id : familyId;
+    const or: Prisma.SessionWhereInput[] = [];
+    if (fromRt) or.push({ id: fromRt.id });
+    if (fid) or.push({ familyId: fid });
+    if (!or.length) return;
+    await this.prisma.session.updateMany({ where: { OR: or, revokedAt: null }, data: { revokedAt: new Date() } });
+  }
+
+  /** familyId จาก access token (ใช้ตอนออกจากระบบ/เปลี่ยนรหัสผ่าน) — ไม่ตรวจว่ายังใช้ได้ */
+  async familyOf(accessToken: string | undefined): Promise<string | undefined> {
+    if (!accessToken) return undefined;
+    const p = await this.jwt.verifyAsync<{ fid?: string }>(accessToken).catch(() => null);
+    return typeof p?.fid === 'string' ? p.fid : undefined;
   }
 }

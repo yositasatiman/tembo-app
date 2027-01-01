@@ -76,7 +76,8 @@ function Request({ userId }: { userId: string }) {
             <div>
               <p className="inline-flex items-center gap-1.5 text-xl font-extrabold">{u.name}{u.verified && <VerifiedBadge size={20} />}</p>
               <p className="text-xs text-muted-foreground">{userLine({ ...u, online: false }, t, p, lang) || t('TEMBO member', 'สมาชิก TEMBO')}</p>
-              {u.verified && <p className="mt-1 text-xs font-bold text-[#1d9bf0]">{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>}
+              {u.verified ? <p className="mt-1 text-xs font-bold text-[#1d9bf0]">{t('Verified CMU student', 'ยืนยันตัวตน มช. แล้ว')}</p>
+                : <p className="mt-1 text-xs font-bold text-muted-foreground">{t('External user · not a verified CMU account', 'ผู้ใช้ภายนอก · ยังไม่ยืนยันอีเมล มช.')}</p>}
             </div>
             {u.sharedInterests.length > 0 && (
               <div className="space-y-1.5 rounded-2xl bg-lavender-soft/70 p-3 text-left">

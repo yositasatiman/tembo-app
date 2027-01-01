@@ -759,7 +759,9 @@ export class SurveysService implements OnModuleInit, OnModuleDestroy {
   async csv(id: string, viewer: { id: string; role: string }, lang: Lang = 'en') {
     const s = await this.ownedWithResponses(id, viewer);
     const esc = (v: unknown) => {
-      const str = v === null || v === undefined ? '' : String(v);
+      let str = v === null || v === undefined ? '' : String(v);
+      // กัน CSV/Formula Injection: ข้อความที่ขึ้นต้นด้วย = + - @ แท็บ หรือ CR จะถูก Excel/Sheets ตีความเป็นสูตร → เติม ' นำหน้า (ตัวเลขติดลบปกติไม่แตะ)
+      if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) str = `'${str}`;
       return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
     };
     const ext = s.mode === 'EXTERNAL';

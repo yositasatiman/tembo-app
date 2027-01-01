@@ -78,7 +78,10 @@ export async function makeUser(app: INestApplication, opts: { cmu?: boolean; bal
       entries: [{ walletId: SYSTEM_WALLETS.MINT, delta: -balance }, { walletId: wallet.id, delta: balance }],
     }));
   }
-  const token = await app.get(JwtService).signAsync({ sub: user.id, role: user.role }, { expiresIn: 3600 });
+  // access token ผูกกับเซสชันจริง (ออกจากระบบ/เปลี่ยนรหัสผ่านแล้ว token ใช้ไม่ได้)
+  const fid = `f${n}-${Date.now()}`;
+  await prisma.session.create({ data: { userId: user.id, familyId: fid, refreshTokenHash: `test-${fid}`, expiresAt: new Date(Date.now() + 86_400_000) } });
+  const token = await app.get(JwtService).signAsync({ sub: user.id, role: user.role, fid }, { expiresIn: 3600 });
   const agent = request.agent(app.getHttpServer()).set('Cookie', `${ACCESS_COOKIE}=${token}; tembo_lang=${opts.lang ?? 'th'}`);
   return { user, wallet, agent };
 }

@@ -9,3 +9,6 @@ coverage
 .DS_Store
 .turbo
 next-env.d.ts
+playwright-report
+test-results
+evidence

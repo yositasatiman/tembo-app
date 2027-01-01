@@ -23,8 +23,14 @@ describe('Society', () => {
     expect(me).toMatchObject({ bio: 'ชอบดนตรี', major: 'Computer Engineering', skills: ['Python', 'Figma'], discoverable: false });
     const b = await person('Bob', ['ดนตรี']);
     expect((await b.agent.get('/society/people').expect(200)).body).toHaveLength(0);
-    // ยังเปิดโปรไฟล์ได้ถ้ามีลิงก์
-    expect((await b.agent.get(`/society/users/${a.user.id}`).expect(200)).body).toMatchObject({ name: 'Alice', bio: 'ชอบดนตรี', major: 'Computer Engineering' });
+    // ซ่อนโปรไฟล์: คนแปลกหน้าเปิดจากลิงก์ไม่ได้ ส่งคำขอก็ไม่ได้ · เจ้าของ/แอดมิน/คนที่รู้จักกันแล้วยังเห็น
+    await b.agent.get(`/society/users/${a.user.id}`).expect(404);
+    await b.agent.post('/society/requests').send({ userId: a.user.id }).expect(404);
+    expect((await a.agent.get(`/society/users/${a.user.id}`).expect(200)).body).toMatchObject({ name: 'Alice', bio: 'ชอบดนตรี', major: 'Computer Engineering' });
+    const admin = await makeUser(app, { role: 'ADMIN' });
+    await admin.agent.get(`/society/users/${a.user.id}`).expect(200);
+    await a.agent.post('/society/requests').send({ userId: b.user.id }).expect(200); // Alice เป็นฝ่ายขอ → Bob เห็นโปรไฟล์และรับได้
+    expect((await b.agent.get(`/society/users/${a.user.id}`).expect(200)).body).toMatchObject({ name: 'Alice', relation: 'INCOMING' });
   });
 
   it('หาเพื่อน: เรียงตามความสนใจที่ตรงกัน, ค้นหา, กรองคณะ/ชั้นปี, ไม่แสดงคนที่บล็อก', async () => {
@@ -48,7 +54,10 @@ describe('Society', () => {
     const c = await person('Carol', ['ดนตรี']);
     const unverified = await person('New', ['ดนตรี'], { cmu: false });
     const dan = await person('Dan', ['ดนตรี']);
-    await unverified.agent.post('/society/requests').send({ userId: dan.user.id }).expect(200);
+    // ยังไม่ยืนยัน มช. ส่งคำขอเป็นเพื่อนไม่ได้ แต่รับคำขอที่คนอื่นส่งมาได้
+    await unverified.agent.post('/society/requests').send({ userId: dan.user.id }).expect(403);
+    await dan.agent.post('/society/requests').send({ userId: unverified.user.id }).expect(200);
+    expect((await unverified.agent.post('/society/requests').send({ userId: dan.user.id }).expect(200)).body.relation).toBe('FRIENDS');
     await a.agent.post('/society/requests').send({ userId: a.user.id }).expect(400);
 
     const pr = (await a.agent.post('/society/requests').send({ userId: b.user.id, message: 'เจอกันที่ชมรม' }).expect(200)).body;
