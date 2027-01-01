@@ -40,6 +40,7 @@ export default function AdminOverviewPage() {
       <StatGrid>
         <Stat label={t('Coin top-ups', 'คำขอเติมเหรียญ')} value={summary?.topups} hint={t('Slips to check', 'สลิปรอตรวจ')} href="/admin/topups" />
         <Stat label={t('Events to review', 'กิจกรรมรอตรวจ')} value={summary?.events} hint={t('Waiting for approval', 'กิจกรรมรออนุมัติ')} href="/admin/events" />
+        <Stat label={t('Tutor posts to review', 'โพสต์ติวเตอร์รอตรวจ')} value={summary?.tutorPosts} hint={t('Waiting for approval', 'โพสต์รออนุมัติ')} href="/admin/tutor-posts" />
         <Stat label={t('Support requests', 'คำขอสนับสนุน')} value={summary?.support} hint={t('Waiting for a decision', 'คำขอรอพิจารณา')} href="/admin/support" />
         <Stat label={t('Rewards to hand over', 'รางวัลรอส่งมอบ')} value={summary?.redemptions} hint={t('Items to hand over', 'รายการรอส่งมอบ')} href="/admin/rewards" />
         <Stat label={t('Tutor disputes', 'ข้อพิพาทติวเตอร์')} value={summary?.disputes} hint={t('Waiting for a decision', 'รอตัดสิน')} href="/admin/disputes" />

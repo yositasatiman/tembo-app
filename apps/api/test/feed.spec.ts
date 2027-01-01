@@ -40,6 +40,7 @@ describe('ฟีดรวม + จับคู่ความสนใจ', () =
     const ev = (await a.agent.post('/events').send(event({ registrationClosesAt: inDays(3) })).expect(201)).body;
     await admin.agent.post(`/admin/events/${ev.id}/review`).send({ approve: true }).expect(200);
     const tp = (await a.agent.post('/tutors').send({ subject: 'MATH', topic: 'Calculus 1', description: 'ติวแคลคูลัสพื้นฐานให้เข้าใจง่ายพร้อมแบบฝึกหัด', experience: 'TA 2 ปี', pricePerHour: 200, mode: 'ONLINE', durations: [60], availability: [{ day: 1, start: '09:00', end: '12:00' }] }).expect(201)).body;
+    await admin.agent.post(`/admin/tutor/posts/${tp.id}/approve`).expect(200);
 
     const ids = (r: { body: { id: string }[] }) => r.body.map((i) => i.id);
     expect(ids(await viewer.agent.get('/explore?sort=closing').expect(200))).toEqual([sSoon.id, ev.id, sFree.id, sLate.id]);

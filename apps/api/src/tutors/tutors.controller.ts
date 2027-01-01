@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   bookingOutcomeSchema, cancelBookingSchema, CreateBookingInput, createBookingSchema, CreateTutorPostInput, createTutorPostSchema,
-  reportReviewSchema, resolveBookingSchema, TutorReviewInput, tutorReviewSchema, UpdateTutorPostInput, updateTutorPostSchema,
+  rejectTutorPostSchema, reportReviewSchema, resolveBookingSchema, TutorReviewInput, tutorReviewSchema, UpdateTutorPostInput, updateTutorPostSchema,
 } from '@tembo/shared';
 import type { z } from 'zod';
 import { AuthGuard, AuthUser, CurrentUser, Roles, RolesGuard } from '../common/auth';
@@ -28,7 +28,7 @@ export class TutorsController {
   create(@CurrentUser() u: AuthUser, @Body(new ZodPipe(createTutorPostSchema)) body: CreateTutorPostInput) { return this.tutors.create(u.id, body); }
 
   @Get(':id')
-  detail(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.tutors.detail(u.id, id); }
+  detail(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.tutors.detail(u.id, id, new Date(), u.role === 'ADMIN'); }
 
   @Get(':id/slots')
   slots(@CurrentUser() u: AuthUser, @Param('id') id: string, @Query('date') date: string, @Query('minutes') minutes: string) {
@@ -74,6 +74,11 @@ export class BookingsController {
   @HttpCode(200)
   cancel(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(cancelBookingSchema)) body: z.output<typeof cancelBookingSchema>) { return this.tutors.cancel(u.id, id, body.reason); }
 
+  /** ชำระยอดคงเหลือผ่าน TEMBO หลังเรียนเสร็จ */
+  @Post(':id/pay')
+  @HttpCode(200)
+  pay(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.tutors.payRemaining(u.id, id); }
+
   @Post(':id/report')
   @HttpCode(200)
   report(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(bookingOutcomeSchema)) body: z.output<typeof bookingOutcomeSchema>) { return this.tutors.report(u.id, id, body.outcome); }
@@ -88,6 +93,23 @@ export class BookingsController {
 @Roles('ADMIN')
 export class AdminTutorController {
   constructor(private readonly tutors: TutorsService) {}
+
+  /** คิวตรวจโพสต์ติวเตอร์ */
+  @Get('posts')
+  posts(@Query('status') status?: string) {
+    return this.tutors.adminPosts((['PENDING', 'APPROVED', 'REJECTED'] as const).find((x) => x === status) ?? 'PENDING');
+  }
+
+  @Get('posts/:id')
+  post(@Param('id') id: string) { return this.tutors.adminPost(id); }
+
+  @Post('posts/:id/approve')
+  @HttpCode(200)
+  approve(@CurrentUser() u: AuthUser, @Param('id') id: string) { return this.tutors.approvePost(u.id, id); }
+
+  @Post('posts/:id/reject')
+  @HttpCode(200)
+  reject(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body(new ZodPipe(rejectTutorPostSchema)) body: z.output<typeof rejectTutorPostSchema>) { return this.tutors.rejectPost(u.id, id, body.reason); }
 
   @Get('disputes')
   disputes(@Query('status') status?: string) { return this.tutors.disputes(status === 'decided'); }

@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  CalendarCheck, CirclePlus, CircleDollarSign, Flag, Gift, LayoutGrid, Megaphone, MessageSquareText, Scale, ShieldCheck, SlidersHorizontal,
+  CalendarCheck, CirclePlus, GraduationCap, CircleDollarSign, Flag, Gift, LayoutGrid, Megaphone, MessageSquareText, Scale, ShieldCheck, SlidersHorizontal,
 } from 'lucide-react';
 import type { AdminStats, AdminSummary } from '@tembo/shared';
 import { api } from '@/lib/api';
@@ -21,6 +21,7 @@ export const ADMIN_NAV: { en: string; th: string; items: AdminNavItem[] }[] = [
     en: 'To review', th: 'งานรอตรวจ', items: [
       { href: '/admin/topups', en: 'Coin top-ups', th: 'คำขอเติมเหรียญ', icon: CircleDollarSign, count: 'topups' },
       { href: '/admin/events', en: 'Events to review', th: 'กิจกรรมรอตรวจ', icon: CalendarCheck, count: 'events' },
+      { href: '/admin/tutor-posts', en: 'Tutor posts to review', th: 'โพสต์ติวเตอร์รอตรวจ', icon: GraduationCap, count: 'tutorPosts' },
       { href: '/admin/support', en: 'Support requests', th: 'คำขอสนับสนุน', icon: MessageSquareText, count: 'support' },
       { href: '/admin/rewards', en: 'Reward shop', th: 'ร้านรางวัล', icon: Gift, count: 'redemptions' },
       { href: '/admin/disputes', en: 'Tutor disputes', th: 'ข้อพิพาทติวเตอร์', icon: Scale, count: 'disputes' },

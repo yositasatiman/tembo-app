@@ -3,12 +3,12 @@ import { Suspense, use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Clock3, Coins, Lock, MapPin, Monitor, ShieldCheck, Video } from 'lucide-react';
-import { TUTOR_MODE_LABEL, TUTOR_RULES, tutorFee, tutorPrice, type TutorBookingItem, type TutorPostDetail, type TutorSlot } from '@tembo/shared';
+import { TUTOR_MODE_LABEL, TUTOR_RULES, tutorBookingDeposit, tutorFee, tutorPrice, type TutorBookingItem, type TutorPostDetail, type TutorSlot } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { feeOf, usePolicy } from '@/lib/policy';
 import { AppShell, useMe } from '@/components/shell';
-import { bkkKey, fmtLongDate, fmtTime, TutorAvatar } from '@/components/tutor/ui';
-import { cx, EmptyState, ErrorText, Spinner, VerifiedBadge } from '@/components/ui';
+import { bkkKey, fmtLongDate, fmtTime, PayWarning, TutorAvatar } from '@/components/tutor/ui';
+import { cx, EmptyState, ErrorText, Modal, Spinner, VerifiedBadge } from '@/components/ui';
 import { CoinWord, useT } from '@/lib/i18n';
 
 export default function BookPage({ params }: { params: Promise<{ id: string }> }) {
@@ -57,8 +57,9 @@ function Book({ id }: { id: string }) {
   if (p.bookBlocked) return <EmptyState icon={<Lock />} title={p.bookBlocked} action={<Link href={`/tutors/${id}`} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Back', 'กลับ')}</Link>} />;
 
   const price = tutorPrice(p.pricePerHour, minutes);
-  // ผู้เรียนจ่ายค่าเรียนเต็มจำนวนเป็นเหรียญ (พักใน Escrow จนเรียนเสร็จ)
-  const dep = price;
+  // มัดจำชำระผ่าน TEMBO ตอนจอง (พักใน Escrow) · ยอดคงเหลือชำระผ่าน TEMBO หลังเรียนเสร็จ — backend คำนวณซ้ำเสมอ
+  const dep = tutorBookingDeposit(price);
+  const rest = price - dep;
   const fee = tutorFee(price, feePercent);
   const end = start ? new Date(new Date(start).getTime() + minutes * 60_000).toISOString() : null;
 
@@ -83,50 +84,33 @@ function Book({ id }: { id: string }) {
     </div>
   );
 
-  // Figma: BOOKING / Deposit with Coin
-  if (deposit && start && end) {
-    return (
-      <div className="mx-auto max-w-md space-y-3">
-        <button type="button" onClick={() => setDeposit(false)} className="inline-flex items-center gap-1 text-sm font-bold text-primary"><ArrowLeft className="size-4" />{t('Back', 'กลับ')}</button>
-        <div className="leading-tight">
-          <h1 className="text-[26px] font-extrabold tracking-tight">{t('Pay with Coin', 'ชำระค่าเรียนด้วยเหรียญ')}</h1>
-          <p className="text-xs text-muted-foreground">{t('Secure your lesson slot', 'ล็อกเวลาเรียนของคุณ')}</p>
-        </div>
-        <section className="rounded-[20px] bg-card p-5 text-center shadow-card">
-          <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-coin-soft"><Coins className="size-7 text-warning" /></span>
-          <p className="mt-2 text-2xl font-extrabold text-warning-foreground">{dep} <CoinWord /></p>
-          <p className="text-xs text-muted-foreground">{t('Held safely until the booking is resolved', 'พักไว้อย่างปลอดภัยจนกว่าการจองจะสิ้นสุด')}</p>
-        </section>
-        <section className="rounded-[20px] bg-primary p-4 text-white shadow-card">
-          <p className="text-xs font-bold opacity-80">{t('Your Coin movement', 'ความเคลื่อนไหวเหรียญ')}</p>
-          <div className="mt-1 flex items-center justify-between">
-            <div><p className="text-[10px] uppercase opacity-70">{t('Before', 'ก่อน')}</p><p className="text-xl font-extrabold">{me.balance.toLocaleString()}</p></div>
-            <div className="text-center text-xs font-bold">−{dep} {t('held', 'พักไว้')}<ArrowRight className="mx-auto size-4" /></div>
-            <div className="text-right"><p className="text-[10px] uppercase opacity-70">{t('Available', 'คงเหลือ')}</p><p className="text-xl font-extrabold">{(me.balance - dep).toLocaleString()}</p></div>
-          </div>
-        </section>
-        <div className="flex items-center gap-3 rounded-[20px] bg-card p-3 shadow-card">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-lavender text-primary"><CalendarDays className="size-5" /></span>
-          <div className="min-w-0 text-xs">
-            <p className="font-extrabold">{p.tutor.name} · {t(`${minutes} minutes`, `${minutes} นาที`)}</p>
-            <p className="text-muted-foreground">{fmtLongDate(start, lang)} · {fmtTime(start, lang)}–{fmtTime(end, lang)} · {pick(TUTOR_MODE_LABEL[p.mode])}</p>
-          </div>
-        </div>
-        <section className="space-y-1.5 rounded-[20px] bg-card p-4 text-xs shadow-card">
-          <h2 className="text-sm font-extrabold">{t('How payment works', 'การชำระเงินทำงานอย่างไร')}</h2>
-          <p>• {t('TEMBO holds your Coin until both of you confirm the lesson happened (or nobody reports a problem within 48 hours), then pays the tutor.', 'TEMBO พักเหรียญไว้จนทั้ง 2 ฝ่ายยืนยันว่าเรียนแล้ว (หรือไม่มีใครแจ้งปัญหาภายใน 48 ชม.) แล้วจึงจ่ายติวเตอร์')}</p>
-          <p>• {t('Full refund if the tutor doesn’t show up or cancels.', 'คืนเต็มถ้าติวเตอร์ไม่มาหรือยกเลิก')}</p>
-          <p>• {t(`Cancel ${TUTOR_RULES.FREE_CANCEL_HOURS}+ hours before: full refund. Later: ${TUTOR_RULES.LATE_CANCEL_REFUND_PERCENT}% back (the rest goes to the tutor).`, `ยกเลิกก่อน ${TUTOR_RULES.FREE_CANCEL_HOURS} ชม. คืนเต็ม หลังจากนั้นคืน ${TUTOR_RULES.LATE_CANCEL_REFUND_PERCENT}% (ที่เหลือเป็นค่าชดเชยติวเตอร์)`)}</p>
-          <p>• {t('If you don’t show up, the tutor is paid in full.', 'ถ้าคุณไม่มาเรียน ติวเตอร์ได้รับค่าเรียนเต็ม')}</p>
-          <p>• {t('Disagreements are reviewed by an admin.', 'ถ้าแจ้งผลไม่ตรงกัน แอดมินเป็นผู้ตัดสิน')}</p>
-        </section>
+  // Figma: 04 Booking Confirmation — โมดัล "ยืนยันการจอง"
+  const confirmModal = deposit && start && end ? (
+    <Modal label={t('Confirm booking', 'ยืนยันการจอง')} onClose={busy ? undefined : () => setDeposit(false)}>
+      <div className="text-left">
+        <p className="text-xl font-extrabold">{t('Confirm booking', 'ยืนยันการจอง')}</p>
+        <dl className="mt-3 space-y-2 text-sm">
+          <ConfirmRow label={t('Tutor', 'ติวเตอร์')} value={p.tutor.name} />
+          <ConfirmRow label={t('Subject', 'วิชา')} value={p.topic} />
+          <ConfirmRow label={t('Date & time', 'วันเวลา')} value={`${fmtLongDate(start, lang)} · ${fmtTime(start, lang)}–${fmtTime(end, lang)}`} />
+          <ConfirmRow label={t('Duration', 'ระยะเวลา')} value={t(`${minutes} minutes`, `${minutes} นาที`)} />
+          <ConfirmRow label={t('Total price', 'ราคารวม')} value={<>{price.toLocaleString()} <CoinWord /></>} />
+          <ConfirmRow label={t(`Deposit to pay now (${TUTOR_RULES.DEPOSIT_PERCENT}%)`, `มัดจำที่ต้องชำระตอนนี้ (${TUTOR_RULES.DEPOSIT_PERCENT}%)`)} value={<span className="text-primary">{dep.toLocaleString()} <CoinWord /></span>} />
+          <ConfirmRow label={t('Remaining after deposit (pay after the lesson)', 'ยอดคงเหลือหลังหักมัดจำ (ชำระหลังเรียน)')} value={<>{rest.toLocaleString()} <CoinWord /></>} />
+          <ConfirmRow label={t('Your Coin after booking', 'เหรียญคงเหลือหลังจอง')} value={<>{(me.balance - dep).toLocaleString()} <CoinWord /></>} />
+        </dl>
+        <PayWarning />
+        {busy && <p role="status" className="mt-3 rounded-xl bg-lavender-soft px-3 py-2 text-xs font-bold text-primary">{t('Checking the time is still free…', 'กำลังตรวจสอบเวลาว่าง…')}</p>}
         <ErrorText>{error}</ErrorText>
-        <button type="button" onClick={confirm} disabled={busy || me.balance < dep} className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-indigo text-[15px] font-bold text-white disabled:opacity-50">
-          <Lock className="size-4" />{busy ? t('Booking…', 'กำลังจอง…') : me.balance < dep ? t('Not enough Coin', 'เหรียญไม่พอ') : t(`Pay ${dep} Coin & confirm`, `ชำระ ${dep} เหรียญและยืนยัน`)}
-        </button>
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={() => setDeposit(false)} disabled={busy} className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-indigo disabled:opacity-50">{t('Cancel', 'ยกเลิก')}</button>
+          <button type="button" onClick={confirm} disabled={busy || me.balance < dep} className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-white disabled:opacity-50">
+            {busy ? t('Booking…', 'กำลังจอง…') : me.balance < dep ? t('Not enough Coin', 'เหรียญไม่พอ') : t('Confirm booking', 'ยืนยันการจอง')}
+          </button>
+        </div>
       </div>
-    );
-  }
+    </Modal>
+  ) : null;
 
   return (
     <div className="mx-auto max-w-md space-y-3">
@@ -187,24 +171,31 @@ function Book({ id }: { id: string }) {
           </section>
           <section className="space-y-1.5 rounded-[20px] bg-card p-4 text-xs shadow-card">
             <h2 className="text-sm font-extrabold">{t('Payment', 'ค่าเรียน')}</h2>
-            <Row label={t('Lesson price (full amount)', 'ค่าเรียน (เต็มจำนวน)')} value={<>{price.toLocaleString()} <CoinWord /></>} strong />
+            <Row label={t('Total price', 'ราคารวม')} value={<>{price.toLocaleString()} <CoinWord /></>} strong />
+            <Row label={t(`Deposit — pay now via TEMBO (${TUTOR_RULES.DEPOSIT_PERCENT}%)`, `มัดจำ — ชำระตอนนี้ผ่าน TEMBO (${TUTOR_RULES.DEPOSIT_PERCENT}%)`)} value={<>{dep.toLocaleString()} <CoinWord /></>} strong />
+            <Row label={t('Remaining — pay via TEMBO after the lesson', 'ยอดคงเหลือ — ชำระผ่าน TEMBO หลังเรียนเสร็จ')} value={<>{rest.toLocaleString()} <CoinWord /></>} />
             <Row label={t(`Platform fee ${feePercent}% (deducted from the tutor)`, `ค่าธรรมเนียมแพลตฟอร์ม ${feePercent}% (หักจากติวเตอร์)`)} value={<>{fee.fee} <CoinWord /></>} />
-            <Row label={t('Tutor receives', 'ติวเตอร์ได้รับ')} value={<>{fee.net} <CoinWord /></>} />
             <Row label={t('Current balance', 'ยอดคงเหลือตอนนี้')} value={<>{me.balance.toLocaleString()} <CoinWord /></>} />
-            <Row label={t('Available after booking', 'คงเหลือหลังจอง')} value={<>{(me.balance - dep).toLocaleString()} <CoinWord /></>} strong />
+            <Row label={t('Available after paying the deposit', 'คงเหลือหลังชำระมัดจำ')} value={<>{(me.balance - dep).toLocaleString()} <CoinWord /></>} strong />
           </section>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2}
             aria-label={t('Note for the tutor (optional)', 'ข้อความถึงติวเตอร์ (ไม่บังคับ)')} placeholder={t('What do you want to cover? (optional)', 'อยากเรียนเรื่องไหนเป็นพิเศษ (ไม่บังคับ)')}
             className="w-full resize-none rounded-2xl border border-border bg-card p-3 text-sm outline-none focus:border-primary" />
           <p className="flex items-start gap-2 rounded-[14px] bg-coin-soft p-3 text-xs">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
-            {t(`You pay ${dep} Coin now. TEMBO holds it safely and pays the tutor after the lesson, or refunds you by the cancellation and no-show rules.`, `คุณจ่าย ${dep} เหรียญตอนจอง TEMBO พักไว้อย่างปลอดภัย แล้วจ่ายติวเตอร์หลังเรียนเสร็จ หรือคืนให้คุณตามกฎการยกเลิก/ไม่มาเรียน`)}
+            {t(`You pay a ${dep} Coin deposit now and ${rest} Coin after the lesson. TEMBO holds the money safely and pays the tutor after the lesson, or refunds you by the cancellation and no-show rules.`, `คุณชำระมัดจำ ${dep} เหรียญตอนนี้ และอีก ${rest} เหรียญหลังเรียนเสร็จ TEMBO พักเงินไว้อย่างปลอดภัย แล้วจ่ายติวเตอร์หลังเรียน หรือคืนให้คุณตามกฎการยกเลิก/ไม่มาเรียน`)}
           </p>
-          <button type="button" onClick={() => setDeposit(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white"><Coins className="size-4" />{t('Continue to payment', 'ไปที่ชำระเงิน')}</button>
+          <PayWarning />
+          <button type="button" onClick={() => setDeposit(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white"><Coins className="size-4" />{t('Book & pay deposit', 'จองและชำระมัดจำ')}</button>
         </>
       )}
+      {confirmModal}
     </div>
   );
+}
+
+function ConfirmRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div className="flex justify-between gap-3"><dt className="max-w-[60%] shrink-0 text-muted-foreground">{label}</dt><dd className="text-right font-extrabold">{value}</dd></div>;
 }
 
 function Detail({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {

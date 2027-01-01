@@ -140,7 +140,7 @@ export class SocietyService {
     const [surveys, events, posts, reviews, reviewAgg] = await Promise.all([
       this.prisma.survey.findMany({ where: { ownerId: id, status: { in: ['OPEN', 'CLOSED'] } }, select: { id: true, title: true, createdAt: true, responsesCount: true }, orderBy: { createdAt: 'desc' }, take: 5 }),
       this.prisma.event.findMany({ where: { organizerId: id, status: { in: ['PUBLISHED', 'ENDED'] } }, select: { id: true, title: true, startsAt: true, createdAt: true, registeredCount: true }, orderBy: { createdAt: 'desc' }, take: 5 }),
-      this.prisma.tutorPost.findMany({ where: { tutorId: id, archivedAt: null }, select: { id: true, topic: true, subject: true, createdAt: true, pricePerHour: true }, orderBy: { createdAt: 'desc' }, take: 5 }),
+      this.prisma.tutorPost.findMany({ where: { tutorId: id, archivedAt: null, ...(id === me ? {} : { status: 'APPROVED' as const }) }, select: { id: true, topic: true, subject: true, createdAt: true, pricePerHour: true }, orderBy: { createdAt: 'desc' }, take: 5 }),
       this.prisma.tutorReview.findFirst({ where: { post: { tutorId: id }, hiddenAt: null, comment: { not: '' } }, orderBy: { createdAt: 'desc' }, include: { author: { select: { displayName: true, cmuVerifiedAt: true } } } }),
       this.prisma.tutorReview.aggregate({ where: { post: { tutorId: id }, hiddenAt: null }, _avg: { rating: true }, _count: true }),
     ]);
@@ -155,7 +155,7 @@ export class SocietyService {
     const [sCount, eCount, tCount] = await Promise.all([
       this.prisma.survey.count({ where: { ownerId: id, status: { in: ['OPEN', 'CLOSED'] } } }),
       this.prisma.event.count({ where: { organizerId: id, status: { in: ['PUBLISHED', 'ENDED'] } } }),
-      this.prisma.tutorPost.count({ where: { tutorId: id, archivedAt: null } }),
+      this.prisma.tutorPost.count({ where: { tutorId: id, archivedAt: null, ...(id === me ? {} : { status: 'APPROVED' as const }) } }),
     ]);
     const rel = id === me ? 'NONE' : this.relation(f, me);
     return {

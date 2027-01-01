@@ -198,6 +198,8 @@ test.describe('TEMBO System / Functional & Integration Tests (SYS-01 to SYS-25)'
     });
     expect(postRes.status()).toBe(201);
     const post = await postRes.json();
+    // โพสต์ใหม่ต้องผ่านการตรวจจากแอดมินก่อนจึงจองได้
+    psql(`UPDATE "TutorPost" SET status = 'APPROVED' WHERE id = '${post.id}';`);
 
     // 2. หา Slot ว่างถัดไปแล้วจอง
     const slotIso = post.nextSlots[0];

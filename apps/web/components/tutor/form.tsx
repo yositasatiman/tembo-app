@@ -93,7 +93,7 @@ export function TutorFields({ f, set, errOf }: { f: TutorForm; set: SetFn; errOf
             </div>
           </F>
         </div>
-        <p className="-mt-1.5 text-[11px] text-muted-foreground">{t(`Students pay the full price in Coin when they book. After the lesson you receive it minus the ${fee}% platform fee.`, `ผู้เรียนจ่ายค่าเรียนเต็มจำนวนเป็นเหรียญตอนจอง หลังเรียนเสร็จคุณได้รับเงินหลังหักค่าธรรมเนียมแพลตฟอร์ม ${fee}%`)}{Number.isFinite(f.price) && f.price > 0 && <b className="block text-indigo">{t(`e.g. 1 hour: ${f.price} − ${tutorFee(f.price, fee).fee} fee = you get ${tutorFee(f.price, fee).net} Coin`, `ตัวอย่าง 1 ชม.: ${f.price} − ค่าธรรมเนียม ${tutorFee(f.price, fee).fee} = คุณได้รับ ${tutorFee(f.price, fee).net} เหรียญ`)}</b>}</p>
+        <p className="-mt-1.5 text-[11px] text-muted-foreground">{t(`Students pay a ${TUTOR_RULES.DEPOSIT_PERCENT}% deposit when they book and the rest after the lesson, all through TEMBO. You receive it minus the ${fee}% platform fee.`, `ผู้เรียนชำระมัดจำ ${TUTOR_RULES.DEPOSIT_PERCENT}% ตอนจอง และชำระส่วนที่เหลือหลังเรียน ผ่าน TEMBO ทั้งหมด คุณได้รับเงินหลังหักค่าธรรมเนียมแพลตฟอร์ม ${fee}%`)}{Number.isFinite(f.price) && f.price > 0 && <b className="block text-indigo">{t(`e.g. 1 hour: ${f.price} − ${tutorFee(f.price, fee).fee} fee = you get ${tutorFee(f.price, fee).net} Coin`, `ตัวอย่าง 1 ชม.: ${f.price} − ค่าธรรมเนียม ${tutorFee(f.price, fee).fee} = คุณได้รับ ${tutorFee(f.price, fee).net} เหรียญ`)}</b>}</p>
       </section>
 
       <section className="space-y-3.5 rounded-[20px] bg-card p-4 shadow-card">
@@ -203,7 +203,7 @@ export function DepositNote() {
   return (
     <p className="flex items-start gap-2 rounded-[14px] bg-lavender-soft p-3 text-xs text-indigo">
       <BookOpen className="mt-0.5 size-4 shrink-0 text-primary" />
-      {t('Students pay the lesson price in Coin when they book. TEMBO holds it and pays you after the lesson, minus the platform fee.', 'ผู้เรียนจ่ายค่าเรียนเป็นเหรียญตอนจอง TEMBO พักไว้และจ่ายให้คุณหลังเรียนเสร็จ (หักค่าธรรมเนียมแพลตฟอร์ม)')}
+      <span>{t(`Students pay a ${TUTOR_RULES.DEPOSIT_PERCENT}% deposit through TEMBO when they book, and the rest through TEMBO after the lesson. TEMBO pays you minus the platform fee. Your post goes public after an admin approves it.`, `ผู้เรียนชำระมัดจำ ${TUTOR_RULES.DEPOSIT_PERCENT}% ผ่าน TEMBO ตอนจอง และชำระยอดคงเหลือผ่าน TEMBO หลังเรียนเสร็จ (TEMBO จ่ายให้คุณหลังหักค่าธรรมเนียมแพลตฟอร์ม) · โพสต์จะแสดงต่อสาธารณะหลังแอดมินตรวจสอบและอนุมัติ`)}</span>
     </p>
   );
 }

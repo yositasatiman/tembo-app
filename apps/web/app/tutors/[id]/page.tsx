@@ -8,7 +8,7 @@ import {
 } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell } from '@/components/shell';
-import { fmtSlot, RatingLine, Stars, TutorAvatar } from '@/components/tutor/ui';
+import { fmtSlot, PostReviewBanner, RatingLine, Stars, TutorAvatar } from '@/components/tutor/ui';
 import { Button, cx, EmptyState, ErrorText, fmtDate, Modal, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { useT, CoinWord } from '@/lib/i18n';
 
@@ -47,6 +47,7 @@ function TutorDetail({ id }: { id: string }) {
         <p className="text-[11px] font-bold tracking-wide text-primary">{t('TUTOR', 'ติวเตอร์')}</p>
         <h1 className="text-[26px] font-extrabold tracking-tight">{t('Tutor profile', 'โปรไฟล์ติวเตอร์')}</h1>
       </div>
+      <PostReviewBanner p={p} />
 
       <section className="space-y-3 rounded-[20px] bg-card p-4 shadow-card">
         <div className="flex items-start gap-3">

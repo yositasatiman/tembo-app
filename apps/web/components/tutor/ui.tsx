@@ -1,9 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Bookmark, CalendarDays, Clock3, Star } from 'lucide-react';
+import { AlertTriangle, Bookmark, CalendarDays, Clock3, Coins, Hourglass, ImageIcon, MapPin, Star, XCircle } from 'lucide-react';
 import { api, post } from '@/lib/api';
-import { TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, type BookingPhase, type TutorBookingItem, type TutorPostSummary, type TutorBookingStatus } from '@tembo/shared';
+import {
+  fmtDMYTime, TUTOR_MODE_LABEL, TUTOR_PAY_WARNING, TUTOR_PAYMENT_STATUS_LABEL, TUTOR_POST_STATUS_LABEL, TUTOR_SUBJECT_LABEL,
+  type BookingPhase, type TutorBookingItem, type TutorBookingStatus, type TutorPaymentLine, type TutorPaymentStatus, type TutorPostStatus, type TutorPostSummary,
+} from '@tembo/shared';
 import { cx, VerifiedBadge } from '@/components/ui';
 import { useT, type TFn, CoinWord } from '@/lib/i18n';
 import { initialsOf } from '@/components/chat/ui';
@@ -46,7 +49,7 @@ export function RatingLine({ rating, count }: { rating: number | null; count: nu
   return <span className="flex items-center gap-1 text-[11px]"><Stars value={rating} /><b>{rating.toFixed(1)}</b><span className="text-muted-foreground">({count})</span></span>;
 }
 
-/** Figma: TUTOR / Browse — การ์ดติวเตอร์ */
+/** Figma: 01 Tutor Listing — การ์ดติวเตอร์ (รูปปกซ้าย · ข้อมูล · ราคา/ปุ่มจองขวา) */
 export function TutorCard({ p, reason, onToast }: { p: TutorPostSummary; reason?: string; onToast?: (m: string) => void }) {
   const { t, p: pick, lang } = useT();
   const [saved, setSaved] = useState(p.saved);
@@ -58,43 +61,146 @@ export function TutorCard({ p, reason, onToast }: { p: TutorPostSummary; reason?
       onToast?.(next ? t('Saved', 'บันทึกแล้ว') : t('Removed from saved', 'เอาออกจากที่บันทึกแล้ว'));
     } catch (e) { setSaved(!next); onToast?.((e as Error).message); }
   }
+  const live = p.status === 'APPROVED';
   return (
-    <article className="space-y-2.5 rounded-[20px] bg-card p-4 shadow-card">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-extrabold tracking-wide text-primary uppercase">{t('Tutor', 'ติวเตอร์')}{reason ? <span className="ml-1.5 font-bold normal-case text-muted-foreground">· {reason}</span> : null}</span>
-        {!p.isMine && (
-          <button type="button" onClick={toggleSave} aria-pressed={saved} aria-label={saved ? t('Remove from saved', 'เอาออกจากที่บันทึก') : t('Save', 'บันทึก')} className="rounded-full p-1 text-muted-foreground hover:text-primary">
-            <Bookmark className={cx('size-[18px]', saved && 'fill-primary text-primary')} />
-          </button>
-        )}
-      </div>
-      <div className="flex items-start gap-3">
-        <TutorAvatar name={p.tutor.name} />
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 text-[15px] font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={16} />}</p>
-          <Link href={`/tutors/${p.id}`} className="line-clamp-1 text-[13px] font-bold text-primary hover:underline">{p.topic}</Link>
-          <RatingLine rating={p.rating} count={p.ratingCount} />
+    <article className="rounded-[20px] bg-card p-3.5 shadow-card">
+      {reason && <p className="mb-2 text-[11px] font-extrabold tracking-wide text-primary uppercase">{t('Tutor', 'ติวเตอร์')}<span className="ml-1.5 font-bold normal-case text-muted-foreground">· {reason}</span></p>}
+      <div className="flex gap-3.5">
+        <Link href={`/tutors/${p.id}`} className="hidden size-[118px] shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-lavender to-lavender-soft sm:block" aria-hidden tabIndex={-1}>
+          {p.coverUrl ? <img src={p.coverUrl} alt="" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center text-primary/60"><ImageIcon className="size-7" /></span>}
+        </Link>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-start gap-2.5">
+            <TutorAvatar name={p.tutor.name} size="sm" />
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="flex items-center gap-1 text-sm font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={14} />}</p>
+              <Link href={`/tutors/${p.id}`} className="line-clamp-1 text-[13px] font-bold text-primary hover:underline">{p.topic}</Link>
+              <RatingLine rating={p.rating} count={p.ratingCount} />
+            </div>
+            <div className="shrink-0 text-right leading-tight">
+              <p className="flex items-center justify-end gap-1 text-lg font-extrabold">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
+              <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
+            </div>
+          </div>
+          <p className="line-clamp-1 text-[13px] text-muted-foreground">{p.description}</p>
+          <p className="flex items-center gap-1 text-[11px] text-muted-foreground"><MapPin className="size-3.5" />{pick(TUTOR_MODE_LABEL[p.mode])}{p.place ? ` · ${p.place}` : ''}</p>
+          <div className="flex items-end justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap gap-1.5">
+              <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[11px] font-bold text-indigo">{pick(TUTOR_SUBJECT_LABEL[p.subject])}</span>
+              {p.tags.slice(0, 3).map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2.5 py-0.5 text-[11px] font-bold text-primary">{x}</span>)}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {!p.isMine && (
+                <button type="button" onClick={toggleSave} aria-pressed={saved} aria-label={saved ? t('Remove from saved', 'เอาออกจากที่บันทึก') : t('Save', 'บันทึก')} className="rounded-full p-1.5 text-muted-foreground hover:text-primary">
+                  <Bookmark className={cx('size-[18px]', saved && 'fill-primary text-primary')} />
+                </button>
+              )}
+              {p.isMine
+                ? <Link href={`/tutors/${p.id}`} className="rounded-xl bg-lavender-soft px-4 py-2 text-sm font-bold text-primary">{t('View', 'ดูโพสต์')}</Link>
+                : <Link href={p.nextSlot ? `/tutors/${p.id}/book` : `/tutors/${p.id}`} className="rounded-xl bg-primary px-5 py-2 text-sm font-bold text-white hover:bg-primary/90">{t('Book', 'จอง')}</Link>}
+            </div>
+          </div>
+          {live && (p.nextSlot
+            ? <p className="flex items-center gap-1.5 text-[11px] font-bold text-success"><CalendarDays className="size-3.5" />{fmtSlot(p.nextSlot, t, lang)}</p>
+            : <p className="text-[11px] text-muted-foreground">{p.open ? t('No free time in the next 2 weeks', 'ยังไม่มีเวลาว่างใน 2 สัปดาห์') : t('Not taking bookings', 'ปิดรับจองอยู่')}</p>)}
         </div>
-        <div className="shrink-0 text-right leading-tight">
-          <p className="text-lg font-extrabold">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
-          <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[11px] font-bold text-indigo">{pick(TUTOR_SUBJECT_LABEL[p.subject])}</span>
-        {p.tags.slice(0, 3).map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2.5 py-0.5 text-[11px] font-bold text-primary">{x}</span>)}
-        <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground">{pick(TUTOR_MODE_LABEL[p.mode])}</span>
-      </div>
-      <p className="line-clamp-2 text-[13px] text-muted-foreground">{p.description}</p>
-      <div className="flex items-center justify-between gap-2">
-        {p.nextSlot
-          ? <span className="flex items-center gap-1.5 text-xs font-bold text-success"><CalendarDays className="size-4" />{fmtSlot(p.nextSlot, t, lang)}</span>
-          : <span className="text-xs text-muted-foreground">{p.open ? t('No free time in the next 2 weeks', 'ยังไม่มีเวลาว่างใน 2 สัปดาห์') : t('Not taking bookings', 'ปิดรับจองอยู่')}</span>}
-        {p.isMine
-          ? <Link href={`/tutors/${p.id}`} className="rounded-xl bg-lavender-soft px-4 py-2 text-sm font-bold text-primary">{t('View', 'ดูโพสต์')}</Link>
-          : <Link href={p.nextSlot ? `/tutors/${p.id}/book` : `/tutors/${p.id}`} className="rounded-xl bg-primary px-5 py-2 text-sm font-bold text-white hover:bg-primary/90">{t('Book', 'จอง')}</Link>}
       </div>
     </article>
+  );
+}
+
+const POST_STATUS_STYLE: Record<TutorPostStatus, string> = { PENDING: 'bg-coin-soft text-warning-foreground', APPROVED: 'bg-success-soft text-success', REJECTED: 'bg-destructive/10 text-destructive' };
+export function PostStatusPill({ status }: { status: TutorPostStatus }) {
+  const { p } = useT();
+  return <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-extrabold', POST_STATUS_STYLE[status])}>{p(TUTOR_POST_STATUS_LABEL[status])}</span>;
+}
+
+/** แจ้งสถานะการตรวจโพสต์ให้เจ้าของ (รอตรวจ / ไม่ผ่าน + เหตุผล) */
+export function PostReviewBanner({ p }: { p: TutorPostSummary }) {
+  const { t } = useT();
+  if (!p.isMine || p.status === 'APPROVED') return null;
+  if (p.status === 'PENDING') return (
+    <p role="status" className="flex items-start gap-2 rounded-[14px] bg-coin-soft p-3 text-xs text-warning-foreground">
+      <Hourglass className="mt-0.5 size-4 shrink-0" />
+      <span><b>{t('Submitted for review', 'ส่งตรวจสอบแล้ว')}</b> · {t('Only you can see this post until an admin approves it.', 'โพสต์นี้ยังไม่แสดงต่อสาธารณะจนกว่าแอดมินจะอนุมัติ')}</span>
+    </p>
+  );
+  return (
+    <div role="alert" className="space-y-1 rounded-[14px] bg-destructive/10 p-3 text-xs text-destructive">
+      <p className="flex items-center gap-1.5 font-extrabold"><XCircle className="size-4" />{t('Not approved', 'ไม่ผ่านการตรวจสอบ')}</p>
+      {p.reviewNote && <p><b>{t('Reason from admin', 'เหตุผลจากแอดมิน')}:</b> {p.reviewNote}</p>}
+      <p className="text-indigo">{t('Edit the post and resubmit it for review.', 'แก้ไขโพสต์แล้วส่งตรวจสอบอีกครั้งได้')}</p>
+    </div>
+  );
+}
+
+/** คำเตือนให้ชำระผ่าน TEMBO เท่านั้น */
+export function PayWarning() {
+  const { p } = useT();
+  return (
+    <p role="note" className="mt-3 flex items-start gap-2 rounded-[14px] border border-warning/40 bg-coin-soft p-3 text-left text-xs font-bold text-warning-foreground">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />{p(TUTOR_PAY_WARNING)}
+    </p>
+  );
+}
+
+const PAY_STYLE: Record<TutorPaymentStatus, string> = {
+  DEPOSIT_PAID: 'bg-lavender text-primary', BALANCE_DUE: 'bg-coin-soft text-warning-foreground', PAID: 'bg-success-soft text-success',
+  REFUNDED: 'bg-muted text-muted-foreground', CLOSED: 'bg-muted text-muted-foreground',
+};
+export function PaymentStatusPill({ s }: { s: TutorPaymentStatus }) {
+  const { p } = useT();
+  return <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold', PAY_STYLE[s])}>{p(TUTOR_PAYMENT_STATUS_LABEL[s])}</span>;
+}
+
+/** การชำระเงินของการจอง: ราคารวม / มัดจำ / ยอดคงเหลือ / สถานะ / ประวัติธุรกรรม */
+export function PaymentPanel({ b, onPay }: { b: TutorBookingItem; onPay?: () => void }) {
+  const { t } = useT();
+  const learner = b.role === 'LEARNER';
+  const kindLabel: Record<TutorPaymentLine['kind'], string> = {
+    DEPOSIT: t('Deposit paid', 'ชำระมัดจำ'), BALANCE: t('Remaining balance paid', 'ชำระยอดคงเหลือ'), REFUND: t('Refund to student', 'คืนเงินผู้เรียน'),
+    PAYOUT: t('Paid to tutor', 'จ่ายติวเตอร์'), FEE: t('Platform fee', 'ค่าธรรมเนียมแพลตฟอร์ม'),
+  };
+  const row = (label: string, value: React.ReactNode, cls = '') => <div className={cx('flex justify-between gap-3', cls)}><dt>{label}</dt><dd className="text-right">{value}</dd></div>;
+  return (
+    <section className="space-y-2 rounded-[20px] bg-card p-4 text-xs shadow-card">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-extrabold">{t('Payment', 'การชำระเงิน')}</h2>
+        <PaymentStatusPill s={b.paymentStatus} />
+      </div>
+      <dl className="space-y-1">
+        {row(t('Total price', 'ราคารวม'), <b>{b.price.toLocaleString()} <CoinWord /></b>)}
+        {row(t('Deposit (paid via TEMBO)', 'มัดจำ (ชำระผ่าน TEMBO แล้ว)'), <b>{b.deposit.toLocaleString()} <CoinWord /></b>)}
+        {b.remaining > 0 && row(t('Remaining after deposit', 'ยอดคงเหลือหลังหักมัดจำ'), <b>{b.remaining.toLocaleString()} <CoinWord /></b>)}
+        {b.paidRemaining > 0 && row(t('Remaining paid', 'ชำระยอดคงเหลือแล้ว'), <b>{b.paidRemaining.toLocaleString()} <CoinWord /></b>, 'text-success')}
+        {b.remainingDue > 0 && row(b.paymentStatus === 'BALANCE_DUE' ? t('Still to pay', 'ยอดที่ยังต้องชำระ') : t('To pay after the lesson', 'ต้องชำระหลังเรียนเสร็จ'), <b>{b.remainingDue.toLocaleString()} <CoinWord /></b>, 'text-sm font-extrabold text-indigo')}
+        {b.settledAt && b.refunded > 0 && row(learner ? t('Refunded to you', 'คืนให้คุณ') : t('Refunded to the student', 'คืนผู้เรียน'), <b>+{b.refunded}</b>, 'text-success')}
+        {b.settledAt && b.forfeited > 0 && row(t(`Platform fee ${b.feePercent}%`, `ค่าธรรมเนียมแพลตฟอร์ม ${b.feePercent}%`), `−${b.platformFee}`)}
+        {b.settledAt && b.forfeited > 0 && row(t('Tutor received so far', 'ติวเตอร์ได้รับแล้ว'), <b>{b.tutorPayout.toLocaleString()} <CoinWord /></b>)}
+        {!b.settledAt && row(t(`Platform fee ${b.feePercent}% (from the tutor)`, `ค่าธรรมเนียมแพลตฟอร์ม ${b.feePercent}% (หักจากติวเตอร์)`), `−${b.feePreview.fee}`, 'text-muted-foreground')}
+      </dl>
+      {b.canPayRemaining && onPay && (
+        <button type="button" onClick={onPay} className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-white hover:bg-primary/90">
+          <Coins className="size-4" />{t(`Pay remaining ${b.remainingDue} Coin via TEMBO`, `ชำระยอดคงเหลือ ${b.remainingDue} เหรียญผ่าน TEMBO`)}
+        </button>
+      )}
+      {!learner && b.paymentStatus === 'BALANCE_DUE' && <p className="text-muted-foreground">{t('Waiting for the student to pay the remaining balance via TEMBO.', 'รอผู้เรียนชำระยอดคงเหลือผ่านระบบ TEMBO')}</p>}
+      {b.cancelReason && <p className="text-muted-foreground">{t('Reason', 'เหตุผล')}: {b.cancelReason}</p>}
+      {b.payments.length > 0 && (
+        <details className="rounded-xl bg-lavender-soft/60 p-2.5">
+          <summary className="cursor-pointer font-bold text-indigo">{t('Transaction history', 'ประวัติธุรกรรม')} ({b.payments.length})</summary>
+          <ul className="mt-2 space-y-1">
+            {b.payments.map((x) => (
+              <li key={x.ref + x.kind} className="flex justify-between gap-2">
+                <span>{kindLabel[x.kind]} <span className="text-muted-foreground">· {fmtDMYTime(new Date(x.at))} · #{x.ref.slice(-6).toUpperCase()}</span></span>
+                <b>{x.amount.toLocaleString()}</b>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {(b.paymentStatus === 'DEPOSIT_PAID' || b.paymentStatus === 'BALANCE_DUE') && <PayWarning />}
+    </section>
   );
 }
 
@@ -131,7 +237,8 @@ export function BookingCard({ b }: { b: TutorBookingItem }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="flex items-center gap-1 font-bold"><CalendarDays className="size-3.5 text-primary" />{fmtSlot(b.startsAt, t, lang)}</span>
         <span className="flex items-center gap-1 text-muted-foreground"><Clock3 className="size-3.5" />{minutesLabel(b.minutes, t)}</span>
-        <span className="text-muted-foreground">{b.price.toLocaleString()} <CoinWord /> · {t('paid in Coin', 'ชำระด้วยเหรียญ')}</span>
+        <span className="text-muted-foreground">{b.price.toLocaleString()} <CoinWord /></span>
+        <PaymentStatusPill s={b.paymentStatus} />
       </div>
     </Link>
   );

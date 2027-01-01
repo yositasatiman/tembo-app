@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
   availabilitySchema, bi, BookingOutcome, pick, CreateBookingInput, CreateTutorPostInput, fmtDMYTime, REVIEW_TAGS, ReviewTag, TUTOR_RULES,
-  TUTOR_SUBJECT_LABEL, tutorFee, TutorBoard, TutorBookingItem, TutorPerson, TutorPostDetail, TutorPostSummary, tutorPrice,
+  TUTOR_SUBJECT_LABEL, tutorBookingDeposit, tutorFee, type TutorPaymentLine, type TutorPaymentStatus, type AdminTutorPostItem, TutorBoard, TutorBookingItem, TutorPerson, TutorPostDetail, TutorPostSummary, tutorPrice,
   TutorReviewInput, TutorSlot, TutorSubject, UpdateTutorPostInput, type Availability, type BookingPhase,
 } from '@tembo/shared';
 import { LedgerService, Tx } from '../ledger/ledger.service';
@@ -28,6 +28,12 @@ const dayStart = (key: string) => { const [y, m, d] = key.split('-').map(Number)
 const dayKeyOf = (d: Date) => new Date(d.getTime() + BKK).toISOString().slice(0, 10);
 const minutesOf = (hm: string) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
 const overlaps = (a: { startsAt: Date; endsAt: Date }, b: { startsAt: Date; endsAt: Date }) => a.startsAt < b.endsAt && b.startsAt < a.endsAt;
+type SettleRow = { id: string; learnerId: string; tutorId: string; price: number; deposit: number; paidRemaining: number; feePercent: number; escrowWalletId: string; post: { topic: string } };
+/** เหรียญที่อยู่ใน Escrow ของการจอง */
+const held = (b: { deposit: number; paidRemaining: number }) => b.deposit + b.paidRemaining;
+/** ยอดคงเหลือที่ผู้เรียนยังไม่ได้ชำระ */
+const due = (b: { price: number; deposit: number; paidRemaining: number }) => Math.max(0, b.price - b.deposit - b.paidRemaining);
+const LEDGER_KIND: Record<string, TutorPaymentLine['kind']> = { TUTOR_DEPOSIT: 'DEPOSIT', TUTOR_BALANCE: 'BALANCE', TUTOR_REFUND: 'REFUND', TUTOR_PAYOUT: 'PAYOUT', PLATFORM_FEE: 'FEE' };
 
 /**
  * ติวเตอร์ + การจอง
@@ -105,27 +111,31 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── โพสต์ ─────────────
 
-  private summary(p: PostRow, viewerId: string, busy: Busy, now: Date, saved = false): TutorPostSummary {
+  private summary(p: PostRow, viewerId: string, busy: Busy, now: Date, saved = false, admin = false): TutorPostSummary {
+    const live = p.open && !p.archivedAt;
+    const owner = admin || p.tutorId === viewerId;
     return {
       id: p.id, tutor: this.person(p.tutor), subject: p.subject as TutorSubject, topic: p.topic, description: p.description, tags: p.tags,
       pricePerHour: p.pricePerHour, mode: p.mode, place: p.place, coverUrl: p.coverUrl, durations: p.durations,
       rating: p.ratingCount ? Math.round((p.ratingSum / p.ratingCount) * 10) / 10 : null, ratingCount: p.ratingCount, bookingCount: p.bookingCount, saved,
-      open: p.open && !p.archivedAt, nextSlot: p.open && !p.archivedAt ? this.nextSlots(p, busy, now, 1)[0] ?? null : null,
+      open: p.open && !p.archivedAt, nextSlot: live ? this.nextSlots(p, busy, now, 1)[0] ?? null : null,
       isMine: p.tutorId === viewerId, createdAt: p.createdAt.toISOString(),
+      status: p.status, reviewNote: owner ? p.reviewNote : null,
+      submittedAt: owner ? p.submittedAt?.toISOString() ?? null : null, reviewedAt: owner ? p.reviewedAt?.toISOString() ?? null : null,
     };
   }
 
   async list(viewerId: string, q: TutorListQuery, now = new Date()): Promise<TutorPostSummary[]> {
     const filter = q.filter ?? 'all';
-    let where: Prisma.TutorPostWhereInput = { archivedAt: null, open: true };
+    let where: Prisma.TutorPostWhereInput = { archivedAt: null, open: true, status: 'APPROVED' };
     if (filter === 'mytutor') {
       const mine = await this.prisma.tutorBooking.findMany({ where: { learnerId: viewerId }, select: { postId: true }, distinct: ['postId'] });
-      where = { id: { in: mine.map((m) => m.postId) }, archivedAt: null };
+      where = { id: { in: mine.map((m) => m.postId) }, archivedAt: null, status: 'APPROVED' };
     } else if (filter === 'board') {
       where = { tutorId: viewerId, archivedAt: null };
     } else if (filter === 'saved') {
       const saved = await this.prisma.tutorSave.findMany({ where: { userId: viewerId }, select: { postId: true } });
-      where = { id: { in: saved.map((x) => x.postId) }, archivedAt: null };
+      where = { id: { in: saved.map((x) => x.postId) }, archivedAt: null, status: 'APPROVED' };
     }
     if (q.subject) where.subject = q.subject;
     if (q.mode === 'ONLINE' || q.mode === 'ONSITE') where.mode = { in: [q.mode, 'BOTH'] };
@@ -171,9 +181,10 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     return list.map((x) => x.s).sort(by[q.sort ?? 'rating'] ?? by.rating);
   }
 
-  async detail(viewerId: string, id: string, now = new Date()): Promise<TutorPostDetail> {
+  async detail(viewerId: string, id: string, now = new Date(), admin = false): Promise<TutorPostDetail> {
     const p = await this.prisma.tutorPost.findUnique({ where: { id }, include: postInclude });
-    if (!p || (p.archivedAt && p.tutorId !== viewerId)) throw new NotFoundException(NOT_FOUND);
+    // โพสต์ที่ยังไม่ผ่านการตรวจ / ไม่ผ่าน: เห็นได้เฉพาะเจ้าของโพสต์และแอดมิน
+    if (!p || (p.tutorId !== viewerId && !admin && (p.archivedAt || p.status !== 'APPROVED'))) throw new NotFoundException(NOT_FOUND);
     const busy = (await this.busyOf([p.tutorId], now)).get(p.tutorId) ?? [];
     const reviews = await this.prisma.tutorReview.findMany({
       where: { postId: id, hiddenAt: null }, include: { author: { select: { displayName: true } } }, orderBy: { createdAt: 'desc' }, take: 50,
@@ -182,11 +193,12 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     for (const r of reviews) for (const t of r.tags) counts.set(t as ReviewTag, (counts.get(t as ReviewTag) ?? 0) + 1);
     const open = p.open && !p.archivedAt;
     return {
-      ...this.summary(p, viewerId, busy, now, (await this.savedIds(viewerId, [id])).has(id)),
+      ...this.summary(p, viewerId, busy, now, (await this.savedIds(viewerId, [id])).has(id), admin),
       experience: p.experience, availability: this.av(p.availability), nextSlots: open ? this.nextSlots(p, busy, now, 3) : [],
       reviews: reviews.map((r) => ({ id: r.id, author: r.author.displayName ?? bi('Student', 'นักศึกษา'), rating: r.rating, tags: r.tags as ReviewTag[], comment: r.comment, createdAt: r.createdAt.toISOString(), mine: r.authorId === viewerId })),
       tagCounts: REVIEW_TAGS.map((tag) => ({ tag, count: counts.get(tag) ?? 0 })).filter((x) => x.count > 0).sort((a, b) => b.count - a.count),
       bookBlocked: p.tutorId === viewerId ? bi('This is your post', 'นี่คือโพสต์ของคุณ')
+        : p.status !== 'APPROVED' ? bi('This post is waiting for approval', 'โพสต์นี้ยังไม่ผ่านการตรวจสอบ')
         : !open ? bi('Not taking bookings right now', 'ยังไม่เปิดรับจองตอนนี้') : null,
     };
   }
@@ -200,7 +212,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
   /** บันทึก / เลิกบันทึกโพสต์ติวเตอร์ */
   async save(userId: string, id: string, on: boolean) {
     const p = await this.prisma.tutorPost.findUnique({ where: { id } });
-    if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
+    if (!p || p.archivedAt || (on && p.status !== 'APPROVED' && p.tutorId !== userId)) throw new NotFoundException(NOT_FOUND);
     if (on) await this.prisma.tutorSave.createMany({ data: [{ postId: id, userId }], skipDuplicates: true });
     else await this.prisma.tutorSave.deleteMany({ where: { postId: id, userId } });
     return { saved: on };
@@ -208,14 +220,14 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
 
   /** โพสต์ที่บันทึกไว้ + เวลาที่บันทึก (ใช้ในหน้า All › Saved) */
   async savedWithTime(userId: string) {
-    const rows = await this.prisma.tutorSave.findMany({ where: { userId, post: { archivedAt: null } }, select: { postId: true, createdAt: true } });
+    const rows = await this.prisma.tutorSave.findMany({ where: { userId, post: { archivedAt: null, status: 'APPROVED' } }, select: { postId: true, createdAt: true } });
     const list = await this.list(userId, { filter: 'saved', sort: 'newest' });
     return list.map((s) => ({ s, savedAt: rows.find((r) => r.postId === s.id)!.createdAt }));
   }
 
   async slots(viewerId: string, id: string, date: string, minutes: number, now = new Date()): Promise<TutorSlot[]> {
     const p = await this.prisma.tutorPost.findUnique({ where: { id } });
-    if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
+    if (!p || p.archivedAt || (p.status !== 'APPROVED' && p.tutorId !== viewerId)) throw new NotFoundException(NOT_FOUND);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException(bi('Pick a date', 'เลือกวันที่'));
     if (!p.durations.includes(minutes)) throw new BadRequestException(bi('Pick a lesson length', 'เลือกความยาวคาบ'));
     const busy = [...((await this.busyOf([p.tutorId], now)).get(p.tutorId) ?? []), ...(await this.learnerBusy(viewerId, now))];
@@ -236,6 +248,8 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
         tutorId: userId, subject: i.subject, topic: i.topic, description: i.description, experience: i.experience, pricePerHour: i.pricePerHour,
         mode: i.mode, place: i.mode === 'ONLINE' ? null : i.place || null, tags: [...new Set(i.tags)], coverUrl: i.coverUrl || null,
         durations: [...new Set(i.durations)].sort((a, b) => a - b), availability: i.availability as Prisma.InputJsonValue,
+        // ส่งตรวจสอบ: ยังไม่แสดงต่อสาธารณะจนกว่าแอดมินอนุมัติ
+        status: 'PENDING', submittedAt: now,
       },
     });
     return this.detail(userId, p.id, now);
@@ -248,9 +262,22 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     const mode = input.mode ?? p.mode;
     const place = input.place !== undefined ? input.place : p.place ?? '';
     if (mode !== 'ONLINE' && (place ?? '').trim().length < 2) throw new BadRequestException(bi('Where do you meet students?', 'กรอกสถานที่สอน'));
+    const next = {
+      subject: input.subject ?? p.subject, topic: input.topic ?? p.topic, description: input.description ?? p.description, experience: input.experience ?? p.experience,
+      pricePerHour: input.pricePerHour ?? p.pricePerHour, mode, place: mode === 'ONLINE' ? null : place || null,
+      tags: input.tags !== undefined ? [...new Set(input.tags)] : p.tags, coverUrl: input.coverUrl !== undefined ? input.coverUrl || null : p.coverUrl,
+      durations: input.durations !== undefined ? [...new Set(input.durations)].sort((a, b) => a - b) : p.durations,
+      availability: input.availability !== undefined ? input.availability : p.availability,
+    };
+    const before = { subject: p.subject, topic: p.topic, description: p.description, experience: p.experience, pricePerHour: p.pricePerHour, mode: p.mode, place: p.place, tags: p.tags, coverUrl: p.coverUrl, durations: p.durations, availability: p.availability };
+    // แก้เนื้อหาโพสต์ หรือบันทึกโพสต์ที่ไม่ผ่าน → ส่งตรวจสอบใหม่ (เปิด/ปิดรับจองอย่างเดียวไม่ต้องตรวจใหม่)
+    const changed = JSON.stringify(next) !== JSON.stringify(before);
+    const resubmit = changed || (p.status === 'REJECTED' && Object.keys(input).some((k) => k !== 'open'));
+    const now = new Date();
     await this.prisma.tutorPost.update({
       where: { id },
       data: {
+        ...(resubmit && { status: 'PENDING' as const, submittedAt: now, reviewNote: null, reviewedAt: null, reviewedById: null }),
         ...(input.subject !== undefined && { subject: input.subject }), ...(input.topic !== undefined && { topic: input.topic }),
         ...(input.description !== undefined && { description: input.description }), ...(input.experience !== undefined && { experience: input.experience }),
         ...(input.pricePerHour !== undefined && { pricePerHour: input.pricePerHour }), mode, place: mode === 'ONLINE' ? null : place || null,
@@ -301,14 +328,26 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     return b.startsAt.getTime() - now.getTime() >= TUTOR_RULES.FREE_CANCEL_HOURS * HOUR ? b.deposit : Math.floor((b.deposit * TUTOR_RULES.LATE_CANCEL_REFUND_PERCENT) / 100);
   }
 
-  private item(b: BookingRow, userId: string, now = new Date()): TutorBookingItem {
+  private paymentStatus(b: { status: string; endsAt: Date; refunded: number; price: number; deposit: number; paidRemaining: number }, now: Date): TutorPaymentStatus {
+    if (b.status === 'CANCELLED' || b.status === 'REFUNDED') return b.refunded > 0 ? 'REFUNDED' : 'CLOSED';
+    if (b.status === 'NO_SHOW') return 'CLOSED';
+    if (due(b) <= 0) return 'PAID';
+    if (b.status === 'COMPLETED' || (b.status === 'CONFIRMED' && now >= b.endsAt)) return 'BALANCE_DUE';
+    return 'DEPOSIT_PAID';
+  }
+
+  private item(b: BookingRow, userId: string, now = new Date(), payments: TutorPaymentLine[] = []): TutorBookingItem {
     const learner = b.learnerId === userId;
+    const paymentStatus = this.paymentStatus(b, now);
     return {
       id: b.id, code: b.code, role: learner ? 'LEARNER' : 'TUTOR',
       post: { id: b.post.id, topic: b.post.topic, subject: b.post.subject as TutorSubject },
       tutor: this.person(b.tutor), learner: this.person(b.learner),
       startsAt: b.startsAt.toISOString(), endsAt: b.endsAt.toISOString(), minutes: b.minutes, price: b.price, mode: b.mode, place: b.post.place,
-      deposit: b.deposit, refunded: b.refunded, forfeited: b.forfeited, feePercent: b.feePercent, platformFee: b.platformFee, tutorPayout: b.tutorPayout,
+      deposit: b.deposit, refunded: b.refunded,
+      remaining: Math.max(0, b.price - b.deposit), paidRemaining: b.paidRemaining,
+      remainingDue: paymentStatus === 'DEPOSIT_PAID' || paymentStatus === 'BALANCE_DUE' ? due(b) : 0,
+      paymentStatus, canPayRemaining: learner && paymentStatus === 'BALANCE_DUE', payments, forfeited: b.forfeited, feePercent: b.feePercent, platformFee: b.platformFee, tutorPayout: b.tutorPayout,
       feePreview: tutorFee(b.price, b.feePercent), status: b.status, phase: this.phase(b, now),
       note: b.note, cancelReason: b.cancelReason, cancelledByMe: b.cancelledById === userId,
       myReport: learner ? b.learnerReport : b.tutorReport, otherReport: learner ? b.tutorReport : b.learnerReport,
@@ -327,7 +366,73 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     return b;
   }
 
-  async bookingDetail(userId: string, id: string) { return this.item(await this.booking(userId, id), userId); }
+  async bookingDetail(userId: string, id: string) {
+    const b = await this.booking(userId, id);
+    return this.item(b, userId, new Date(), await this.paymentLines(b));
+  }
+
+  /** ประวัติเงินของการจองจาก ledger (ตรวจสอบย้อนหลังได้) */
+  private async paymentLines(b: { id: string; escrowWalletId: string }): Promise<TutorPaymentLine[]> {
+    const txs = await this.prisma.ledgerTx.findMany({ where: { idempotencyKey: { startsWith: `tutor:${b.id}:` } }, include: { entries: true }, orderBy: { createdAt: 'asc' } });
+    return txs.filter((t) => LEDGER_KIND[t.type]).map((t) => ({
+      kind: LEDGER_KIND[t.type], ref: t.id, at: t.createdAt.toISOString(),
+      amount: Math.abs(t.entries.find((e) => e.walletId === b.escrowWalletId)?.delta ?? 0),
+    }));
+  }
+
+  /**
+   * ผู้เรียนชำระยอดคงเหลือผ่าน TEMBO หลังเรียนเสร็จ (ค่าเรียนรวม − มัดจำ)
+   * - การจองยังไม่ปิด → เงินเข้า Escrow และถือว่าผู้เรียนยืนยันว่าได้เรียน (ปิดการจองถ้าอีกฝ่ายยืนยันแล้ว)
+   * - การจองปิดแล้ว (เรียนเสร็จ) → จ่ายให้ติวเตอร์ทันทีหลังหักค่าธรรมเนียม
+   * ยอดเงินคำนวณที่ backend เท่านั้น
+   */
+  async payRemaining(userId: string, id: string, now = new Date()) {
+    const b = await this.booking(userId, id);
+    if (b.learnerId !== userId) throw new ForbiddenException(bi('Only the student pays the balance', 'ชำระยอดคงเหลือได้เฉพาะผู้เรียน'));
+    const amount = due(b);
+    if (amount <= 0) throw new BadRequestException(bi('This booking is already paid in full', 'การจองนี้ชำระครบแล้ว'));
+    if (this.paymentStatus(b, now) !== 'BALANCE_DUE') throw new BadRequestException(bi('You can pay the balance after the lesson ends', 'ชำระยอดคงเหลือได้หลังเรียนเสร็จ'));
+    await this.prisma.$transaction(async (tx) => {
+      const upd = await tx.tutorBooking.updateMany({
+        where: { id, paidRemaining: b.paidRemaining, status: { in: ['CONFIRMED', 'COMPLETED'] } },
+        data: { paidRemaining: { increment: amount }, remainingPaidAt: now },
+      });
+      if (!upd.count) throw new BadRequestException(bi('This booking changed. Refresh and try again.', 'ข้อมูลการจองเปลี่ยนไปแล้ว รีเฟรชแล้วลองใหม่'));
+      const learnerWallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
+      await this.ledger.post(tx, {
+        type: 'TUTOR_BALANCE', idempotencyKey: `tutor:${id}:balance`, memo: bi(`Lesson balance: ${b.post.topic}`, `ยอดคงเหลือค่าเรียน: ${b.post.topic}`),
+        entries: [{ walletId: learnerWallet.id, delta: -amount }, { walletId: b.escrowWalletId, delta: amount }],
+      });
+      const paid = { ...b, paidRemaining: b.paidRemaining + amount };
+      if (b.status === 'COMPLETED') {
+        const { fee, net } = tutorFee(amount, b.feePercent);
+        if (net > 0) {
+          const tutorWallet = await tx.wallet.findUniqueOrThrow({ where: { userId: b.tutorId } });
+          await this.ledger.post(tx, {
+            type: 'TUTOR_PAYOUT', idempotencyKey: `tutor:${id}:payout-balance`, memo: bi(`Tutoring income (balance): ${b.post.topic}`, `รายได้จากการสอน (ยอดคงเหลือ): ${b.post.topic}`),
+            entries: [{ walletId: b.escrowWalletId, delta: -net }, { walletId: tutorWallet.id, delta: net }],
+          });
+        }
+        if (fee > 0) await this.ledger.post(tx, {
+          type: 'PLATFORM_FEE', idempotencyKey: `tutor:${id}:fee-balance`, memo: bi(`Platform fee ${b.feePercent}%: ${b.post.topic}`, `ค่าธรรมเนียมแพลตฟอร์ม ${b.feePercent}%: ${b.post.topic}`),
+          entries: [{ walletId: b.escrowWalletId, delta: -fee }, { walletId: SYSTEM_WALLETS.BURN, delta: fee }],
+        });
+        await tx.tutorBooking.update({ where: { id }, data: { forfeited: { increment: amount }, platformFee: { increment: fee }, tutorPayout: { increment: net } } });
+      } else {
+        // ชำระยอดคงเหลือ = ยืนยันว่าได้เรียนแล้ว
+        if (!b.learnerReport) await tx.tutorBooking.update({ where: { id }, data: { learnerReport: 'HAPPENED', learnerAt: now } });
+        const r = await tx.tutorBooking.findUniqueOrThrow({ where: { id } });
+        const d = this.decide(r.learnerReport, r.tutorReport, false);
+        if (d === 'DISPUTED') await tx.tutorBooking.update({ where: { id }, data: { status: 'DISPUTED' } });
+        else if (d) await this.settle(tx, paid, d, d === 'REFUNDED' ? held(paid) : 0);
+      }
+      await this.notifications.notify(tx, [b.tutorId], {
+        type: 'TUTOR_PAYMENT', title: bi('Balance paid', 'ผู้เรียนชำระยอดคงเหลือแล้ว'),
+        body: bi(`${b.learner.displayName ?? 'The student'} paid ${amount} Coin for "${b.post.topic}" via TEMBO`, `${b.learner.displayName ?? 'ผู้เรียน'} ชำระ ${amount} เหรียญ สำหรับ "${b.post.topic}" ผ่าน TEMBO`), link: `/bookings/${id}`,
+      });
+    });
+    return this.bookingDetail(userId, id);
+  }
 
   async myBookings(userId: string, role: 'learner' | 'tutor'): Promise<TutorBookingItem[]> {
     const rows = await this.prisma.tutorBooking.findMany({
@@ -351,7 +456,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
 
   async book(userId: string, postId: string, input: CreateBookingInput, now = new Date()): Promise<TutorBookingItem> {
     const p = await this.prisma.tutorPost.findUnique({ where: { id: postId }, include: postInclude });
-    if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
+    if (!p || p.archivedAt || (p.status !== 'APPROVED' && p.tutorId !== userId)) throw new NotFoundException(NOT_FOUND);
     if (p.tutorId === userId) throw new BadRequestException(bi('You can’t book your own post', 'จองโพสต์ของตัวเองไม่ได้'));
     if (!p.open) throw new BadRequestException(bi('Not taking bookings right now', 'ยังไม่เปิดรับจองตอนนี้'));
     const learner = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { wallet: true } });
@@ -361,8 +466,9 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     if (!p.durations.includes(minutes)) throw new BadRequestException(bi('This tutor doesn’t offer that lesson length', 'ติวเตอร์ไม่ได้รับคาบความยาวนี้'));
     const startsAt = new Date(input.startsAt);
     const endsAt = new Date(startsAt.getTime() + minutes * 60_000);
-    // ผู้เรียนจ่ายค่าเรียนเต็มจำนวนเป็นเหรียญ พักไว้ใน Escrow จนเรียนเสร็จ (หักค่าธรรมเนียมแพลตฟอร์มตอนจ่ายติวเตอร์)
-    const deposit = tutorPrice(p.pricePerHour, minutes);
+    // ค่าเรียนรวม (เหรียญ) — ผู้เรียนจ่าย "มัดจำ" ผ่าน TEMBO ตอนจอง พักไว้ใน Escrow · ยอดคงเหลือชำระหลังเรียนเสร็จ
+    const price = tutorPrice(p.pricePerHour, minutes);
+    const deposit = tutorBookingDeposit(price);
     const { tutorFeePercent } = await this.policy.settings();
     const taken = bi('That time was just booked. Pick another time.', 'เวลานี้เพิ่งมีคนจองไป เลือกเวลาอื่นนะ');
 
@@ -381,17 +487,21 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
       const b = await tx.tutorBooking.create({
         data: {
           code: await this.newCode(tx, startsAt), postId, tutorId: p.tutorId, learnerId: userId, startsAt, endsAt, minutes,
-          price: deposit, mode: p.mode, deposit, feePercent: tutorFeePercent, escrowWalletId: escrow.id, note: input.note || null,
+          price, mode: p.mode, deposit, feePercent: tutorFeePercent, escrowWalletId: escrow.id, note: input.note || null,
         },
       });
       if (deposit > 0) await this.ledger.post(tx, {
-        type: 'TUTOR_DEPOSIT', idempotencyKey: `tutor:${b.id}:deposit`, memo: bi(`Lesson payment: ${p.topic}`, `ค่าเรียน: ${p.topic}`),
+        type: 'TUTOR_DEPOSIT', idempotencyKey: `tutor:${b.id}:deposit`, memo: bi(`Lesson deposit: ${p.topic}`, `มัดจำค่าเรียน: ${p.topic}`),
         entries: [{ walletId: learner.wallet!.id, delta: -deposit }, { walletId: escrow.id, delta: deposit }],
       });
       await tx.tutorPost.update({ where: { id: postId }, data: { bookingCount: { increment: 1 } } });
       await this.notifications.notify(tx, [p.tutorId], {
         type: 'TUTOR_BOOKED', title: bi('New booking', 'มีคนจองเรียน'),
-        body: bi(`${learner.displayName ?? 'A student'} booked "${p.topic}" · ${fmtDMYTime(startsAt)}`, `${learner.displayName ?? 'นักศึกษา'} จอง "${p.topic}" · ${fmtDMYTime(startsAt)}`), link: `/bookings/${b.id}`,
+        body: bi(`${learner.displayName ?? 'A student'} booked "${p.topic}" · ${fmtDMYTime(startsAt)} · deposit ${deposit} Coin paid`, `${learner.displayName ?? 'นักศึกษา'} จอง "${p.topic}" · ${fmtDMYTime(startsAt)} · ชำระมัดจำ ${deposit} เหรียญแล้ว`), link: `/bookings/${b.id}`,
+      });
+      await this.notifications.notify(tx, [userId], {
+        type: 'TUTOR_BOOKED', title: bi('Booking confirmed', 'จองสำเร็จ'),
+        body: bi(`"${p.topic}" · ${fmtDMYTime(startsAt)} · deposit ${deposit} Coin paid · ${price - deposit} Coin due after the lesson`, `"${p.topic}" · ${fmtDMYTime(startsAt)} · ชำระมัดจำ ${deposit} เหรียญแล้ว · คงเหลือ ${price - deposit} เหรียญ ชำระหลังเรียน`), link: `/bookings/${b.id}`,
       });
       // เปิดแชทระหว่างผู้เรียนกับติวเตอร์ให้อัตโนมัติ
       const pair = userId < p.tutorId ? { aId: userId, bId: p.tutorId } : { aId: p.tutorId, bId: userId };
@@ -411,8 +521,9 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
    * - ติวเตอร์ไม่มา / ติวเตอร์ยกเลิก → คืนผู้เรียนเต็มจำนวน
    * - ผู้เรียนยกเลิกก่อน 24 ชม. คืนเต็ม · กระชั้นชิดคืน 50% (อีก 50% เป็นค่าชดเชยติวเตอร์)
    */
-  private async settle(tx: Tx, b: { id: string; learnerId: string; tutorId: string; deposit: number; feePercent: number; escrowWalletId: string; post: { topic: string } }, status: 'COMPLETED' | 'REFUNDED' | 'NO_SHOW' | 'CANCELLED', refund: number, extra: Prisma.TutorBookingUpdateInput = {}) {
-    const toTutor = b.deposit - refund;
+  private async settle(tx: Tx, b: SettleRow, status: 'COMPLETED' | 'REFUNDED' | 'NO_SHOW' | 'CANCELLED', refund: number, extra: Prisma.TutorBookingUpdateInput = {}) {
+    // เงินใน Escrow = มัดจำ + ยอดคงเหลือที่ผู้เรียนชำระแล้ว
+    const toTutor = held(b) - refund;
     const { fee, net } = tutorFee(toTutor, b.feePercent);
     if (refund > 0) {
       const learnerWallet = await tx.wallet.findUniqueOrThrow({ where: { userId: b.learnerId } });
@@ -437,7 +548,9 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     await tx.tutorBooking.update({ where: { id: b.id }, data: { status, refunded: refund, forfeited: toTutor, platformFee: fee, tutorPayout: net, settledAt: new Date(), ...extra } });
     if (status !== 'CANCELLED') {
       const text: Record<string, [string, string]> = {
-        COMPLETED: [`Lesson complete · tutor receives ${net} Coin (platform fee ${fee})`, `เรียนเสร็จแล้ว · ติวเตอร์ได้รับ ${net} เหรียญ (ค่าธรรมเนียม ${fee})`],
+        COMPLETED: due(b) > 0
+          ? [`Lesson complete · tutor receives ${net} Coin now · ${due(b)} Coin balance due from the student via TEMBO`, `เรียนเสร็จแล้ว · ติวเตอร์ได้รับ ${net} เหรียญ · ผู้เรียนมียอดคงเหลือ ${due(b)} เหรียญ ชำระผ่าน TEMBO`]
+          : [`Lesson complete · tutor receives ${net} Coin (platform fee ${fee})`, `เรียนเสร็จแล้ว · ติวเตอร์ได้รับ ${net} เหรียญ (ค่าธรรมเนียม ${fee})`],
         REFUNDED: [`Lesson didn’t happen · ${refund} Coin refunded to the student`, `ไม่ได้เรียน · คืนค่าเรียน ${refund} เหรียญให้ผู้เรียน`],
         NO_SHOW: [`Marked as student no-show · tutor receives ${net} Coin`, `บันทึกว่าผู้เรียนไม่มา · ติวเตอร์ได้รับ ${net} เหรียญ`],
       };
@@ -490,7 +603,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
       const r = await tx.tutorBooking.findUniqueOrThrow({ where: { id } });
       const d = this.decide(r.learnerReport, r.tutorReport, false);
       if (d === 'DISPUTED') await tx.tutorBooking.update({ where: { id }, data: { status: 'DISPUTED' } });
-      else if (d) await this.settle(tx, b, d, d === 'REFUNDED' ? b.deposit : 0);
+      else if (d) await this.settle(tx, b, d, d === 'REFUNDED' ? held(b) : 0);
     });
     return this.bookingDetail(userId, id);
   }
@@ -532,6 +645,49 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────── แอดมิน ─────────────
 
+  /** คิวตรวจโพสต์ติวเตอร์: PENDING เก่าสุดก่อน / อื่น ๆ ล่าสุดก่อน */
+  async adminPosts(status: 'PENDING' | 'APPROVED' | 'REJECTED' = 'PENDING', now = new Date()): Promise<AdminTutorPostItem[]> {
+    const rows = await this.prisma.tutorPost.findMany({
+      where: { status, archivedAt: null }, include: { tutor: { select: { ...personSelect, email: true } } },
+      orderBy: status === 'PENDING' ? { submittedAt: 'asc' } : { reviewedAt: 'desc' }, take: 100,
+    });
+    return Promise.all(rows.map(async (r) => ({ ...(await this.detail(r.tutorId, r.id, now, true)), tutorEmail: r.tutor.email })));
+  }
+
+  async adminPost(id: string): Promise<AdminTutorPostItem> {
+    const r = await this.prisma.tutorPost.findUnique({ where: { id }, include: { tutor: { select: { email: true } } } });
+    if (!r) throw new NotFoundException(NOT_FOUND);
+    return { ...(await this.detail(r.tutorId, id, new Date(), true)), tutorEmail: r.tutor.email };
+  }
+
+  async approvePost(adminId: string, id: string) {
+    const p = await this.prisma.tutorPost.findUnique({ where: { id } });
+    if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
+    await this.prisma.$transaction(async (tx) => {
+      const upd = await tx.tutorPost.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'APPROVED', reviewNote: null, reviewedAt: new Date(), reviewedById: adminId } });
+      if (!upd.count) throw new BadRequestException(bi('This post isn’t waiting for review', 'โพสต์นี้ไม่ได้รอตรวจสอบแล้ว'));
+      await this.notifications.notify(tx, [p.tutorId], {
+        type: 'TUTOR_POST_APPROVED', title: bi('Tutor post approved', 'โพสต์ติวเตอร์ผ่านการตรวจสอบแล้ว'),
+        body: bi(`"${p.topic}" is now public and students can book it`, `"${p.topic}" แสดงต่อสาธารณะแล้ว ผู้เรียนจองได้ทันที`), link: `/tutors/${id}`,
+      });
+    });
+    return this.adminPost(id);
+  }
+
+  async rejectPost(adminId: string, id: string, reason: string) {
+    const p = await this.prisma.tutorPost.findUnique({ where: { id } });
+    if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
+    await this.prisma.$transaction(async (tx) => {
+      const upd = await tx.tutorPost.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'REJECTED', reviewNote: reason, reviewedAt: new Date(), reviewedById: adminId } });
+      if (!upd.count) throw new BadRequestException(bi('This post isn’t waiting for review', 'โพสต์นี้ไม่ได้รอตรวจสอบแล้ว'));
+      await this.notifications.notify(tx, [p.tutorId], {
+        type: 'TUTOR_POST_REJECTED', title: bi('Tutor post not approved', 'โพสต์ติวเตอร์ไม่ผ่านการตรวจสอบ'),
+        body: bi(`"${p.topic}" · Reason: ${reason} · Edit and resubmit any time`, `"${p.topic}" · เหตุผล: ${reason} · แก้ไขแล้วส่งตรวจสอบใหม่ได้`), link: `/tutors/${id}/edit`,
+      });
+    });
+    return this.adminPost(id);
+  }
+
   /** ข้อพิพาท: รอตัดสิน / ตัดสินแล้ว (ล่าสุด 100 รายการ) */
   async disputes(decided = false) {
     const rows = await this.prisma.tutorBooking.findMany({
@@ -544,7 +700,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
   async resolve(adminId: string, id: string, outcome: 'COMPLETED' | 'REFUNDED' | 'NO_SHOW', note = '') {
     const b = await this.booking(adminId, id, true);
     if (b.status !== 'DISPUTED' && !(b.status === 'CONFIRMED' && new Date() >= b.endsAt)) throw new BadRequestException(bi('This booking doesn’t need a decision', 'การจองนี้ไม่ต้องตัดสิน'));
-    await this.prisma.$transaction((tx) => this.settle(tx, b, outcome, outcome === 'REFUNDED' ? b.deposit : 0, { adminDecidedAt: new Date(), adminNote: note || null }));
+    await this.prisma.$transaction((tx) => this.settle(tx, b, outcome, outcome === 'REFUNDED' ? held(b) : 0, { adminDecidedAt: new Date(), adminNote: note || null }));
     return { ok: true };
   }
 
@@ -578,18 +734,19 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
       const upd = await this.prisma.tutorBooking.updateMany({ where: { id: b.id, endedNoticeAt: null }, data: { endedNoticeAt: now } });
       const who = [b.learnerReport ? null : b.learnerId, b.tutorReport ? null : b.tutorId].filter((x): x is string => !!x);
       if (upd.count && who.length) await this.notifications.notify(this.prisma, who, { type: 'TUTOR_ENDED', title: bi('How did the lesson go?', 'เรียนเป็นอย่างไรบ้าง?'), body: bi(`Confirm "${b.post.topic}" so the payment can be settled`, `ยืนยันผล "${b.post.topic}" เพื่อปิดการชำระเงิน`), link: `/bookings/${b.id}` });
+      if (upd.count && due(b) > 0) await this.notifications.notify(this.prisma, [b.learnerId], { type: 'TUTOR_PAYMENT', title: bi('Pay the remaining balance', 'ชำระยอดคงเหลือ'), body: bi(`"${b.post.topic}" · ${due(b)} Coin left to pay via TEMBO`, `"${b.post.topic}" · คงเหลือ ${due(b)} เหรียญ ชำระผ่านระบบ TEMBO`), link: `/bookings/${b.id}` });
     }
     // ครบ 48 ชม. หลังจบ → ระบบสรุปจากที่มีคนแจ้ง (ไม่มีใครแจ้ง = เรียนเสร็จ)
-    const due = await this.prisma.tutorBooking.findMany({
+    const dueRows = await this.prisma.tutorBooking.findMany({
       where: { status: 'CONFIRMED', endsAt: { lte: new Date(now.getTime() - TUTOR_RULES.SETTLE_AFTER_HOURS * HOUR) } }, include: bookingInclude,
     });
-    for (const b of due) {
+    for (const b of dueRows) {
       const d = this.decide(b.learnerReport, b.tutorReport, true)!;
       await this.prisma.$transaction(async (tx) => {
         const fresh = await tx.tutorBooking.findUniqueOrThrow({ where: { id: b.id } });
         if (fresh.status !== 'CONFIRMED') return;
         if (d === 'DISPUTED') await tx.tutorBooking.update({ where: { id: b.id }, data: { status: 'DISPUTED' } });
-        else await this.settle(tx, b, d, d === 'REFUNDED' ? b.deposit : 0);
+        else await this.settle(tx, b, d, d === 'REFUNDED' ? held(b) : 0);
       }).catch((e) => this.log.error(`settle ${b.id} failed`, e));
     }
   }
@@ -598,7 +755,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
   async cards(ids: string[]) {
     const rows = ids.length ? await this.prisma.tutorPost.findMany({ where: { id: { in: ids } }, include: { tutor: { select: { displayName: true } } } }) : [];
     return rows.map((p) => ({
-      type: 'TUTOR' as const, id: p.id, title: p.topic, available: p.open && !p.archivedAt,
+      type: 'TUTOR' as const, id: p.id, title: p.topic, available: p.open && !p.archivedAt && p.status === 'APPROVED',
       meta: bi(
         `${p.tutor.displayName ?? ''} · ${pick(TUTOR_SUBJECT_LABEL[p.subject as TutorSubject] ?? p.subject, 'en')} · ฿${p.pricePerHour}/hr`,
         `${p.tutor.displayName ?? ''} · ${pick(TUTOR_SUBJECT_LABEL[p.subject as TutorSubject] ?? p.subject, 'th')} · ฿${p.pricePerHour}/ชม.`,

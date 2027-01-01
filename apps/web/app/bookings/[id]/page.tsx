@@ -9,7 +9,7 @@ import {
 import { TUTOR_MODE_LABEL, TUTOR_RULES, type BookingOutcome, type TutorBookingItem } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell, useMe } from '@/components/shell';
-import { fmtLongDate, fmtTime, StatusPill, TutorAvatar } from '@/components/tutor/ui';
+import { fmtLongDate, fmtTime, PaymentPanel, PayWarning, StatusPill, TutorAvatar } from '@/components/tutor/ui';
 import { Button, cx, EmptyState, fmtDate, Modal, Spinner, Toast } from '@/components/ui';
 import { CoinWord, useT } from '@/lib/i18n';
 
@@ -27,6 +27,7 @@ function Booking({ id }: { id: string }) {
   const [cancel, setCancel] = useState(false);
   const [confirmOutcome, setConfirmOutcome] = useState<BookingOutcome | null>(null);
   const [busy, setBusy] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
   const [toast, setToast] = useState('');
   useEffect(() => { api<TutorBookingItem>(`/bookings/${id}`).then(setB).catch(() => setB(null)); }, [id]);
 
@@ -40,6 +41,11 @@ function Booking({ id }: { id: string }) {
     try { setB(await post<TutorBookingItem>(`/bookings/${id}/report`, { outcome })); setConfirmOutcome(null); reload(); }
     catch (e) { setToast((e as Error).message); } finally { setBusy(false); }
   }
+  async function pay() {
+    setBusy(true);
+    try { setB(await post<TutorBookingItem>(`/bookings/${id}/pay`)); setPayOpen(false); setToast(t('Balance paid via TEMBO', 'ชำระยอดคงเหลือผ่าน TEMBO แล้ว')); reload(); }
+    catch (e) { setToast((e as Error).message); } finally { setBusy(false); }
+  }
   async function doCancel(reason: string) {
     setBusy(true);
     try { setB(await post<TutorBookingItem>(`/bookings/${id}/cancel`, { reason })); setCancel(false); reload(); }
@@ -49,7 +55,7 @@ function Booking({ id }: { id: string }) {
   const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`TEMBO: ${b.post.topic}`)}&dates=${b.startsAt.replace(/[-:]|\.\d{3}/g, '')}/${b.endsAt.replace(/[-:]|\.\d{3}/g, '')}&details=${encodeURIComponent(`${t('Tutor', 'ติวเตอร์')}: ${b.tutor.name} · ${b.code}`)}`;
   const hero = (() => {
     if (b.phase === 'UPCOMING' && isNew) return { icon: <CalendarCheck className="size-7" />, tone: 'bg-lavender text-primary', title: t('Booking confirmed', 'จองสำเร็จ'), text: learner ? t('Your lesson is reserved and the tutor has been notified.', 'ล็อกเวลาเรียนแล้ว และแจ้งติวเตอร์แล้ว') : '' };
-    if (b.status === 'COMPLETED') return { icon: <CircleCheck className="size-7" />, tone: 'bg-success-soft text-success', title: t('Lesson completed', 'เรียนเสร็จแล้ว'), text: learner ? t('Thanks for learning with TEMBO. The tutor has been paid.', 'ขอบคุณที่เรียนกับ TEMBO จ่ายค่าเรียนให้ติวเตอร์แล้ว') : t(`You received ${b.tutorPayout} Coin (after the platform fee).`, `คุณได้รับ ${b.tutorPayout} เหรียญ (หลังหักค่าธรรมเนียม)`) };
+    if (b.status === 'COMPLETED') return { icon: <CircleCheck className="size-7" />, tone: 'bg-success-soft text-success', title: t('Lesson completed', 'เรียนเสร็จแล้ว'), text: learner ? (b.remainingDue > 0 ? t(`Please pay the remaining ${b.remainingDue} Coin via TEMBO.`, `กรุณาชำระยอดคงเหลือ ${b.remainingDue} เหรียญผ่านระบบ TEMBO`) : t('Thanks for learning with TEMBO. The tutor has been paid.', 'ขอบคุณที่เรียนกับ TEMBO จ่ายค่าเรียนให้ติวเตอร์แล้ว')) : t(`You received ${b.tutorPayout} Coin (after the platform fee).`, `คุณได้รับ ${b.tutorPayout} เหรียญ (หลังหักค่าธรรมเนียม)`) };
     if (b.status === 'REFUNDED') return { icon: <RotateCcw className="size-7" />, tone: 'bg-coin-soft text-warning-foreground', title: t('Payment refunded', 'คืนค่าเรียนแล้ว'), text: t('The lesson did not happen. The refund is complete under TEMBO rules.', 'ไม่ได้เรียน คืนค่าเรียนเรียบร้อยตามกฎของ TEMBO') };
     if (b.status === 'NO_SHOW') return { icon: <UserX className="size-7" />, tone: 'bg-destructive/10 text-destructive', title: t('Student no-show', 'ผู้เรียนไม่มา'), text: t('The tutor was paid for the reserved time.', 'ติวเตอร์ได้รับค่าเรียนสำหรับเวลาที่จองไว้') };
     if (b.status === 'CANCELLED') return { icon: <Ban className="size-7" />, tone: 'bg-muted text-muted-foreground', title: t('Booking cancelled', 'ยกเลิกการจองแล้ว'), text: b.cancelledByMe ? t('You cancelled this booking.', 'คุณยกเลิกการจองนี้') : t(`${other.name} cancelled this booking.`, `${other.name} ยกเลิกการจองนี้`) };
@@ -94,31 +100,7 @@ function Booking({ id }: { id: string }) {
         {b.note && <p className="rounded-xl bg-lavender-soft p-2.5 text-xs">“{b.note}”</p>}
       </section>
 
-      <section className="space-y-1.5 rounded-[20px] bg-card p-4 text-xs shadow-card">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-extrabold">{t('Lesson payment', 'ค่าเรียน')}</h2>
-          <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-bold', b.settledAt ? 'bg-success-soft text-success' : 'bg-coin-soft text-warning-foreground')}>
-            {b.settledAt ? (b.refunded === b.deposit ? t('Refunded', 'คืนเงินแล้ว') : b.refunded ? t('Partly refunded', 'คืนบางส่วน') : t('Paid to tutor', 'จ่ายติวเตอร์แล้ว')) : t(`${b.deposit} held by TEMBO`, `TEMBO พักไว้ ${b.deposit}`)}
-          </span>
-        </div>
-        <dl className="space-y-1">
-          <div className="flex justify-between"><dt>{t('Lesson price (paid in Coin)', 'ค่าเรียน (ชำระด้วยเหรียญ)')}</dt><dd className="font-bold">{b.deposit.toLocaleString()} <CoinWord /></dd></div>
-          {b.settledAt ? (
-            <>
-              {b.refunded > 0 && <div className="flex justify-between text-success"><dt>{learner ? t('Refunded to you', 'คืนให้คุณ') : t('Refunded to the student', 'คืนผู้เรียน')}</dt><dd className="font-bold">+{b.refunded}</dd></div>}
-              {b.forfeited > 0 && <div className="flex justify-between"><dt>{t(`Platform fee ${b.feePercent}%`, `ค่าธรรมเนียมแพลตฟอร์ม ${b.feePercent}%`)}</dt><dd>−{b.platformFee}</dd></div>}
-              {b.forfeited > 0 && <div className="flex justify-between font-extrabold"><dt>{t('Tutor received', 'ติวเตอร์ได้รับ')}</dt><dd>{b.tutorPayout.toLocaleString()} <CoinWord /></dd></div>}
-            </>
-          ) : (
-            <>
-              <div className="flex justify-between text-muted-foreground"><dt>{t(`Platform fee ${b.feePercent}% (from the tutor)`, `ค่าธรรมเนียมแพลตฟอร์ม ${b.feePercent}% (หักจากติวเตอร์)`)}</dt><dd>−{b.feePreview.fee}</dd></div>
-              <div className="flex justify-between font-bold"><dt>{t('Tutor receives after the lesson', 'ติวเตอร์ได้รับหลังเรียนเสร็จ')}</dt><dd>{b.feePreview.net.toLocaleString()} <CoinWord /></dd></div>
-            </>
-          )}
-        </dl>
-        {!b.settledAt && <p className="text-muted-foreground">{t('TEMBO holds the payment until the lesson is completed or a refund decision is made.', 'TEMBO พักค่าเรียนไว้จนกว่าจะเรียนเสร็จหรือมีการตัดสินคืนเงิน')}</p>}
-        {b.cancelReason && <p className="text-muted-foreground">{t('Reason', 'เหตุผล')}: {b.cancelReason}</p>}
-      </section>
+      <PaymentPanel b={b} onPay={() => setPayOpen(true)} />
 
       {b.phase === 'UPCOMING' && (
         <>
@@ -179,6 +161,23 @@ function Booking({ id }: { id: string }) {
           </div>
         </Modal>
       )}
+      {payOpen && (
+        <Modal label={t('Pay remaining balance', 'ชำระยอดคงเหลือ')} onClose={busy ? undefined : () => setPayOpen(false)}>
+          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-coin-soft text-warning"><Coins className="size-6" /></span>
+          <p className="mt-2 text-lg font-extrabold">{t('Pay the remaining balance?', 'ชำระยอดคงเหลือ?')}</p>
+          <dl className="mt-3 space-y-1.5 text-left text-sm">
+            <div className="flex justify-between"><dt className="text-muted-foreground">{t('Total price', 'ราคารวม')}</dt><dd className="font-bold">{b.price.toLocaleString()} <CoinWord /></dd></div>
+            <div className="flex justify-between"><dt className="text-muted-foreground">{t('Deposit paid', 'มัดจำที่ชำระแล้ว')}</dt><dd className="font-bold">−{b.deposit.toLocaleString()}</dd></div>
+            <div className="flex justify-between text-base"><dt className="font-extrabold">{t('Pay now via TEMBO', 'ชำระตอนนี้ผ่าน TEMBO')}</dt><dd className="font-extrabold text-primary">{b.remainingDue.toLocaleString()} <CoinWord /></dd></div>
+          </dl>
+          {b.phase === 'AWAITING' && !b.myReport && <p className="mt-2 text-left text-xs text-muted-foreground">{t('Paying also confirms that the lesson happened.', 'การชำระยอดคงเหลือถือเป็นการยืนยันว่าได้เรียนแล้ว')}</p>}
+          <PayWarning />
+          <div className="mt-4 flex gap-2">
+            <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => setPayOpen(false)}>{t('Cancel', 'ยกเลิก')}</Button>
+            <Button type="button" className="flex-1" disabled={busy} onClick={pay}>{busy ? t('Paying…', 'กำลังชำระ…') : t(`Pay ${b.remainingDue} Coin`, `ชำระ ${b.remainingDue} เหรียญ`)}</Button>
+          </div>
+        </Modal>
+      )}
       {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
     </div>
   );
@@ -199,9 +198,9 @@ function CancelModal({ b, busy, onClose, onConfirm }: { b: TutorBookingItem; bus
       <p className="mt-2 text-lg font-extrabold">{t('Cancel this booking?', 'ยกเลิกการจองนี้?')}</p>
       <p className="mt-1 text-sm text-muted-foreground">
         {learner
-          ? full ? t(`You’ll get all ${b.deposit} Coin back.`, `คุณจะได้ค่าเรียนคืนเต็ม ${b.deposit} เหรียญ`)
+          ? full ? t(`You’ll get your ${b.deposit} Coin deposit back.`, `คุณจะได้มัดจำคืนเต็ม ${b.deposit} เหรียญ`)
             : t(`Less than ${TUTOR_RULES.FREE_CANCEL_HOURS} hours before the lesson: you’ll get ${b.cancelRefund} of ${b.deposit} Coin back (the rest compensates the tutor).`, `เหลือไม่ถึง ${TUTOR_RULES.FREE_CANCEL_HOURS} ชม. จะได้คืน ${b.cancelRefund} จาก ${b.deposit} เหรียญ (ที่เหลือเป็นค่าชดเชยติวเตอร์)`)
-          : t(`The student gets all ${b.deposit} Coin back and is notified.`, `ผู้เรียนจะได้ค่าเรียนคืนเต็ม ${b.deposit} เหรียญ และได้รับแจ้งเตือน`)}
+          : t(`The student gets the ${b.deposit} Coin deposit back and is notified.`, `ผู้เรียนจะได้มัดจำคืนเต็ม ${b.deposit} เหรียญ และได้รับแจ้งเตือน`)}
       </p>
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} rows={2} placeholder={t('Reason (optional)', 'เหตุผล (ไม่บังคับ)')} className="mt-3 w-full resize-none rounded-xl border border-border p-3 text-sm outline-none focus:border-primary" />
       <div className="mt-3 flex gap-2">

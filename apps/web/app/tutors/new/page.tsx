@@ -78,7 +78,7 @@ function NewTutor() {
       <ErrorText>{error}</ErrorText>
       <div className="flex gap-2.5 pt-1">
         <button type="button" onClick={saveDraft} disabled={busy} className="flex h-[50px] flex-1 items-center justify-center rounded-[14px] border border-[#ddd4f7] bg-card text-[15px] font-bold text-indigo hover:bg-lavender-soft disabled:opacity-60">{t('Save Draft', 'บันทึกร่าง')}</button>
-        <button type="button" onClick={publish} disabled={busy} className="flex h-[50px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white hover:bg-primary/90 disabled:opacity-60"><Send className="size-[17px]" />{busy ? t('Publishing…', 'กำลังโพสต์…') : t('Publish', 'โพสต์')}</button>
+        <button type="button" onClick={publish} disabled={busy} className="flex h-[50px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-primary text-[15px] font-bold text-white hover:bg-primary/90 disabled:opacity-60"><Send className="size-[17px]" />{busy ? t('Submitting…', 'กำลังส่ง…') : t('Submit for review', 'ส่งตรวจสอบ')}</button>
       </div>
       {saved && (
         <Modal label={t('Draft saved', 'บันทึกร่างแล้ว')} onClose={() => setSaved(false)}>
@@ -92,10 +92,10 @@ function NewTutor() {
         </Modal>
       )}
       {created && (
-        <Modal label={t('Published', 'โพสต์แล้ว')}>
+        <Modal label={t('Submitted for review', 'ส่งตรวจสอบแล้ว')}>
           <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-success-soft text-success"><CheckCircle2 className="size-7" /></span>
-          <p className="mt-3 text-xl font-extrabold">{t('You’re live!', 'โพสต์แล้ว!')}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t('Students can now find and book you.', 'นักศึกษาค้นหาและจองคุณได้แล้ว')}</p>
+          <p className="mt-3 text-xl font-extrabold">{t('Submitted for review', 'ส่งตรวจสอบแล้ว')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('An admin will review your post. It goes public once approved — we’ll notify you either way.', 'แอดมินจะตรวจสอบโพสต์ของคุณ เมื่ออนุมัติแล้วโพสต์จะแสดงต่อสาธารณะ และเราจะแจ้งผลให้ทราบ')}</p>
           <div className="mt-4 flex gap-2">
             <Link href="/tutors?filter=myclasses" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-lavender-soft text-sm font-bold text-indigo">{t('My board', 'บอร์ดของฉัน')}</Link>
             <Button type="button" className="flex-1" onClick={() => router.replace(`/tutors/${created.id}`)}>{t('View post', 'ดูโพสต์')}</Button>

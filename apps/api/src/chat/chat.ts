@@ -308,7 +308,7 @@ export class ChatService {
       const ok = m.share.type === 'SURVEY'
         ? await this.prisma.survey.count({ where: { id: m.share.id } })
         : m.share.type === 'TUTOR'
-          ? await this.prisma.tutorPost.count({ where: { id: m.share.id, archivedAt: null } })
+          ? await this.prisma.tutorPost.count({ where: { id: m.share.id, archivedAt: null, status: 'APPROVED' } })
           : await this.prisma.event.count({ where: { id: m.share.id, status: { in: ['PUBLISHED', 'ENDED'] } } });
       if (!ok) throw new BadRequestException(bi('That activity can’t be shared', 'แชร์กิจกรรมนี้ไม่ได้'));
     }

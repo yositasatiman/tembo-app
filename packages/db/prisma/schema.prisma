@@ -58,6 +58,8 @@ enum TxType {
   TUTOR_PAYOUT
   /// ค่าธรรมเนียมแพลตฟอร์มจากค่าเรียน (Escrow → SYSTEM_BURN)
   PLATFORM_FEE
+  /// ยอดคงเหลือค่าเรียนหลังเรียนเสร็จ (ผู้เรียน → Escrow ของการจอง)
+  TUTOR_BALANCE
 }
 
 enum SurveyStatus {
@@ -188,6 +190,11 @@ enum NotificationType {
   TUTOR_ENDED
   TUTOR_SETTLED
   TUTOR_REVIEWED
+  /// โพสต์ติวเตอร์ผ่าน / ไม่ผ่านการตรวจ
+  TUTOR_POST_APPROVED
+  TUTOR_POST_REJECTED
+  /// ผู้เรียนชำระยอดคงเหลือแล้ว / ถึงเวลาชำระยอดคงเหลือ
+  TUTOR_PAYMENT
   FRIEND_REQUEST
   FRIEND_ACCEPTED
 }
@@ -207,41 +214,41 @@ enum ContributionKind {
 }
 
 model User {
-  id            String     @id @default(cuid())
+  id                  String      @id @default(cuid())
   /// อีเมลที่ใช้ล็อกอิน (อีเมลอะไรก็ได้) — เก็บเป็นตัวพิมพ์เล็ก
-  email         String     @unique
+  email               String      @unique
   /// อีเมล @cmu.ac.th ที่ยืนยันแล้ว — 1 อีเมลต่อ 1 บัญชี
-  cmuEmail      String?    @unique
-  cmuVerifiedAt DateTime?
-  memberType    MemberType @default(STUDENT)
+  cmuEmail            String?     @unique
+  cmuVerifiedAt       DateTime?
+  memberType          MemberType  @default(STUDENT)
   /// ยอมรับข้อกำหนดการใช้งานและนโยบายความเป็นส่วนตัวฉบับไหน เมื่อไร (เปลี่ยนฉบับ = ต้องยอมรับใหม่)
-  termsVersion    String?
-  termsAcceptedAt DateTime?
-  displayName   String?
-  faculty       String?
-  studyYear     Int?
-  interests     String[]   @default([])
+  termsVersion        String?
+  termsAcceptedAt     DateTime?
+  displayName         String?
+  faculty             String?
+  studyYear           Int?
+  interests           String[]    @default([])
   /// หัวข้อความสนใจแบบละเอียด (INTEREST_TOPICS)
-  interestTopics String[]  @default([])
+  interestTopics      String[]    @default([])
   /// "บอกเราเกี่ยวกับความชอบของคุณ" (ใช้จัดฟีด)
-  preferenceText String?
+  preferenceText      String?
   /// รหัสผ่าน (scrypt) — ล็อกอินต้องใช้รหัสผ่าน + OTP ทุกครั้ง
-  passwordHash  String?
-  passwordSetAt DateTime?
+  passwordHash        String?
+  passwordSetAt       DateTime?
   /// กันเดารหัสผ่าน: ผิดติดกัน 5 ครั้ง ล็อก 15 นาที
-  passwordFails Int       @default(0)
+  passwordFails       Int         @default(0)
   passwordLockedUntil DateTime?
-  images        Image[]
-  topups        CoinTopup[] @relation("TopupUser")
-  topupsReviewed CoinTopup[] @relation("TopupReviewer")
-  role          SystemRole @default(MEMBER)
+  images              Image[]
+  topups              CoinTopup[] @relation("TopupUser")
+  topupsReviewed      CoinTopup[] @relation("TopupReviewer")
+  role                SystemRole  @default(MEMBER)
   /// โค้ดชวนเพื่อน 6 หลัก
-  referralCode  String     @unique
-  referredById  String?
-  referredBy    User?      @relation("Referral", fields: [referredById], references: [id])
-  referrals     User[]     @relation("Referral")
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  referralCode        String      @unique
+  referredById        String?
+  referredBy          User?       @relation("Referral", fields: [referredById], references: [id])
+  referrals           User[]      @relation("Referral")
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
   wallet            Wallet?
   sessions          Session[]
@@ -498,9 +505,9 @@ model SurveyQuestion {
 
 /// Event ในมหาวิทยาลัย (ขั้นที่ 4) — ต้องให้แอดมินอนุมัติก่อนขึ้นฟีด
 model Event {
-  id                   String        @id @default(cuid())
+  id                   String          @id @default(cuid())
   organizerId          String
-  organizer            User          @relation(fields: [organizerId], references: [id], onDelete: Restrict)
+  organizer            User            @relation(fields: [organizerId], references: [id], onDelete: Restrict)
   title                String
   description          String
   /// ชื่อผู้จัดที่แสดง (ชมรม/คณะ/หน่วยงาน)
@@ -509,7 +516,7 @@ model Event {
   /// ชื่อประเภทเมื่อเลือก "อื่น ๆ"
   categoryOther        String?
   /// แท็กจากรายการความสนใจ (INTERESTS) — ใช้จับคู่ฟีด
-  tags                 String[]      @default([])
+  tags                 String[]        @default([])
   coverUrl             String?
   location             String
   startsAt             DateTime
@@ -521,39 +528,39 @@ model Event {
   /// ปิดรับสมัครเมื่อ (null = รับจนกิจกรรมเริ่ม)
   registrationClosesAt DateTime?
   /// ว่าง = ทุกคณะ / ทุกชั้นปี
-  eligibleFaculties    String[]      @default([])
-  eligibleYears        Int[]         @default([])
+  eligibleFaculties    String[]        @default([])
+  eligibleYears        Int[]           @default([])
   /// เฉพาะผู้ที่ยืนยันอีเมล @cmu.ac.th แล้ว
-  verifiedOnly         Boolean       @default(false)
+  verifiedOnly         Boolean         @default(false)
   /// ว่าง = ทุกประเภท (นักศึกษา/บุคลากร)
-  eligibleMemberTypes  MemberType[]  @default([])
+  eligibleMemberTypes  MemberType[]    @default([])
   /// กลุ่มกำหนดเอง: รายชื่ออีเมลที่สมัครได้ (ว่าง = ไม่จำกัด)
-  allowedEmails        String[]      @default([])
+  allowedEmails        String[]        @default([])
   /// รางวัลอยู่ร่วมจนจบงาน (สแกน QR อีกครั้งช่วงท้ายงาน) ต่อคน — 0 = ไม่มี
-  completionReward     Int           @default(0)
-  approvalMode         EventApproval @default(AUTO)
+  completionReward     Int             @default(0)
+  approvalMode         EventApproval   @default(AUTO)
   /// เต็มแล้วรับเข้าคิวรอ (false = ปิดรับเมื่อเต็ม)
-  waitlistEnabled      Boolean       @default(true)
+  waitlistEnabled      Boolean         @default(true)
   /// เปิดรับสมัครเมื่อ (null = เปิดทันทีที่เผยแพร่)
   registrationOpensAt  DateTime?
-  registrationMode     EventRegMode  @default(TEMBO)
+  registrationMode     EventRegMode    @default(TEMBO)
   /// ต้องกรอกฟอร์มภายนอกด้วย (ระบบตรวจไม่ได้ว่ากรอกแล้ว)
-  formRequired         Boolean       @default(true)
+  formRequired         Boolean         @default(true)
   /// กิจกรรมออนไลน์ (location = ลิงก์/แพลตฟอร์ม)
-  isOnline             Boolean       @default(false)
+  isOnline             Boolean         @default(false)
   /// ช่องทางติดต่อผู้จัด
   contactInfo          String?
-  checkInEnabled       Boolean       @default(true)
+  checkInEnabled       Boolean         @default(true)
   /// ช่วงเช็กอินที่ผู้จัดกำหนด (null = ค่าเริ่มต้น 60 นาทีก่อนเริ่ม ถึง 120 นาทีหลังจบ)
   checkInOpensAt       DateTime?
   checkInClosesAt      DateTime?
-  checkInQrMode        CheckInQrMode @default(DYNAMIC)
+  checkInQrMode        CheckInQrMode   @default(DYNAMIC)
   /// ส่งแจ้งเตือน "กิจกรรมใกล้เริ่ม" แล้วเมื่อ
   remindedAt           DateTime?
   /// Coin ต่อคนที่เช็กอิน (0 = ไม่มีรางวัล) — จ่ายจาก Escrow ที่ผู้จัดลงไว้
-  rewardPerCheckIn     Int           @default(0)
+  rewardPerCheckIn     Int             @default(0)
   /// จำนวนคนที่ได้รางวัลสูงสุด
-  rewardSlots          Int           @default(0)
+  rewardSlots          Int             @default(0)
   rewardMode           EventRewardMode @default(LIMITED)
   /// สุ่มผู้โชคดีแล้วเมื่อ (เฉพาะ RANDOM)
   rewardDrawnAt        DateTime?
@@ -561,22 +568,22 @@ model Event {
   status               EventStatus
   reviewNote           String?
   reviewedAt           DateTime?
-  escrowWalletId       String        @unique
-  escrowWallet         Wallet        @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
+  escrowWalletId       String          @unique
+  escrowWallet         Wallet          @relation(fields: [escrowWalletId], references: [id], onDelete: Restrict)
   /// ใช้สร้างรหัสเช็กอินที่เปลี่ยนทุกนาที (HMAC) — ไม่ส่งออกนอกเซิร์ฟเวอร์
   checkInSecret        String
   /// Request Support: ขอเหรียญสนับสนุนจากแอดมิน
-  subsidyStatus        SubsidyStatus @default(NONE)
-  subsidyAmount        Int           @default(0)
+  subsidyStatus        SubsidyStatus   @default(NONE)
+  subsidyAmount        Int             @default(0)
   subsidyNote          String?
   supportReason        String?
-  registeredCount      Int           @default(0)
-  checkedInCount       Int           @default(0)
-  rewardedCount        Int           @default(0)
+  registeredCount      Int             @default(0)
+  checkedInCount       Int             @default(0)
+  rewardedCount        Int             @default(0)
   cancelledAt          DateTime?
   endedAt              DateTime?
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
 
   registrations EventRegistration[]
   hides         EventHide[]
@@ -587,24 +594,24 @@ model Event {
 }
 
 model EventRegistration {
-  id          String             @id @default(cuid())
-  eventId     String
-  event       Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  userId      String
-  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
-  status      RegistrationStatus
-  checkedInAt DateTime?
-  reward      Int                @default(0)
+  id             String             @id @default(cuid())
+  eventId        String
+  event          Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  userId         String
+  user           User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status         RegistrationStatus
+  checkedInAt    DateTime?
+  reward         Int                @default(0)
   /// เหตุผลที่ผู้จัดปฏิเสธ / เวลาที่ผู้จัดตัดสิน
-  rejectReason String?
-  decidedAt   DateTime?
+  rejectReason   String?
+  decidedAt      DateTime?
   /// ผู้จัดเช็กอินให้แทน (null = ผู้เข้าร่วมสแกนเอง)
-  checkedInById String?
+  checkedInById  String?
   /// สแกนยืนยันอยู่จนจบงาน + รางวัลที่ได้
-  completedAt     DateTime?
-  completionPaid  Int      @default(0)
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+  completedAt    DateTime?
+  completionPaid Int                @default(0)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
   @@unique([eventId, userId])
   @@index([eventId, status, createdAt])
@@ -839,10 +846,17 @@ enum TutorMode {
 }
 
 /// โพสต์รับสอน — 1 คนมีได้หลายโพสต์ (หลายวิชา)
+/// สถานะการตรวจโพสต์ติวเตอร์ (แยกจากสถานะการจอง)
+enum TutorPostStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model TutorPost {
-  id           String         @id @default(cuid())
+  id           String          @id @default(cuid())
   tutorId      String
-  tutor        User           @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  tutor        User            @relation(fields: [tutorId], references: [id], onDelete: Cascade)
   subject      String
   topic        String
   description  String
@@ -852,27 +866,35 @@ model TutorPost {
   mode         TutorMode
   /// สถานที่สอน (กรณี On-site)
   place        String?
-  tags         String[]       @default([])
+  tags         String[]        @default([])
   coverUrl     String?
   /// ความยาวคาบที่รับ (นาที)
-  durations    Int[]          @default([60])
+  durations    Int[]           @default([60])
   /// เวลาว่างประจำสัปดาห์ [{ day: 0-6 (อา.=0), start: "16:00", end: "20:00" }] ตามเวลาไทย
-  availability Json           @default("[]")
+  availability Json            @default("[]")
   /// เปิดรับจองอยู่หรือไม่
-  open         Boolean        @default(true)
+  open         Boolean         @default(true)
   /// ลบแล้ว (ซ่อน แต่เก็บประวัติการจอง)
   archivedAt   DateTime?
-  ratingSum    Int            @default(0)
-  ratingCount  Int            @default(0)
-  bookingCount Int            @default(0)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  /// การตรวจโดยแอดมิน — โพสต์เดิมถือว่าผ่านแล้ว · โพสต์ใหม่/แก้ไขเริ่มที่ PENDING
+  status       TutorPostStatus @default(APPROVED)
+  /// เหตุผลที่ไม่ผ่าน (แสดงให้เจ้าของโพสต์)
+  reviewNote   String?
+  submittedAt  DateTime?
+  reviewedAt   DateTime?
+  reviewedById String?
+  ratingSum    Int             @default(0)
+  ratingCount  Int             @default(0)
+  bookingCount Int             @default(0)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
   bookings     TutorBooking[]
   reviews      TutorReview[]
   saves        TutorSave[]
 
   @@index([archivedAt, open, createdAt])
   @@index([tutorId])
+  @@index([status, submittedAt])
 }
 
 enum TutorBookingStatus {
@@ -886,50 +908,54 @@ enum TutorBookingStatus {
 
 /// การจองคาบเรียน — มัดจำเหรียญพักใน Escrow ของการจอง จนกว่าจะเรียนเสร็จ/ยกเลิก/ตัดสิน
 model TutorBooking {
-  id             String             @id @default(cuid())
+  id              String             @id @default(cuid())
   /// รหัสที่แสดงให้ผู้ใช้ เช่น TB-1026-1842
-  code           String             @unique
-  postId         String
-  post           TutorPost          @relation(fields: [postId], references: [id], onDelete: Restrict)
-  tutorId        String
-  tutor          User               @relation("TutorSide", fields: [tutorId], references: [id], onDelete: Restrict)
-  learnerId      String
-  learner        User               @relation("LearnerSide", fields: [learnerId], references: [id], onDelete: Restrict)
-  startsAt       DateTime
-  endsAt         DateTime
-  minutes        Int
+  code            String             @unique
+  postId          String
+  post            TutorPost          @relation(fields: [postId], references: [id], onDelete: Restrict)
+  tutorId         String
+  tutor           User               @relation("TutorSide", fields: [tutorId], references: [id], onDelete: Restrict)
+  learnerId       String
+  learner         User               @relation("LearnerSide", fields: [learnerId], references: [id], onDelete: Restrict)
+  startsAt        DateTime
+  endsAt          DateTime
+  minutes         Int
   /// ค่าเรียนรวม (บาท) ณ ตอนจอง
-  price          Int
-  mode           TutorMode
-  deposit        Int
-  escrowWalletId String             @unique
-  escrowWallet   Wallet             @relation(fields: [escrowWalletId], references: [id])
-  status         TutorBookingStatus @default(CONFIRMED)
-  note           String?
+  price           Int
+  mode            TutorMode
+  /// มัดจำที่ผู้เรียนจ่ายตอนจอง (ผ่าน TEMBO)
+  deposit         Int
+  /// ยอดคงเหลือ (price − deposit) ที่ผู้เรียนจ่ายแล้วหลังเรียนเสร็จ
+  paidRemaining   Int                @default(0)
+  remainingPaidAt DateTime?
+  escrowWalletId  String             @unique
+  escrowWallet    Wallet             @relation(fields: [escrowWalletId], references: [id])
+  status          TutorBookingStatus @default(CONFIRMED)
+  note            String?
   /// HAPPENED | TUTOR_NO_SHOW
-  learnerReport  String?
-  learnerAt      DateTime?
+  learnerReport   String?
+  learnerAt       DateTime?
   /// HAPPENED | LEARNER_NO_SHOW | TUTOR_NO_SHOW (ติวเตอร์ยอมรับว่าไม่ได้มา)
-  tutorReport    String?
-  tutorAt        DateTime?
-  cancelledById  String?
-  cancelReason   String?
+  tutorReport     String?
+  tutorAt         DateTime?
+  cancelledById   String?
+  cancelReason    String?
   /// เหรียญที่คืนผู้เรียน / ที่ถูกริบ
-  refunded       Int                @default(0)
+  refunded        Int                @default(0)
   /// แอดมินตัดสินข้อพิพาท (เวลา + รายละเอียด)
-  adminDecidedAt DateTime?
-  adminNote      String?
-  forfeited      Int                @default(0)
+  adminDecidedAt  DateTime?
+  adminNote       String?
+  forfeited       Int                @default(0)
   /// ค่าธรรมเนียมแพลตฟอร์ม (%) ณ เวลาที่จอง และยอดที่หัก/ติวเตอร์ได้รับจริงตอนปิดการจอง
-  feePercent     Float              @default(0)
-  platformFee    Int                @default(0)
-  tutorPayout    Int                @default(0)
-  remindedAt     DateTime?
-  endedNoticeAt  DateTime?
-  settledAt      DateTime?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  review         TutorReview?
+  feePercent      Float              @default(0)
+  platformFee     Int                @default(0)
+  tutorPayout     Int                @default(0)
+  remindedAt      DateTime?
+  endedNoticeAt   DateTime?
+  settledAt       DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  review          TutorReview?
 
   @@index([tutorId, startsAt])
   @@index([learnerId, startsAt])
@@ -1004,28 +1030,28 @@ enum AdKind {
 
 /// โฆษณา / ประชาสัมพันธ์ที่แอดมินจัดการ (ไม่มีระบบชำระเงินในแอป)
 model Ad {
-  id          String   @id @default(cuid())
-  kind        AdKind
-  title       String
-  body        String?
-  advertiser  String
-  imageUrl    String?
-  linkUrl     String?
+  id            String   @id @default(cuid())
+  kind          AdKind
+  title         String
+  body          String?
+  advertiser    String
+  imageUrl      String?
+  linkUrl       String?
   /// FEATURED: โพสต์ที่ปักหมุด (SURVEY / EVENT / TUTOR)
-  targetType  String?
-  targetId    String?
-  startsAt    DateTime
-  endsAt      DateTime
-  active      Boolean  @default(true)
-  priceNote   String?
+  targetType    String?
+  targetId      String?
+  startsAt      DateTime
+  endsAt        DateTime
+  active        Boolean  @default(true)
+  priceNote     String?
   /// BANNER: TOP = แบนเนอร์บนสุด (ของ TEMBO) · SIDE = กล่องด้านข้าง (ผู้ลงโฆษณา)
-  slot        String   @default("TOP")
+  slot          String   @default("TOP")
   /// UNPAID | PAID | FREE — บันทึกการชำระเงินนอกระบบ
-  paymentStatus String @default("FREE")
-  impressions Int      @default(0)
-  clicks      Int      @default(0)
-  createdById String
-  createdAt   DateTime @default(now())
+  paymentStatus String   @default("FREE")
+  impressions   Int      @default(0)
+  clicks        Int      @default(0)
+  createdById   String
+  createdAt     DateTime @default(now())
 
   @@index([kind, active, startsAt, endsAt])
 }
@@ -1033,9 +1059,9 @@ model Ad {
 /// รูปที่ผู้ใช้อัปโหลด (รูปปกแบบสอบถาม/กิจกรรม/ติวเตอร์) — ครอปที่เบราว์เซอร์ แล้วเซิร์ฟเวอร์แปลงเป็น WebP ขนาดมาตรฐาน + ลบ EXIF
 /// เก็บใน Postgres เพราะดิสก์ของ Render ฟรีถูกล้างทุกครั้งที่ deploy — ใช้ผ่าน /api/images/:id
 model Image {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   ownerId   String
-  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   /// COVER = รูปปก (สาธารณะ) · SLIP = สลิปโอนเงิน (เปิดได้เฉพาะเจ้าของและแอดมิน)
   kind      ImageKind @default(COVER)
   mime      String
@@ -1043,7 +1069,7 @@ model Image {
   height    Int
   size      Int
   data      Bytes
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@index([ownerId, createdAt])
 }
@@ -1061,22 +1087,22 @@ enum TopupStatus {
 
 /// คำขอเติมเหรียญ: ผู้ใช้สแกน QR โอนเงิน แล้วแนบสลิป + วันเวลาที่โอน → แอดมินตรวจและอนุมัติ (ใส่จำนวนเหรียญที่ได้จริง)
 model CoinTopup {
-  id           String      @id @default(cuid())
-  userId       String
-  user         User        @relation("TopupUser", fields: [userId], references: [id], onDelete: Cascade)
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation("TopupUser", fields: [userId], references: [id], onDelete: Cascade)
   /// เหรียญที่ขอ (หาร 10 ลงตัว) และยอดเงินที่ต้องโอน (บาท)
-  coins        Int
-  amountBaht   Int
-  paidAt       DateTime
-  slipImageId  String
-  status       TopupStatus @default(PENDING)
+  coins         Int
+  amountBaht    Int
+  paidAt        DateTime
+  slipImageId   String
+  status        TopupStatus @default(PENDING)
   /// เหรียญที่แอดมินเติมให้จริง (ปกติเท่ากับ coins)
   creditedCoins Int?
-  note         String?
-  reviewedById String?
-  reviewedBy   User?       @relation("TopupReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  reviewedAt   DateTime?
-  createdAt    DateTime    @default(now())
+  note          String?
+  reviewedById  String?
+  reviewedBy    User?       @relation("TopupReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt    DateTime?
+  createdAt     DateTime    @default(now())
 
   @@index([status, createdAt])
   @@index([userId, createdAt])

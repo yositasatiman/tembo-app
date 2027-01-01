@@ -499,6 +499,7 @@ test.describe('TEMBO Full-System Security E2E (Playwright)', () => {
     });
     expect(tRes.status()).toBe(201);
     const tPost = await tRes.json();
+    psql(`UPDATE "TutorPost" SET status = 'APPROVED' WHERE id = '${tPost.id}';`);
     const bRes = await ctxA.request.post(`/api/tutors/${tPost.id}/book`, {
       data: { startsAt: tPost.nextSlots[0], minutes: 60, note: 'SECRET_BOOKING_NOTE' },
     });

@@ -1028,6 +1028,7 @@ describe('TEMBO Security Test Suite – Extended Coverage (21 Additional Cases)'
         availability: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, start: '09:00', end: '18:00' })),
       })
       .expect(201);
+    await prisma.tutorPost.update({ where: { id: post.body.id }, data: { status: 'APPROVED' } });
     const slotIso = post.body.nextSlots[0] as string;
 
     // SEC-048: ติวเตอร์จองโพสต์ตัวเองไม่ได้ → 400
@@ -1042,8 +1043,8 @@ describe('TEMBO Security Test Suite – Extended Coverage (21 Additional Cases)'
     const loseRes = race.find((r) => r.status === 400)!;
     expect(winRes).toBeDefined();
     expect(loseRes).toBeDefined();
-    // ยืนยันหักราคาจริง 200 Coin (ไม่เชื่อ price: 0)
-    expect(winRes.body.deposit).toBe(200);
+    // ยืนยันคิดราคาจริงที่ backend: ค่าเรียน 200 · มัดจำ 20% = 40 (ไม่เชื่อ price: 0 / deposit: 1)
+    expect(winRes.body).toMatchObject({ price: 200, deposit: 40, remaining: 160 });
     const winner = winRes === race[0] ? l1 : l2;
     const bid = winRes.body.id as string;
 

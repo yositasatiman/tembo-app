@@ -1206,7 +1206,7 @@ export function scoreFeedItem(item: { kind: 'survey'; survey: SurveySummary } | 
 
 export type TxType = 'SIGNUP_BONUS' | 'ADMIN_ADJUST' | 'POST_FEE' | 'ESCROW_FUND' | 'SUBSIDY' | 'SURVEY_REWARD' | 'ESCROW_REFUND' | 'EVENT_REWARD'
   | 'REWARD_REDEEM' | 'REWARD_REFUND' | 'QUEST_REWARD' | 'TUTOR_DEPOSIT' | 'TUTOR_REFUND' | 'TUTOR_FORFEIT' | 'REVIEW_REWARD'
-  | 'TUTOR_PAYOUT' | 'PLATFORM_FEE' | 'COIN_PURCHASE';
+  | 'TUTOR_PAYOUT' | 'PLATFORM_FEE' | 'COIN_PURCHASE' | 'TUTOR_BALANCE';
 export const TX_LABEL: Record<TxType, string> = {
   SIGNUP_BONUS: bi('Sign-up bonus', 'โบนัสสมัครสมาชิก'), ADMIN_ADJUST: bi('Admin adjustment', 'ปรับยอดโดยแอดมิน'),
   POST_FEE: bi('Posting fee', 'ค่าโพสต์'), ESCROW_FUND: bi('Reward funding', 'ลงเหรียญรางวัล'), SUBSIDY: bi('TEMBO support', 'เงินสนับสนุนจาก TEMBO'),
@@ -1214,7 +1214,7 @@ export const TX_LABEL: Record<TxType, string> = {
   EVENT_REWARD: bi('Event check-in reward', 'รางวัลเช็กอินกิจกรรม'), REWARD_REDEEM: bi('Reward redemption', 'แลกของรางวัล'),
   REWARD_REFUND: bi('Redemption refund', 'คืนเหรียญจากการแลกของรางวัล'),
   QUEST_REWARD: bi('Quest reward', 'รางวัลภารกิจ'),
-  TUTOR_DEPOSIT: bi('Tutor booking payment', 'ชำระค่าเรียนติวเตอร์'), TUTOR_REFUND: bi('Tutor booking refund', 'คืนค่าเรียนติวเตอร์'),
+  TUTOR_DEPOSIT: bi('Tutor booking deposit', 'มัดจำค่าเรียนติวเตอร์'), TUTOR_BALANCE: bi('Tutor lesson balance', 'ยอดคงเหลือค่าเรียนติวเตอร์'), TUTOR_REFUND: bi('Tutor booking refund', 'คืนค่าเรียนติวเตอร์'),
   TUTOR_FORFEIT: bi('Tutor deposit forfeited', 'มัดจำติวเตอร์ถูกริบ'), REVIEW_REWARD: bi('Review reward', 'รางวัลเขียนรีวิว'),
   TUTOR_PAYOUT: bi('Tutoring income', 'รายได้จากการสอน'), PLATFORM_FEE: bi('Platform fee', 'ค่าธรรมเนียมแพลตฟอร์ม'),
   COIN_PURCHASE: bi('Coin top-up', 'เติมเหรียญ'),
@@ -1246,6 +1246,7 @@ export type NotificationType = 'EVENT_APPROVED' | 'EVENT_REJECTED' | 'EVENT_CANC
   | 'EVENT_REGISTERED' | 'EVENT_REMINDER' | 'EVENT_UPDATED'
   | 'QUEST_COMPLETED' | 'CHAT_REQUEST' | 'CHAT_ACCEPTED' | 'CHAT_MESSAGE'
   | 'TUTOR_BOOKED' | 'TUTOR_CANCELLED' | 'TUTOR_REMINDER' | 'TUTOR_ENDED' | 'TUTOR_SETTLED' | 'TUTOR_REVIEWED'
+  | 'TUTOR_POST_APPROVED' | 'TUTOR_POST_REJECTED' | 'TUTOR_PAYMENT'
   | 'FRIEND_REQUEST' | 'FRIEND_ACCEPTED' | 'TOPUP_REQUESTED' | 'TOPUP_APPROVED' | 'TOPUP_REJECTED';
 export interface NotificationItem { id: string; type: NotificationType; title: string; body: string; link: string | null; read: boolean; createdAt: string }
 export interface NotificationList { items: NotificationItem[]; unread: number; nextBefore: string | null }
@@ -1482,7 +1483,7 @@ export interface AdminReportItem {
 }
 
 // ───────────────────────── ติวเตอร์ (Tutor) ─────────────────────────
-// ค่าเรียนเป็นเงินบาท จ่ายกันเองนอกแอป — TEMBO เก็บ "มัดจำ" เป็นเหรียญไว้ใน Escrow ของการจองเพื่อกันการเบี้ยวนัด
+// ค่าเรียนเป็นเหรียญ ชำระผ่าน TEMBO เท่านั้น: มัดจำ (DEPOSIT_PERCENT) ตอนจองเข้า Escrow → หลังเรียนเสร็จผู้เรียนชำระยอดคงเหลือ
 // เรียนเสร็จ (ทั้ง 2 ฝ่ายยืนยัน หรือไม่มีใครแจ้งปัญหาภายใน 48 ชม.) → คืนมัดจำผู้เรียนเต็มจำนวน
 // ติวเตอร์ไม่มา/ยกเลิก → คืนเต็ม · ผู้เรียนไม่มา → มัดจำถูกริบ (ออกจากระบบ ไม่โอนให้ติวเตอร์ กันการโอนเหรียญหากัน)
 // ผู้เรียนยกเลิกก่อนเริ่ม ≥ 24 ชม. คืนเต็ม / น้อยกว่านั้นคืนครึ่งเดียว · ทั้ง 2 ฝ่ายแจ้งไม่ตรงกัน → แอดมินตัดสิน
@@ -1501,9 +1502,18 @@ export const TUTOR_RULES = {
   REVIEW_MAX: 500,
   MAX_PRICE: 5000,
   MAX_TAGS: 6,
+  /** มัดจำตอนจอง (% ของค่าเรียนรวม) — ส่วนที่เหลือชำระผ่าน TEMBO หลังเรียนเสร็จ */
+  DEPOSIT_PERCENT: 20,
 } as const;
 export const tutorDeposit = (minutes: number) => Math.ceil((minutes / 60) * TUTOR_RULES.DEPOSIT_PER_HOUR);
 export const tutorPrice = (pricePerHour: number, minutes: number) => Math.round((pricePerHour * minutes) / 60);
+/** มัดจำของการจอง: ค่าเรียนรวม × DEPOSIT_PERCENT (ปัดขึ้น) · ค่าเรียน 0 = ไม่มีมัดจำ */
+export const tutorBookingDeposit = (price: number) => (price > 0 ? Math.min(price, Math.max(1, Math.ceil((price * TUTOR_RULES.DEPOSIT_PERCENT) / 100))) : 0);
+/** ข้อความเตือนในหน้าจอง (ตามเอกสาร Tutor System Update) */
+export const TUTOR_PAY_WARNING = bi(
+  'For safe transactions, please pay through TEMBO only. We don’t recommend transferring money or paying the tutor directly.',
+  'เพื่อความปลอดภัยในการทำธุรกรรม กรุณาชำระเงินผ่านระบบ TEMBO เท่านั้น ไม่แนะนำให้โอนเงินหรือชำระเงินกับผู้สอนโดยตรง',
+);
 
 export const TUTOR_SUBJECTS = ['PROGRAMMING', 'MATH', 'SCIENCE', 'ENGINEERING', 'LANGUAGE', 'BUSINESS', 'DESIGN', 'EXAM', 'OTHER'] as const;
 export type TutorSubject = (typeof TUTOR_SUBJECTS)[number];
@@ -1544,6 +1554,13 @@ const tutorFields = {
 export const createTutorPostSchema = z.object(tutorFields).refine((t) => t.mode === 'ONLINE' || (t.place ?? '').length >= 2, { message: bi('Where do you meet students?', 'กรอกสถานที่สอน'), path: ['place'] });
 export type CreateTutorPostInput = z.input<typeof createTutorPostSchema>;
 export const updateTutorPostSchema = z.object(tutorFields).partial().extend({ open: z.boolean().optional() });
+/** สถานะการตรวจโพสต์ (แยกจากสถานะการจอง) */
+export const TUTOR_POST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+export type TutorPostStatus = (typeof TUTOR_POST_STATUSES)[number];
+export const TUTOR_POST_STATUS_LABEL: Record<TutorPostStatus, string> = {
+  PENDING: bi('Pending approval', 'รอตรวจสอบ'), APPROVED: bi('Approved', 'อนุมัติแล้ว'), REJECTED: bi('Not approved', 'ไม่ผ่านการตรวจสอบ'),
+};
+export const rejectTutorPostSchema = z.object({ reason: z.string().trim().min(3, bi('Tell the tutor why (at least 3 characters)', 'ระบุเหตุผลอย่างน้อย 3 ตัวอักษร')).max(300) });
 export type UpdateTutorPostInput = z.input<typeof updateTutorPostSchema>;
 
 export interface TutorPerson { id: string; name: string; faculty: string | null; studyYear: number | null; verified: boolean }
@@ -1553,6 +1570,10 @@ export interface TutorPostSummary {
   rating: number | null; ratingCount: number; bookingCount: number; open: boolean; saved: boolean;
   /** เวลาว่างใกล้ที่สุดที่จองได้ (ไม่มี = null) */
   nextSlot: string | null; isMine: boolean; createdAt: string;
+  /** สถานะการตรวจ — คนอื่นเห็นเฉพาะโพสต์ APPROVED */
+  status: TutorPostStatus;
+  /** เหตุผลที่ไม่ผ่าน (เฉพาะเจ้าของโพสต์ / แอดมิน) */
+  reviewNote: string | null; submittedAt: string | null; reviewedAt: string | null;
 }
 export interface TutorReviewItem { id: string; author: string; rating: number; tags: ReviewTag[]; comment: string; createdAt: string; mine: boolean }
 export interface TutorPostDetail extends TutorPostSummary {
@@ -1562,6 +1583,8 @@ export interface TutorPostDetail extends TutorPostSummary {
   bookBlocked: string | null;
 }
 export interface TutorSlot { startsAt: string; available: boolean }
+/** คิวตรวจโพสต์ติวเตอร์ (Admin) */
+export interface AdminTutorPostItem extends TutorPostDetail { tutorEmail: string | null }
 /** เมนู Tutor: All (ติวเตอร์) / Classes (คลาสเรียน) / My Bookings / My Classes */
 export const TUTOR_FILTERS = ['all', 'classes', 'bookings', 'myclasses'] as const;
 export type TutorFilter = (typeof TUTOR_FILTERS)[number];
@@ -1589,13 +1612,28 @@ export const resolveBookingSchema = z.object({ outcome: z.enum(RESOLVE_OUTCOMES)
 export type TutorBookingStatus = 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | 'REFUNDED' | 'DISPUTED';
 /** ช่วงของการจองที่หน้าเว็บใช้เลือกปุ่ม */
 export type BookingPhase = 'UPCOMING' | 'IN_PROGRESS' | 'AWAITING' | 'SETTLED' | 'CANCELLED' | 'DISPUTED';
+/**
+ * สถานะการชำระเงิน (แยกจากสถานะการจอง)
+ * DEPOSIT_PAID = จ่ายมัดจำแล้ว รอเรียน · BALANCE_DUE = เรียนจบแล้ว รอชำระยอดคงเหลือ · PAID = ชำระครบ
+ * REFUNDED = คืนเงินแล้ว · CLOSED = ปิดแล้ว (เช่น ผู้เรียนไม่มา มัดจำเป็นของติวเตอร์)
+ */
+export type TutorPaymentStatus = 'DEPOSIT_PAID' | 'BALANCE_DUE' | 'PAID' | 'REFUNDED' | 'CLOSED';
+export const TUTOR_PAYMENT_STATUS_LABEL: Record<TutorPaymentStatus, string> = {
+  DEPOSIT_PAID: bi('Deposit paid', 'ชำระมัดจำแล้ว'), BALANCE_DUE: bi('Balance due', 'รอชำระยอดคงเหลือ'), PAID: bi('Paid in full', 'ชำระครบแล้ว'),
+  REFUNDED: bi('Refunded', 'คืนเงินแล้ว'), CLOSED: bi('Closed', 'ปิดการชำระแล้ว'),
+};
+/** รายการเงินของการจอง (ตรวจสอบย้อนหลังได้จาก ledger) */
+export interface TutorPaymentLine { kind: 'DEPOSIT' | 'BALANCE' | 'REFUND' | 'PAYOUT' | 'FEE'; amount: number; at: string; ref: string }
 export interface TutorBookingItem {
   id: string; code: string; role: 'LEARNER' | 'TUTOR';
   post: { id: string; topic: string; subject: TutorSubject };
   tutor: TutorPerson; learner: TutorPerson;
   startsAt: string; endsAt: string; minutes: number; price: number; mode: TutorMode; place: string | null;
-  /** deposit = ค่าเรียนที่ผู้เรียนจ่ายเข้า Escrow · forfeited = ส่วนที่จ่ายให้ติวเตอร์ (ก่อนหักค่าธรรมเนียม) */
+  /** deposit = มัดจำที่ผู้เรียนจ่ายเข้า Escrow ตอนจอง · forfeited = ส่วนที่จ่ายให้ติวเตอร์ (ก่อนหักค่าธรรมเนียม) */
   deposit: number; refunded: number; forfeited: number;
+  /** ยอดคงเหลือหลังหักมัดจำ (price − deposit) · ที่จ่ายแล้ว · ที่ยังค้างตอนนี้ */
+  remaining: number; paidRemaining: number; remainingDue: number;
+  paymentStatus: TutorPaymentStatus; canPayRemaining: boolean; payments: TutorPaymentLine[];
   feePercent: number; platformFee: number; tutorPayout: number;
   /** ประมาณการตอนเรียนเสร็จ: ค่าธรรมเนียม / ติวเตอร์ได้รับ */
   feePreview: { fee: number; net: number };
@@ -1846,13 +1884,14 @@ export interface TopupItem {
 export interface AdminTopupItem extends TopupItem { user: { id: string; name: string | null; email: string; verified: boolean } ; reviewer: string | null }
 
 /** งานค้างของแอดมิน (ป้ายตัวเลขในเมนูหน้าแอดมิน) */
-export interface AdminSummary { topups: number; events: number; support: number; redemptions: number; disputes: number; reports: number }
+export interface AdminSummary { topups: number; events: number; tutorPosts: number; support: number; redemptions: number; disputes: number; reports: number }
 /** ตัวเลขแยกสถานะ สำหรับการ์ดสรุปบนหน้าแอดมินแต่ละหน้า */
 export interface AdminStats {
   topups: { pending: number; approved: number; rejected: number };
   events: { pending: number; approved: number; rejected: number; reviewed: number };
   reports: { new: number; reviewing: number; resolved: number };
   disputes: { pending: number; decided: number };
+  tutorPosts: { pending: number; approved: number; rejected: number };
 }
 export type AdminActivityKind = 'TOPUP' | 'EVENT' | 'SUPPORT' | 'REDEMPTION' | 'DISPUTE' | 'REPORT';
 export interface AdminActivityItem { id: string; kind: AdminActivityKind; title: string; result: string; at: string; link: string }

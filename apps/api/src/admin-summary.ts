@@ -23,7 +23,8 @@ export class AdminSummaryController {
       p.tutorBooking.count({ where: { status: 'DISPUTED' } }),
       p.userReport.count({ where: { resolvedAt: null } }),
     ]);
-    return { topups, events, support: supportSurveys + supportEvents, redemptions, disputes, reports };
+    const tutorPosts = await p.tutorPost.count({ where: { status: 'PENDING', archivedAt: null } });
+    return { topups, events, tutorPosts, support: supportSurveys + supportEvents, redemptions, disputes, reports };
   }
 
   /** ตัวเลขแยกสถานะ สำหรับการ์ดสรุปของแต่ละหน้า */
@@ -43,7 +44,9 @@ export class AdminSummaryController {
       p.tutorBooking.count({ where: { status: 'DISPUTED' } }),
       p.tutorBooking.count({ where: { adminDecidedAt: { not: null } } }),
     ]);
+    const [tpp, tpa, tpr] = await Promise.all((['PENDING', 'APPROVED', 'REJECTED'] as const).map((status) => p.tutorPost.count({ where: { status, archivedAt: null } })));
     return {
+      tutorPosts: { pending: tpp, approved: tpa, rejected: tpr },
       topups: { pending: tp, approved: ta, rejected: tr },
       events: { pending: ep, approved: ea, rejected: er, reviewed: ea + er },
       reports: { new: rn, reviewing: rv, resolved: rr },
