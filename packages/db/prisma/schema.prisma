@@ -854,43 +854,47 @@ enum TutorPostStatus {
 }
 
 model TutorPost {
-  id           String          @id @default(cuid())
-  tutorId      String
-  tutor        User            @relation(fields: [tutorId], references: [id], onDelete: Cascade)
-  subject      String
-  topic        String
-  description  String
-  experience   String
+  id               String          @id @default(cuid())
+  tutorId          String
+  tutor            User            @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  subject          String
+  topic            String
+  description      String
+  experience       String
   /// ค่าเรียนต่อชั่วโมง (บาท) — จ่ายกันเองนอกแอป TEMBO เก็บแค่มัดจำเป็นเหรียญ
-  pricePerHour Int
-  mode         TutorMode
+  pricePerHour     Int
+  mode             TutorMode
   /// สถานที่สอน (กรณี On-site)
-  place        String?
-  tags         String[]        @default([])
-  coverUrl     String?
+  place            String?
+  tags             String[]        @default([])
+  coverUrl         String?
   /// ความยาวคาบที่รับ (นาที)
-  durations    Int[]           @default([60])
+  durations        Int[]           @default([60])
   /// เวลาว่างประจำสัปดาห์ [{ day: 0-6 (อา.=0), start: "16:00", end: "20:00" }] ตามเวลาไทย
-  availability Json            @default("[]")
+  availability     Json            @default("[]")
   /// เปิดรับจองอยู่หรือไม่
-  open         Boolean         @default(true)
+  open             Boolean         @default(true)
   /// ลบแล้ว (ซ่อน แต่เก็บประวัติการจอง)
-  archivedAt   DateTime?
+  archivedAt       DateTime?
+  /// ชื่อวิชาที่ผู้สอนพิมพ์เอง (Figma: "วิชา") · topic = หัวข้อ (ว่าง = ใช้ชื่อวิชา)
+  subjectName      String?
+  /// "ตามผู้เรียนต้องการ" — ผู้เรียนเลือกความยาวคาบได้ทุกแบบ
+  flexibleDuration Boolean         @default(false)
   /// การตรวจโดยแอดมิน — โพสต์เดิมถือว่าผ่านแล้ว · โพสต์ใหม่/แก้ไขเริ่มที่ PENDING
-  status       TutorPostStatus @default(APPROVED)
+  status           TutorPostStatus @default(APPROVED)
   /// เหตุผลที่ไม่ผ่าน (แสดงให้เจ้าของโพสต์)
-  reviewNote   String?
-  submittedAt  DateTime?
-  reviewedAt   DateTime?
-  reviewedById String?
-  ratingSum    Int             @default(0)
-  ratingCount  Int             @default(0)
-  bookingCount Int             @default(0)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  bookings     TutorBooking[]
-  reviews      TutorReview[]
-  saves        TutorSave[]
+  reviewNote       String?
+  submittedAt      DateTime?
+  reviewedAt       DateTime?
+  reviewedById     String?
+  ratingSum        Int             @default(0)
+  ratingCount      Int             @default(0)
+  bookingCount     Int             @default(0)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  bookings         TutorBooking[]
+  reviews          TutorReview[]
+  saves            TutorSave[]
 
   @@index([archivedAt, open, createdAt])
   @@index([tutorId])

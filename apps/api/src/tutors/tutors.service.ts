@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { Prisma, SYSTEM_WALLETS } from '@tembo/db';
 import {
   availabilitySchema, bi, BookingOutcome, pick, CreateBookingInput, CreateTutorPostInput, fmtDMYTime, REVIEW_TAGS, ReviewTag, TUTOR_RULES,
-  TUTOR_SUBJECT_LABEL, tutorBookingDeposit, tutorFee, type TutorPaymentLine, type TutorPaymentStatus, type AdminTutorPostItem, TutorBoard, TutorBookingItem, TutorPerson, TutorPostDetail, TutorPostSummary, tutorPrice,
+  TUTOR_SUBJECT_LABEL, inferTutorSubject, tutorBookingDeposit, tutorFee, type TutorPaymentLine, type TutorPaymentStatus, type AdminTutorPostItem, TutorBoard, TutorBookingItem, TutorPerson, TutorPostDetail, TutorPostSummary, tutorPrice,
   TutorReviewInput, TutorSlot, TutorSubject, UpdateTutorPostInput, type Availability, type BookingPhase,
 } from '@tembo/shared';
 import { LedgerService, Tx } from '../ledger/ledger.service';
@@ -115,7 +115,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     const live = p.open && !p.archivedAt;
     const owner = admin || p.tutorId === viewerId;
     return {
-      id: p.id, tutor: this.person(p.tutor), subject: p.subject as TutorSubject, topic: p.topic, description: p.description, tags: p.tags,
+      id: p.id, tutor: this.person(p.tutor), subject: p.subject as TutorSubject, subjectName: p.subjectName ?? p.topic, topic: p.topic, flexibleDuration: p.flexibleDuration, description: p.description, tags: p.tags,
       pricePerHour: p.pricePerHour, mode: p.mode, place: p.place, coverUrl: p.coverUrl, durations: p.durations,
       rating: p.ratingCount ? Math.round((p.ratingSum / p.ratingCount) * 10) / 10 : null, ratingCount: p.ratingCount, bookingCount: p.bookingCount, saved,
       open: p.open && !p.archivedAt, nextSlot: live ? this.nextSlots(p, busy, now, 1)[0] ?? null : null,
@@ -146,7 +146,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     const term = q.q?.trim();
     if (term) {
       where.OR = [
-        { topic: { contains: term, mode: 'insensitive' } }, { description: { contains: term, mode: 'insensitive' } },
+        { topic: { contains: term, mode: 'insensitive' } }, { subjectName: { contains: term, mode: 'insensitive' } }, { description: { contains: term, mode: 'insensitive' } },
         { tags: { has: term } }, { tutor: { displayName: { contains: term, mode: 'insensitive' } } },
       ];
     }
@@ -243,11 +243,14 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     const active = await this.prisma.tutorPost.count({ where: { tutorId: userId, archivedAt: null } });
     if (active >= 5) throw new BadRequestException(bi('You can have up to 5 tutor posts', 'มีโพสต์ติวเตอร์ได้ไม่เกิน 5 โพสต์'));
     const i = input as Required<CreateTutorPostInput>;
+    const subjectName = (i.subjectName || i.topic).trim();
+    const topic = (i.topic || subjectName).trim();
     const p = await this.prisma.tutorPost.create({
       data: {
-        tutorId: userId, subject: i.subject, topic: i.topic, description: i.description, experience: i.experience, pricePerHour: i.pricePerHour,
-        mode: i.mode, place: i.mode === 'ONLINE' ? null : i.place || null, tags: [...new Set(i.tags)], coverUrl: i.coverUrl || null,
-        durations: [...new Set(i.durations)].sort((a, b) => a - b), availability: i.availability as Prisma.InputJsonValue,
+        tutorId: userId, subject: i.subject ?? inferTutorSubject(`${subjectName} ${topic} ${i.tags.join(' ')}`), subjectName, topic,
+        description: i.description, experience: i.experience ?? '', pricePerHour: i.pricePerHour,
+        mode: i.mode, place: i.place || null, tags: [...new Set(i.tags)], coverUrl: i.coverUrl || null, flexibleDuration: !!i.flexibleDuration,
+        durations: i.flexibleDuration ? [...TUTOR_RULES.DURATIONS] : [...new Set(i.durations)].sort((a, b) => a - b), availability: i.availability as Prisma.InputJsonValue,
         // ส่งตรวจสอบ: ยังไม่แสดงต่อสาธารณะจนกว่าแอดมินอนุมัติ
         status: 'PENDING', submittedAt: now,
       },
@@ -259,17 +262,21 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
     const p = await this.prisma.tutorPost.findUnique({ where: { id } });
     if (!p || p.archivedAt) throw new NotFoundException(NOT_FOUND);
     if (p.tutorId !== userId) throw new ForbiddenException(bi('Only the tutor can edit this post', 'แก้ไขได้เฉพาะเจ้าของโพสต์'));
-    const mode = input.mode ?? p.mode;
-    const place = input.place !== undefined ? input.place : p.place ?? '';
-    if (mode !== 'ONLINE' && (place ?? '').trim().length < 2) throw new BadRequestException(bi('Where do you meet students?', 'กรอกสถานที่สอน'));
+    const subjectName = input.subjectName !== undefined ? (input.subjectName || input.topic || p.topic).trim() : p.subjectName ?? p.topic;
+    const topicIn = input.topic !== undefined ? input.topic.trim() : undefined;
+    const flexible = input.flexibleDuration ?? p.flexibleDuration;
+    const tags = input.tags !== undefined ? [...new Set(input.tags)] : p.tags;
     const next = {
-      subject: input.subject ?? p.subject, topic: input.topic ?? p.topic, description: input.description ?? p.description, experience: input.experience ?? p.experience,
-      pricePerHour: input.pricePerHour ?? p.pricePerHour, mode, place: mode === 'ONLINE' ? null : place || null,
-      tags: input.tags !== undefined ? [...new Set(input.tags)] : p.tags, coverUrl: input.coverUrl !== undefined ? input.coverUrl || null : p.coverUrl,
-      durations: input.durations !== undefined ? [...new Set(input.durations)].sort((a, b) => a - b) : p.durations,
+      subjectName, topic: topicIn !== undefined ? topicIn || subjectName : p.topic,
+      description: input.description ?? p.description, experience: input.experience ?? p.experience,
+      pricePerHour: input.pricePerHour ?? p.pricePerHour, mode: input.mode ?? p.mode, place: input.place !== undefined ? input.place || null : p.place,
+      tags, coverUrl: input.coverUrl !== undefined ? input.coverUrl || null : p.coverUrl, flexibleDuration: flexible,
+      durations: flexible ? [...TUTOR_RULES.DURATIONS] : input.durations !== undefined ? [...new Set(input.durations)].sort((a, b) => a - b) : p.durations,
       availability: input.availability !== undefined ? input.availability : p.availability,
     };
-    const before = { subject: p.subject, topic: p.topic, description: p.description, experience: p.experience, pricePerHour: p.pricePerHour, mode: p.mode, place: p.place, tags: p.tags, coverUrl: p.coverUrl, durations: p.durations, availability: p.availability };
+    const subject = input.subject ?? (input.subjectName !== undefined || input.topic !== undefined || input.tags !== undefined
+      ? inferTutorSubject(`${next.subjectName} ${next.topic} ${tags.join(' ')}`) : p.subject);
+    const before = { subjectName: p.subjectName ?? p.topic, topic: p.topic, description: p.description, experience: p.experience, pricePerHour: p.pricePerHour, mode: p.mode, place: p.place, tags: p.tags, coverUrl: p.coverUrl, flexibleDuration: p.flexibleDuration, durations: p.durations, availability: p.availability };
     // แก้เนื้อหาโพสต์ หรือบันทึกโพสต์ที่ไม่ผ่าน → ส่งตรวจสอบใหม่ (เปิด/ปิดรับจองอย่างเดียวไม่ต้องตรวจใหม่)
     const changed = JSON.stringify(next) !== JSON.stringify(before);
     const resubmit = changed || (p.status === 'REJECTED' && Object.keys(input).some((k) => k !== 'open'));
@@ -278,12 +285,7 @@ export class TutorsService implements OnModuleInit, OnModuleDestroy {
       where: { id },
       data: {
         ...(resubmit && { status: 'PENDING' as const, submittedAt: now, reviewNote: null, reviewedAt: null, reviewedById: null }),
-        ...(input.subject !== undefined && { subject: input.subject }), ...(input.topic !== undefined && { topic: input.topic }),
-        ...(input.description !== undefined && { description: input.description }), ...(input.experience !== undefined && { experience: input.experience }),
-        ...(input.pricePerHour !== undefined && { pricePerHour: input.pricePerHour }), mode, place: mode === 'ONLINE' ? null : place || null,
-        ...(input.tags !== undefined && { tags: [...new Set(input.tags)] }), ...(input.coverUrl !== undefined && { coverUrl: input.coverUrl || null }),
-        ...(input.durations !== undefined && { durations: [...new Set(input.durations)].sort((a, b) => a - b) }),
-        ...(input.availability !== undefined && { availability: input.availability as Prisma.InputJsonValue }),
+        ...(changed && { ...next, subject, availability: next.availability as Prisma.InputJsonValue }),
         ...(input.open !== undefined && { open: input.open }),
       },
     });

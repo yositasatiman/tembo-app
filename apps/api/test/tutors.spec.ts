@@ -33,7 +33,7 @@ describe('ติวเตอร์ + การจอง', () => {
     const unverified = await makeUser(app, { cmu: false });
     await unverified.agent.post('/tutors').send(post()).expect(403);
     const t = await makeUser(app, { name: 'Pimchanok' });
-    await t.agent.post('/tutors').send(post({ mode: 'ONSITE', place: '' })).expect(400);
+    await t.agent.post('/tutors').send(post({ subject: undefined, subjectName: '', topic: '' })).expect(400); // ต้องมีชื่อวิชา
     await t.agent.post('/tutors').send(post({ availability: [] })).expect(400);
     await t.agent.post('/tutors').send(post({ durations: [45] })).expect(400);
     const p = (await t.agent.post('/tutors').send(post()).expect(201)).body;

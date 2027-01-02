@@ -45,13 +45,13 @@ export function Stars({ value, size = 'sm' }: { value: number; size?: 'sm' | 'lg
 
 export function RatingLine({ rating, count }: { rating: number | null; count: number }) {
   const { t } = useT();
-  if (rating === null) return <span className="text-[11px] text-muted-foreground">{t('No reviews yet', 'ยังไม่มีรีวิว')}</span>;
+  if (rating === null) return <span className="flex items-center gap-1 text-[11px] whitespace-nowrap text-muted-foreground"><Stars value={0} /><span className="hidden sm:inline">{t('No reviews yet', 'ยังไม่มีรีวิว')}</span> ({count})</span>;
   return <span className="flex items-center gap-1 text-[11px]"><Stars value={rating} /><b>{rating.toFixed(1)}</b><span className="text-muted-foreground">({count})</span></span>;
 }
 
 /** Figma: 01 Tutor Listing — การ์ดติวเตอร์ (รูปปกซ้าย · ข้อมูล · ราคา/ปุ่มจองขวา) */
 export function TutorCard({ p, reason, onToast }: { p: TutorPostSummary; reason?: string; onToast?: (m: string) => void }) {
-  const { t, p: pick, lang } = useT();
+  const { t, p: pick } = useT();
   const [saved, setSaved] = useState(p.saved);
   async function toggleSave() {
     const next = !saved;
@@ -61,50 +61,56 @@ export function TutorCard({ p, reason, onToast }: { p: TutorPostSummary; reason?
       onToast?.(next ? t('Saved', 'บันทึกแล้ว') : t('Removed from saved', 'เอาออกจากที่บันทึกแล้ว'));
     } catch (e) { setSaved(!next); onToast?.((e as Error).message); }
   }
-  const live = p.status === 'APPROVED';
+  const cover = (
+    <Link href={`/tutors/${p.id}`} className="size-[92px] shrink-0 overflow-hidden rounded-[14px] bg-gradient-to-br from-lavender to-lavender-soft sm:size-[140px]" aria-hidden tabIndex={-1}>
+      {p.coverUrl ? <img src={p.coverUrl} alt="" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center text-primary/60"><ImageIcon className="size-7" /></span>}
+    </Link>
+  );
+  const lower = (
+    <>
+      <p className="line-clamp-1 text-[13px] text-muted-foreground">{p.description}</p>
+      <p className="flex items-center gap-1 text-[11px] text-muted-foreground"><MapPin className="size-3.5 shrink-0" />{pick(TUTOR_MODE_LABEL[p.mode])}{p.place ? ` · ${p.place}` : ''}</p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap gap-1.5">
+          <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[11px] font-bold text-indigo">{pick(TUTOR_SUBJECT_LABEL[p.subject])}</span>
+          {p.tags.slice(0, 3).map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2.5 py-0.5 text-[11px] font-bold text-primary">{x}</span>)}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {!p.isMine && (
+            <button type="button" onClick={toggleSave} aria-pressed={saved} aria-label={saved ? t('Remove from saved', 'เอาออกจากที่บันทึก') : t('Save', 'บันทึก')} className="rounded-full p-1.5 text-muted-foreground hover:text-primary">
+              <Bookmark className={cx('size-[17px]', saved && 'fill-primary text-primary')} />
+            </button>
+          )}
+          {p.isMine
+            ? <Link href={`/tutors/${p.id}`} className="rounded-xl bg-lavender-soft px-4 py-2 text-sm font-bold text-primary">{t('View', 'ดูโพสต์')}</Link>
+            : <Link href={`/tutors/${p.id}#book`} className="rounded-xl bg-primary px-5 py-2 text-sm font-bold text-white hover:bg-primary/90">{t('Book', 'จอง')}</Link>}
+        </div>
+      </div>
+    </>
+  );
   return (
-    <article className="rounded-[20px] bg-card p-3.5 shadow-card">
+    <article className="rounded-[18px] bg-card p-3.5 shadow-card">
       {reason && <p className="mb-2 text-[11px] font-extrabold tracking-wide text-primary uppercase">{t('Tutor', 'ติวเตอร์')}<span className="ml-1.5 font-bold normal-case text-muted-foreground">· {reason}</span></p>}
       <div className="flex gap-3.5">
-        <Link href={`/tutors/${p.id}`} className="hidden size-[118px] shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-lavender to-lavender-soft sm:block" aria-hidden tabIndex={-1}>
-          {p.coverUrl ? <img src={p.coverUrl} alt="" className="size-full object-cover" /> : <span className="flex size-full items-center justify-center text-primary/60"><ImageIcon className="size-7" /></span>}
-        </Link>
+        {cover}
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-start gap-2.5">
-            <TutorAvatar name={p.tutor.name} size="sm" />
+            <span className="hidden sm:block"><TutorAvatar name={p.tutor.name} size="sm" /></span>
             <div className="min-w-0 flex-1 leading-tight">
-              <p className="flex items-center gap-1 text-sm font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={14} />}</p>
+              <p className="flex min-w-0 items-center gap-1 truncate text-sm font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={14} />}</p>
               <Link href={`/tutors/${p.id}`} className="line-clamp-1 text-[13px] font-bold text-primary hover:underline">{p.topic}</Link>
               <RatingLine rating={p.rating} count={p.ratingCount} />
             </div>
             <div className="shrink-0 text-right leading-tight">
-              <p className="flex items-center justify-end gap-1 text-lg font-extrabold">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
+              <p className="flex items-center justify-end gap-1 text-sm font-extrabold whitespace-nowrap sm:text-lg">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
               <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
             </div>
           </div>
-          <p className="line-clamp-1 text-[13px] text-muted-foreground">{p.description}</p>
-          <p className="flex items-center gap-1 text-[11px] text-muted-foreground"><MapPin className="size-3.5" />{pick(TUTOR_MODE_LABEL[p.mode])}{p.place ? ` · ${p.place}` : ''}</p>
-          <div className="flex items-end justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap gap-1.5">
-              <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[11px] font-bold text-indigo">{pick(TUTOR_SUBJECT_LABEL[p.subject])}</span>
-              {p.tags.slice(0, 3).map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2.5 py-0.5 text-[11px] font-bold text-primary">{x}</span>)}
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {!p.isMine && (
-                <button type="button" onClick={toggleSave} aria-pressed={saved} aria-label={saved ? t('Remove from saved', 'เอาออกจากที่บันทึก') : t('Save', 'บันทึก')} className="rounded-full p-1.5 text-muted-foreground hover:text-primary">
-                  <Bookmark className={cx('size-[18px]', saved && 'fill-primary text-primary')} />
-                </button>
-              )}
-              {p.isMine
-                ? <Link href={`/tutors/${p.id}`} className="rounded-xl bg-lavender-soft px-4 py-2 text-sm font-bold text-primary">{t('View', 'ดูโพสต์')}</Link>
-                : <Link href={p.nextSlot ? `/tutors/${p.id}/book` : `/tutors/${p.id}`} className="rounded-xl bg-primary px-5 py-2 text-sm font-bold text-white hover:bg-primary/90">{t('Book', 'จอง')}</Link>}
-            </div>
-          </div>
-          {live && (p.nextSlot
-            ? <p className="flex items-center gap-1.5 text-[11px] font-bold text-success"><CalendarDays className="size-3.5" />{fmtSlot(p.nextSlot, t, lang)}</p>
-            : <p className="text-[11px] text-muted-foreground">{p.open ? t('No free time in the next 2 weeks', 'ยังไม่มีเวลาว่างใน 2 สัปดาห์') : t('Not taking bookings', 'ปิดรับจองอยู่')}</p>)}
+          <div className="hidden space-y-1.5 sm:block">{lower}</div>
         </div>
       </div>
+      <div className="mt-2.5 space-y-1.5 sm:hidden">{lower}</div>
+      {p.isMine && p.status === 'APPROVED' && !p.open && <p className="mt-1.5 text-[11px] text-muted-foreground">{t('Not taking bookings', 'ปิดรับจองอยู่')}</p>}
     </article>
   );
 }

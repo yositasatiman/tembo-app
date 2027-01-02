@@ -1490,7 +1490,7 @@ export interface AdminReportItem {
 
 export const TUTOR_RULES = {
   DEPOSIT_PER_HOUR: 50,
-  DURATIONS: [60, 90, 120] as readonly number[],
+  DURATIONS: [30, 60, 90, 120] as readonly number[],
   SLOT_STEP_MINUTES: 30,
   MIN_LEAD_HOURS: 2,
   MAX_DAYS_AHEAD: 30,
@@ -1538,11 +1538,35 @@ export const availabilitySchema = z.array(z.object({ day: z.number().int().min(0
   .refine((w) => w.start < w.end, { message: bi('End after start', 'เวลาจบต้องหลังเวลาเริ่ม'), path: ['end'] })).max(21);
 export type Availability = z.infer<typeof availabilitySchema>;
 
+/**
+ * หมวดวิชาจากชื่อวิชาที่ผู้สอนพิมพ์เอง (Figma: ช่อง "วิชา" เป็นข้อความอิสระ) — ใช้กับตัวกรองหมวดและชิปหมวดบนการ์ด
+ * ตรวจคำเฉพาะก่อนคำกว้าง เช่น "ภาษา JAVA" → เขียนโปรแกรม (ไม่ใช่ ภาษา)
+ */
+export function inferTutorSubject(text: string): TutorSubject {
+  const s = ` ${text.toLowerCase()} `;
+  const rules: [TutorSubject, RegExp][] = [
+    ['PROGRAMMING', /java|python|c\+\+|c#|javascript|typescript|\bjs\b|program|coding|\bcode|โปรแกรม|โค้ด|algorithm|อัลกอริทึม|data struct|โครงสร้างข้อมูล|\bweb|เว็บ|\bsql|database|ฐานข้อมูล|react|flutter|kotlin|swift|machine learning|\bai\b|คอมพิวเตอร์|computer/],
+    ['LANGUAGE', /english|ภาษาอังกฤษ|toeic|ielts|toefl|cu-tep|japanese|ญี่ปุ่น|chinese|ภาษาจีน|จีนกลาง|korean|เกาหลี|french|ฝรั่งเศส|german|เยอรมัน|spanish|สเปน|ภาษาไทย|grammar|แกรมม่า|speaking|conversation/],
+    ['EXAM', /tgat|tpat|a-level|alevel|o-net|onet|\bgat\b|\bpat\b|tcas|สอบเข้า|เตรียมสอบ|ติวสอบ|exam/],
+    ['MATH', /math|คณิต|calculus|แคลคูลัส|statistic|สถิติ|algebra|พีชคณิต|linear|เมทริกซ์|matrix|probability|ความน่าจะเป็น|discrete|ดิสครีต/],
+    ['SCIENCE', /physics|ฟิสิกส์|chem|เคมี|biolog|ชีวะ|ชีววิทยา|science|วิทยาศาสตร์|anatomy|กายวิภาค/],
+    ['ENGINEERING', /engineer|วิศว|circuit|วงจร|electr|ไฟฟ้า|mechanic|กลศาสตร์|thermo|อุณหพลศาสตร์|static|สถิตยศาสตร์|cad\b|drawing eng/],
+    ['BUSINESS', /business|ธุรกิจ|econ|เศรษฐ|account|บัญชี|marketing|การตลาด|finance|การเงิน|management|การจัดการ|lawyer|กฎหมาย|\blaw\b/],
+    ['DESIGN', /design|ออกแบบ|figma|photoshop|illustrator|art\b|ศิลป|วาด|drawing|ดนตรี|music|กีตาร์|guitar|piano|เปียโน|ถ่ายภาพ|photo/],
+  ];
+  return rules.find(([, r]) => r.test(s))?.[0] ?? 'OTHER';
+}
+
 const tutorFields = {
-  subject: z.enum(TUTOR_SUBJECTS),
-  topic: z.string().trim().min(3, bi('Add a topic', 'กรอกหัวข้อที่สอน')).max(80),
+  /** หมวด — ไม่ส่งมา = ระบบจัดหมวดจากชื่อวิชา */
+  subject: z.enum(TUTOR_SUBJECTS).optional(),
+  /** Figma: "วิชา" (พิมพ์เอง) */
+  subjectName: z.string().trim().max(80).optional().default(''),
+  /** Figma: "หัวข้อ (ไม่บังคับ)" — ว่าง = ใช้ชื่อวิชา */
+  topic: z.string().trim().max(80).optional().default(''),
   description: z.string().trim().min(20, bi('Tell students a bit more (at least 20 characters)', 'เล่ารายละเอียดอย่างน้อย 20 ตัวอักษร')).max(1500),
-  experience: z.string().trim().min(2, bi('Add your experience', 'กรอกประสบการณ์')).max(300),
+  experience: z.string().trim().max(300).optional().default(''),
+  flexibleDuration: z.boolean().optional().default(false),
   pricePerHour: z.number().int().min(0).max(TUTOR_RULES.MAX_PRICE),
   mode: z.enum(TUTOR_MODES),
   place: z.string().trim().max(150).optional().default(''),
@@ -1551,9 +1575,9 @@ const tutorFields = {
   durations: z.array(z.number().int().refine((n) => TUTOR_RULES.DURATIONS.includes(n))).min(1, bi('Pick at least one lesson length', 'เลือกความยาวคาบอย่างน้อย 1 แบบ')).default([60]),
   availability: availabilitySchema.min(1, bi('Add at least one available time', 'เพิ่มเวลาว่างอย่างน้อย 1 ช่วง')),
 };
-export const createTutorPostSchema = z.object(tutorFields).refine((t) => t.mode === 'ONLINE' || (t.place ?? '').length >= 2, { message: bi('Where do you meet students?', 'กรอกสถานที่สอน'), path: ['place'] });
+export const createTutorPostSchema = z.object(tutorFields).refine((t) => (t.subjectName || t.topic).length >= 2, { message: bi('Add the subject you teach', 'กรอกชื่อวิชา'), path: ['subjectName'] });
 export type CreateTutorPostInput = z.input<typeof createTutorPostSchema>;
-export const updateTutorPostSchema = z.object(tutorFields).partial().extend({ open: z.boolean().optional() });
+export const updateTutorPostSchema = z.object({ ...tutorFields, subjectName: z.string().trim().max(80).optional(), topic: z.string().trim().max(80).optional(), experience: z.string().trim().max(300).optional(), flexibleDuration: z.boolean().optional(), place: z.string().trim().max(150).optional(), tags: tutorFields.tags.optional(), coverUrl: z.string().trim().max(500).refine((u) => u === '' || isCoverUrl(u)).optional(), durations: z.array(z.number().int().refine((n) => TUTOR_RULES.DURATIONS.includes(n))).min(1).optional() }).partial().extend({ open: z.boolean().optional() });
 /** สถานะการตรวจโพสต์ (แยกจากสถานะการจอง) */
 export const TUTOR_POST_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
 export type TutorPostStatus = (typeof TUTOR_POST_STATUSES)[number];
@@ -1565,7 +1589,7 @@ export type UpdateTutorPostInput = z.input<typeof updateTutorPostSchema>;
 
 export interface TutorPerson { id: string; name: string; faculty: string | null; studyYear: number | null; verified: boolean }
 export interface TutorPostSummary {
-  id: string; tutor: TutorPerson; subject: TutorSubject; topic: string; description: string; tags: string[];
+  id: string; tutor: TutorPerson; subject: TutorSubject; subjectName: string; topic: string; flexibleDuration: boolean; description: string; tags: string[];
   pricePerHour: number; mode: TutorMode; place: string | null; coverUrl: string | null; durations: number[];
   rating: number | null; ratingCount: number; bookingCount: number; open: boolean; saved: boolean;
   /** เวลาว่างใกล้ที่สุดที่จองได้ (ไม่มี = null) */

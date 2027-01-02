@@ -1,31 +1,35 @@
 'use client';
-import { use, useEffect, useState } from 'react';
+import { Suspense, use, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, CalendarCheck, Flag, GraduationCap, MapPin, MessageCircle, Monitor, Pencil, Timer } from 'lucide-react';
+import { ArrowLeft, Flag, GraduationCap, ImageIcon, MapPin, MessageCircle, Pencil, Timer } from 'lucide-react';
 import {
-  REPORT_REASON_LABEL, REPORT_REASONS, REVIEW_TAG_LABEL, TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL, tutorPrice,
+  REPORT_REASON_LABEL, REPORT_REASONS, REVIEW_TAG_LABEL, TUTOR_MODE_LABEL, TUTOR_SUBJECT_LABEL,
   type ReportReason, type TutorPostDetail,
 } from '@tembo/shared';
 import { api, post } from '@/lib/api';
 import { AppShell } from '@/components/shell';
-import { fmtSlot, PostReviewBanner, RatingLine, Stars, TutorAvatar } from '@/components/tutor/ui';
+import { PostReviewBanner, RatingLine, Stars, TutorAvatar } from '@/components/tutor/ui';
+import { BookingPicker } from '@/components/tutor/booking';
 import { Button, cx, EmptyState, ErrorText, fmtDate, Modal, Spinner, Toast, VerifiedBadge } from '@/components/ui';
 import { useT, CoinWord } from '@/lib/i18n';
 
 export default function TutorDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  return <AppShell><TutorDetail id={id} /></AppShell>;
+  return <AppShell><Suspense fallback={<Spinner />}><TutorDetail id={id} /></Suspense></AppShell>;
 }
 
 /** Figma: TUTOR / Detail */
 function TutorDetail({ id }: { id: string }) {
   const { t, p: pick, lang } = useT();
+  const params = useSearchParams();
   const [p, setP] = useState<TutorPostDetail | null | undefined>(undefined);
-  const [slot, setSlot] = useState<string | null>(null);
   const [reportReview, setReportReview] = useState<string | null>(null);
   const [toast, setToast] = useState('');
-  const load = () => api<TutorPostDetail>(`/tutors/${id}`).then((r) => { setP(r); setSlot((s) => s ?? r.nextSlots[0] ?? null); }).catch(() => setP(null));
+  const load = () => api<TutorPostDetail>(`/tutors/${id}`).then(setP).catch(() => setP(null));
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ลิงก์ "จอง" จากการ์ด (#book) → เลื่อนไปที่การ์ดเลือกวันและเวลา
+  useEffect(() => { if (p && window.location.hash === '#book') document.getElementById('book')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [p]);
 
   async function toggleOpen() {
     if (!p) return;
@@ -35,36 +39,43 @@ function TutorDetail({ id }: { id: string }) {
 
   if (p === undefined) return <Spinner />;
   if (p === null) return <EmptyState icon={<GraduationCap />} title={t('Tutor post not found', 'ไม่พบโพสต์ติวเตอร์')} action={<Link href="/tutors" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white">{t('Find a tutor', 'หาติวเตอร์')}</Link>} />;
-  const minM = Math.min(...p.durations);
+
+  const modeChips = p.mode === 'BOTH' ? [t('Online', 'ออนไลน์'), t('On-site', 'ออนไซต์')] : [p.mode === 'ONLINE' ? t('Online', 'ออนไลน์') : t('On-site', 'ออนไซต์')];
+  const sub = [p.tutor.faculty, p.ratingCount ? null : t('No reviews yet', 'ยังไม่มีรีวิว')].filter(Boolean).join(' · ');
 
   return (
-    <div className="space-y-3 pb-24">
+    <div className="mx-auto max-w-[600px] space-y-3">
       <div className="flex items-center justify-between">
         <Link href="/tutors" className="inline-flex items-center gap-1 text-sm font-bold text-primary"><ArrowLeft className="size-4" />{t('Tutors', 'ติวเตอร์')}</Link>
         {!p.isMine && <Link href={`/chat/u/${p.tutor.id}`} className="flex items-center gap-1 rounded-full bg-lavender-soft px-3 py-1.5 text-xs font-bold text-primary"><MessageCircle className="size-3.5" />{t('Message', 'ทักแชท')}</Link>}
       </div>
       <div className="leading-tight">
-        <p className="text-[11px] font-bold tracking-wide text-primary">{t('TUTOR', 'ติวเตอร์')}</p>
+        <p className="text-[11px] font-bold text-primary">{t('Tutor', 'ติวเตอร์')}</p>
         <h1 className="text-[26px] font-extrabold tracking-tight">{t('Tutor profile', 'โปรไฟล์ติวเตอร์')}</h1>
       </div>
       <PostReviewBanner p={p} />
 
-      <section className="space-y-3 rounded-[20px] bg-card p-4 shadow-card">
+      {/* Figma: 03 Tutor Detail / Profile */}
+      <section className="space-y-3 rounded-[18px] bg-card p-4 shadow-card">
         <div className="flex items-start gap-3">
-          <TutorAvatar name={p.tutor.name} size="lg" />
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1 text-lg font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={16} />}</p>
-            <p className="text-sm font-bold text-primary">{p.topic}</p>
-            <RatingLine rating={p.rating} count={p.ratingCount} />
+          <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-lavender to-lavender-soft text-primary/60">
+            {p.coverUrl ? <img src={p.coverUrl} alt="" className="size-full object-cover" /> : <ImageIcon className="size-6" />}
+          </span>
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="flex items-center gap-1 text-base font-extrabold">{p.tutor.name}{p.tutor.verified && <VerifiedBadge size={15} />}</p>
+            <p className="mt-0.5 text-sm font-bold text-primary">{p.topic}</p>
+            {p.ratingCount > 0 ? <RatingLine rating={p.rating} count={p.ratingCount} /> : null}
+            {sub && <p className="mt-0.5 text-[11px] text-muted-foreground">{sub}</p>}
           </div>
           <div className="shrink-0 text-right leading-tight">
-            <p className="text-xl font-extrabold">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
+            <p className="text-lg font-extrabold">{p.pricePerHour.toLocaleString()} <CoinWord /></p>
             <p className="text-[10px] text-muted-foreground">{t('per hour', 'ต่อชั่วโมง')}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-1.5">
           <span className="rounded-full bg-lavender px-2.5 py-0.5 text-[11px] font-bold text-indigo">{pick(TUTOR_SUBJECT_LABEL[p.subject])}</span>
           {p.tags.map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2.5 py-0.5 text-[11px] font-bold text-primary">{x}</span>)}
+          {modeChips.map((x) => <span key={x} className="rounded-full bg-lavender-soft px-2.5 py-0.5 text-[11px] font-bold text-primary">{x}</span>)}
         </div>
         {p.isMine && (
           <div className="flex flex-wrap gap-2 border-t border-border/50 pt-3">
@@ -75,29 +86,21 @@ function TutorDetail({ id }: { id: string }) {
         )}
       </section>
 
-      <section className="space-y-2 rounded-[20px] bg-card p-4 shadow-card">
-        <h2 className="text-sm font-extrabold">{t('About the session', 'เกี่ยวกับการสอน')}</h2>
+      {/* Figma: About */}
+      <section className="space-y-2 rounded-[18px] bg-card p-4 shadow-card">
+        <h2 className="text-sm font-extrabold">{t('About the teaching', 'เกี่ยวกับการสอน')}</h2>
         <p className="text-sm whitespace-pre-line text-muted-foreground">{p.description}</p>
         <div className="space-y-1.5 pt-1 text-xs">
-          <p className="flex items-start gap-2"><GraduationCap className="size-4 shrink-0 text-primary" /><span><b>{t('Experience', 'ประสบการณ์')}:</b> {p.experience}</span></p>
-          <p className="flex items-start gap-2">{p.mode === 'ONLINE' ? <Monitor className="size-4 shrink-0 text-primary" /> : <MapPin className="size-4 shrink-0 text-primary" />}<span><b>{pick(TUTOR_MODE_LABEL[p.mode])}</b>{p.place ? ` · ${p.place}` : ''}</span></p>
-          <p className="flex items-start gap-2"><Timer className="size-4 shrink-0 text-primary" /><span>{p.durations.map((d) => t(`${d} min · ${tutorPrice(p.pricePerHour, d)} Coin`, `${d} นาที · ${tutorPrice(p.pricePerHour, d)} เหรียญ`)).join(' · ')}</span></p>
+          {p.experience && <p className="flex items-start gap-2"><GraduationCap className="size-4 shrink-0 text-primary" /><span>{t('Experience', 'ประสบการณ์')}: {p.experience}</span></p>}
+          <p className="flex items-start gap-2"><MapPin className="size-4 shrink-0 text-primary" /><span>{pick(TUTOR_MODE_LABEL[p.mode])}{p.place ? ` · ${p.place}` : ''}</span></p>
+          <p className="flex items-start gap-2"><Timer className="size-4 shrink-0 text-primary" /><span>{p.flexibleDuration ? t('Student chooses the length', 'ตามผู้เรียนต้องการ') + ' · ' : ''}{p.durations.map((d) => t(`${d} min`, `${d} นาที`)).join(' · ')}</span></p>
         </div>
       </section>
 
-      <section className="space-y-2 rounded-[20px] bg-card p-4 shadow-card">
-        <div className="flex items-center justify-between"><h2 className="text-sm font-extrabold">{t('Available time', 'เวลาว่าง')}</h2><span className="text-[11px] text-muted-foreground">{t('Bangkok time', 'เวลาไทย')}</span></div>
-        {p.nextSlots.length ? (
-          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t('Available time', 'เวลาว่าง')}>
-            {p.nextSlots.map((s) => (
-              <button key={s} type="button" role="radio" aria-checked={slot === s} onClick={() => setSlot(s)}
-                className={cx('rounded-xl px-2 py-2 text-left text-[11px] leading-tight font-bold', slot === s ? 'bg-primary text-white' : 'bg-lavender-soft text-indigo')}>{fmtSlot(s, t, lang)}</button>
-            ))}
-          </div>
-        ) : <p className="text-xs text-muted-foreground">{p.open ? t('No free time in the next 2 weeks.', 'ยังไม่มีเวลาว่างใน 2 สัปดาห์') : t('Not taking bookings right now.', 'ยังไม่เปิดรับจองตอนนี้')}</p>}
-      </section>
+      {/* Figma: Schedule and booking */}
+      <BookingPicker p={p} initialStart={params.get('start')} initialMinutes={Number(params.get('minutes')) || undefined} />
 
-      <section className="space-y-2.5 rounded-[20px] bg-card p-4 shadow-card">
+      <section className="space-y-2.5 rounded-[18px] bg-card p-4 shadow-card">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-extrabold">{t('What students say', 'รีวิวจากผู้เรียน')}</h2>
           {p.rating !== null && <span className="flex items-center gap-1 text-xs"><Stars value={p.rating} /><b>{p.rating.toFixed(1)}</b></span>}
@@ -119,21 +122,6 @@ function TutorDetail({ id }: { id: string }) {
         ))}
       </section>
 
-      {!p.isMine && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/50 bg-card/95 backdrop-blur-xl">
-          <div className="mx-auto flex max-w-2xl items-center gap-3 px-5 py-3">
-            <div className="min-w-0 flex-1 leading-tight">
-              <p className="text-[10px] text-muted-foreground">{t('Selected', 'เลือกไว้')}</p>
-              <p className="truncate text-sm font-extrabold">{slot ? fmtSlot(slot, t, lang) : '—'}</p>
-            </div>
-            {p.bookBlocked
-              ? <span className="rounded-xl bg-muted px-4 py-3 text-xs font-bold text-muted-foreground">{p.bookBlocked}</span>
-              : <Link href={`/tutors/${p.id}/book${slot ? `?start=${encodeURIComponent(slot)}&minutes=${minM}` : ''}`} className="flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-white hover:bg-primary/90">
-                <CalendarCheck className="size-4" />{t(`Book for ${tutorPrice(p.pricePerHour, minM)} Coin`, `จอง ${tutorPrice(p.pricePerHour, minM)} เหรียญ`)}
-              </Link>}
-          </div>
-        </div>
-      )}
       {reportReview && <ReportReview id={reportReview} onClose={(m) => { setReportReview(null); if (m) setToast(m); }} />}
       {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
     </div>

@@ -44,7 +44,7 @@ function EditTutor({ id }: { id: string }) {
     try { await api(`/tutors/${id}`, { method: 'DELETE' }); router.replace('/tutors?filter=myclasses'); } catch (e) { setError((e as Error).message); }
   }
   return (
-    <div className="mx-auto max-w-2xl space-y-[10px]">
+    <div className="mx-auto max-w-[820px] space-y-3">
       <Link href={`/tutors/${id}`} className="inline-flex items-center gap-1 text-sm font-bold text-primary"><ArrowLeft className="size-4" />{t('Back', 'กลับ')}</Link>
       <h1 className="text-[26px] font-extrabold tracking-tight">{t('Edit tutor post', 'แก้ไขโพสต์ติวเตอร์')}</h1>
       <PostReviewBanner p={p} />

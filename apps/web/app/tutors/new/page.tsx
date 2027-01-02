@@ -8,7 +8,7 @@ import { api, post } from '@/lib/api';
 import { AppShell } from '@/components/shell';
 import { ErrorSummary } from '@/components/form';
 import { Button, ErrorText, Modal, Spinner } from '@/components/ui';
-import { blankTutorForm, DepositNote, tutorBody, TutorFields, tutorIssues, type TutorField, type TutorForm } from '@/components/tutor/form';
+import { blankTutorForm, tutorFormFromDraft, DepositNote, tutorBody, TutorFields, tutorIssues, type TutorField, type TutorForm } from '@/components/tutor/form';
 import { useT } from '@/lib/i18n';
 
 export default function NewTutorPage() {
@@ -31,7 +31,7 @@ function NewTutor() {
   useEffect(() => {
     const id = params.get('draft');
     if (!id || loaded) return;
-    api<DraftDetail>(`/tutor-drafts/${id}`).then((r) => setF({ ...blankTutorForm(), ...(r.data as Partial<TutorForm>) })).catch(() => setDraftId(null)).finally(() => setLoaded(true));
+    api<DraftDetail>(`/tutor-drafts/${id}`).then((r) => setF(tutorFormFromDraft(r.data as Partial<TutorForm>))).catch(() => setDraftId(null)).finally(() => setLoaded(true));
   }, [params, loaded]);
 
   const set = <K extends keyof TutorForm>(k: K, v: TutorForm[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -43,7 +43,7 @@ function NewTutor() {
   async function saveDraft() {
     setBusy(true); setError('');
     try {
-      const body = { title: f.topic.trim(), stepsDone: 0, data: f };
+      const body = { title: (f.topic.trim() || f.subjectName.trim()), stepsDone: 0, data: f };
       const r = draftId ? await api<DraftSummary>(`/tutor-drafts/${draftId}`, { method: 'PUT', body: JSON.stringify(body) }) : await post<DraftSummary>('/tutor-drafts', body);
       setDraftId(r.id); setSaved(true);
       router.replace(`/tutors/new?draft=${r.id}`, { scroll: false });
@@ -62,15 +62,11 @@ function NewTutor() {
   if (!loaded) return <Spinner />;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-[10px]">
-      <div className="leading-tight">
-        <p className="text-[11px] font-bold tracking-wide text-primary">{t('TUTOR', 'ติวเตอร์')}</p>
-        <h1 className="text-[26px] font-extrabold tracking-tight">{t('Create a tutor post', 'สร้างโพสต์ติวเตอร์')}</h1>
-        <p className="text-xs text-muted-foreground">{t('Share what you teach and when students can book you.', 'บอกว่าสอนอะไร และนักศึกษาจองคุณได้เมื่อไร')}</p>
-      </div>
-      <div role="tablist" className="flex gap-1 rounded-full bg-card p-1 shadow-card">
-        <span role="tab" aria-selected className="flex-1 rounded-full bg-primary py-2 text-center text-sm font-bold text-white">{t('Create', 'สร้าง')}</span>
-        <Link role="tab" aria-selected={false} href="/tutors?filter=myclasses" className="flex-1 rounded-full py-2 text-center text-sm font-bold text-muted-foreground hover:text-indigo">{t('My Post', 'โพสต์ของฉัน')}</Link>
+    <div className="mx-auto max-w-[820px] space-y-3">
+      <h1 className="text-[26px] font-extrabold tracking-tight">{t('Create a tutor post', 'สร้างโพสต์ติวเตอร์')}</h1>
+      <div role="tablist" className="flex gap-1.5">
+        <span role="tab" aria-selected className="rounded-full bg-primary px-4 py-1.5 text-xs font-bold text-white">{t('Create', 'สร้าง')}</span>
+        <Link role="tab" aria-selected={false} href="/tutors?filter=myclasses" className="rounded-full bg-lavender-soft px-4 py-1.5 text-xs font-bold text-primary hover:bg-lavender">{t('My posts', 'โพสต์ของฉัน')}</Link>
       </div>
       {tried && <ErrorSummary title={t('Your post needs a little more detail!', 'โพสต์ยังกรอกไม่ครบ!')} items={summary} />}
       <TutorFields f={f} set={set} errOf={errOf} />

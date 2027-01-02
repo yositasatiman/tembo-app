@@ -66,6 +66,17 @@ describe('Tutor System Update: ตรวจโพสต์ + มัดจำ/ย
     expect((await other.agent.get('/tutors').expect(200)).body).toHaveLength(0);
   });
 
+  it('ฟอร์มตาม Figma: วิชาพิมพ์เอง (จัดหมวดให้) · หัวข้อว่าง = ใช้ชื่อวิชา · ประสบการณ์ไม่บังคับ · 30 นาที / ตามผู้เรียนต้องการ', async () => {
+    const tutor = await makeUser(app, { name: 'Pim' });
+    const base = { description: 'สอนภาษา Java ตั้งแต่พื้นฐาน เน้นอธิบายให้เข้าใจและลงมือทำ', pricePerHour: 200, mode: 'BOTH', availability: allWeek };
+    const a = (await tutor.agent.post('/tutors').send({ ...base, subjectName: 'ภาษา JAVA', topic: '', experience: '', place: 'ห้องสมุดคณะวิศวกรรมศาสตร์', durations: [30, 60] }).expect(201)).body;
+    expect(a).toMatchObject({ subjectName: 'ภาษา JAVA', topic: 'ภาษา JAVA', subject: 'PROGRAMMING', experience: '', durations: [30, 60], flexibleDuration: false, place: 'ห้องสมุดคณะวิศวกรรมศาสตร์' });
+    const b = (await tutor.agent.post('/tutors').send({ ...base, subjectName: 'TOEIC', topic: 'เทคนิคพาร์ท Listening', durations: [60], flexibleDuration: true }).expect(201)).body;
+    expect(b).toMatchObject({ subject: 'LANGUAGE', topic: 'เทคนิคพาร์ท Listening', flexibleDuration: true, durations: [30, 60, 90, 120] });
+    // แก้ชื่อวิชา → จัดหมวดใหม่
+    expect((await tutor.agent.patch(`/tutors/${a.id}`).send({ subjectName: 'แคลคูลัส 1', topic: '' }).expect(200)).body).toMatchObject({ subject: 'MATH', topic: 'แคลคูลัส 1', status: 'PENDING' });
+  });
+
   it('จอง: มัดจำ 20% ผ่าน TEMBO → แจ้งทั้ง 2 ฝ่าย → หลังเรียนชำระยอดคงเหลือ (= ยืนยันเรียน) → ติวเตอร์ยืนยัน → ปิดงาน', async () => {
     const tutor = await makeUser(app, { name: 'Pim', balance: 0 });
     const learner = await makeUser(app, { name: 'Maya', balance: 1000 });
